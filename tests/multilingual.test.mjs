@@ -146,11 +146,11 @@ test('with an English summary language, a Korean chat still finds the memory in 
     const m = store.memories.find(x => !(x.tags || []).includes('episode_raw'));
     assert.ok(m.cues?.includes('창고') && m.cues.includes('열쇠'), `cues: ${m.cues}`);
     assert.ok(!m.cues.some(c => /었다$/.test(c)), 'inflected verbs are not search words');
-    for (let i = 0; i < 6; i++) store.memories.push(withVec(a, memory(`f${i}`, { summary: `The traveler and 아리아 walked by the harbor talking about the ${['wind', 'sea', 'market'][i % 3]}`, entities: ['아리아'], turnIndex: 1 })));
+    for (let i = 0; i < 6; i++) store.memories.push(withVec(a, memory(`f${i}`, { summary: `The traveler and 아리아 walked by the harbor talking about the ${['wind', 'sea', 'market'][i % 3]}`, entities: ['아리아'], turnIndex: 1, mesId: -1 })));
     const found = (await a.retrieveMemories('창고 열쇠 누가 갖고 있지?', [], '')).selected.map(x => x.id);
     assert.equal(found[0], m.id);
     // 같은 말로 쓰인 채팅에서는 아무것도 덧붙이지 않는다
-    assert.deepEqual([...a.run('crossLangCues')({ summary: '여행자가 창고 열쇠를 가졌다' }, '창고 열쇠는 네가 가지고 있어.', store)], []);
+    assert.deepEqual([...a.run('crossLangCues')({ summary: '여행자가 창고 열쇠를 가졌다' }, { user: '', reply: '창고 열쇠는 네가 가지고 있어.' }, store)], []);
 });
 
 test('a few stray foreign words do not switch a Korean or English text to Japanese/Chinese handling', async () => {
@@ -201,4 +201,70 @@ test('when a question has a topic, a memory that only shares the person\'s name 
     assert.doesNotMatch(r.trace.get('song').reason, /이름만 겹쳐/);
     // 이름만 물으면 아무도 뒤로 가지 않는다
     assert.doesNotMatch((await a.retrieveMemories('카엘', [], '')).trace.get('oath')?.reason || '', /이름만 겹쳐/);
+});
+
+test('chat-language cues are nouns: no Japanese verb pieces, no Korean pronouns, and names in the summary do not hide the language gap', async () => {
+    const a = await app();
+    const store = a.getStore();
+    store.characters.push({ id: 'c1', name: '結衣', aliases: [] }, { id: 'c2', name: '翔', aliases: [] }, { id: 'c3', name: '보라', aliases: [] }, { id: 'c4', name: '서윤', aliases: [] }, { id: 'c5', name: '하은', aliases: [] });
+    const cues = a.run('crossLangCues');
+    const ja = [...cues({ summary: 'Yui gave Sho an old compass at the station.', said: '駅でこれを渡したかった', entities: ['結衣', '翔'], hints: [] }, { user: 'それ何？', reply: '結衣は駅のホームで古い羅針盤を翔に渡した。「駅でこれを渡したかった」' }, store)];
+    assert.ok(ja.includes('羅針盤') && ja.includes('ホーム'), `ja: ${ja}`);
+    assert.ok(!ja.some(w => /^\p{Script=Hiragana}+$/u.test(w) || w === '渡'), `no verb pieces: ${ja}`);
+    const ko = [...cues({ summary: 'Bora admitted she had been afraid of thunder since childhood.', entities: ['보라'], hints: [] }, { user: '천둥 무서워?', reply: '보라는 어릴 때부터 천둥이 치면 이불 속에 숨었다고 털어놓았다. 그녀는 웃으며 괜찮다고 했지만 손이 떨렸다.' }, store)];
+    assert.equal(ko[0], '천둥', `ko: ${ko}`);
+    assert.ok(ko.includes('이불') && !ko.some(w => ['그녀는', '속에', '손이', '보라'].includes(w)), `ko: ${ko}`);
+    // 요약 속 원문 이름 때문에 영어 요약이 한국어로 보이지 않는다
+    assert.ok([...cues({ summary: '서윤 and 하은 argued', entities: ['서윤', '하은'], hints: [] }, { user: '왜 싸웠어?', reply: '서윤과 하은은 깨진 등불 때문에 다투었다.' }, store)].includes('등불'));
+});
+
+test('old memories summarised in another language get chat-language cues once, from the unchanged message they were written from', async () => {
+    const a = await app();
+    const store = a.getStore();
+    store.characters.push({ id: 'c1', name: '아리아', aliases: [] });
+    const chat = a.context.chat;
+    const pairs = [['반지 받아 줄래?', '아리아는 부두에서 여행자에게 은반지를 건넸다.'], ['열쇠는?', '여행자는 등대 창고 열쇠를 외투 주머니에 넣었다.'], ['오늘 뭐 했어?', '아리아는 시장에서 사과를 샀다.']];
+    const ids = ['ring', 'key', 'apple'], sums = ['아리아 gave the traveler a silver ring at the docks', 'The traveler keeps the lighthouse storeroom key', '아리아 bought apples at the market'];
+    pairs.forEach(([u, r], i) => {
+        chat.push({ is_user: true, mes: u, name: '여행자' }, { is_user: false, mes: r, name: '아리아' });
+        const mesId = chat.length - 1;
+        store.turns.push({ id: `t${i}`, mesId, mesHash: a.mesHashOf(chat[mesId]), turnIndex: i + 1, summary: '' });
+        store.memories.push(withVec(a, memory(ids[i], { summary: sums[i], entities: i === 1 ? [] : ['아리아'], turnIndex: i + 1, mesId })));
+    });
+    chat[5].mes = '아리아는 시장에서 배를 샀다.'; // 기록한 뒤 바뀐(스와이프) 답 — 엉뚱한 단서를 붙이지 않는다
+    for (let i = 0; i < 6; i++) store.memories.push(withVec(a, memory(`f${i}`, { summary: `아리아 and the traveler walked by the harbor talking about the ${['wind', 'sea'][i % 2]}`, entities: ['아리아'], turnIndex: 10 + i, mesId: -1 })));
+    assert.equal((await a.retrieveMemories('창고 열쇠 누가 갖고 있지?', [], '')).selected[0]?.id, 'key');
+    assert.equal(store.cuesRev, 1);
+    assert.ok(store.memories.find(m => m.id === 'ring').cues.includes('은반지'));
+    assert.equal(store.memories.find(m => m.id === 'apple').cues, undefined);
+    assert.equal((await a.retrieveMemories('부두에서 받은 은반지 기억나?', [], '')).selected[0]?.id, 'ring');
+});
+
+test('a person\'s name-only memories step back only when another of that person\'s memories matched the topic', async () => {
+    const a = await app();
+    const store = a.getStore();
+    store.characters.push({ id: 'c1', name: 'Elena', aliases: [] }, { id: 'c2', name: 'Iris', aliases: [] });
+    store.memories.push(withVec(a, memory('cup', { summary: 'Elena accidentally broke her favorite teacup', entities: ['Elena'], turnIndex: 20 })));
+    store.memories.push(withVec(a, memory('bread', { summary: 'Elena buys rye bread every morning', entities: ['Elena'], turnIndex: 20 })));
+    store.memories.push(withVec(a, memory('tattoo', { summary: 'Iris has a small star tattoo on her wrist', entities: ['Iris'], turnIndex: 20 })));
+    // "smash"는 어느 Elena 기억과도 안 맞는다(의역) — Elena 기억을 깎으면 다른 사람 기억에 밀릴 뿐이다
+    const r = await a.retrieveMemories('What did Elena smash?', [], '');
+    assert.doesNotMatch(r.trace.get('cup')?.reason || '', /이름만 겹쳐/);
+    assert.doesNotMatch(r.trace.get('bread')?.reason || '', /이름만 겹쳐/);
+});
+
+test('numbers keep their Korean unit, English -e stems, more Traditional characters, and Traditional/Simplified duplicates match', async () => {
+    const { toSimp } = await import('../craft-engine.mjs');
+    assert.deepEqual(wordsOf('10시 약속'), ['10시', '약속']);
+    assert.deepEqual(wordsOf('200원'), ['200원']);
+    assert.deepEqual(enStems('hoping'), ['hope']);
+    assert.deepEqual(enStems('hopping'), ['hop']);
+    assert.deepEqual(enStems('singing'), ['sing']);
+    assert.deepEqual(enStems('scared'), ['scare']);
+    assert.deepEqual(enStems('loved'), ['love']);
+    assert.equal(toSimp('時間過得很快'), '时间过得很快');
+    const a = await app();
+    assert.equal(a.run('textOverlap')('李明在灯塔里收到了戒指', '李明在燈塔裡收到了戒指'), 1);
+    // 한국어 문장 속 긴 일본어 인용 — 한국어 쪽 반복 표현은 띄어 쓴 대로 찾는다
+    assert.deepEqual(findRepeatedPhrases(['아리아가 「ありがとうございます本当に」라고 했다. 그녀는 조용히 숨을 고르며 창밖을 보았다.', '여행자가 웃자 그녀는 조용히 숨을 고르며 고개를 끄덕였다.', '바람이 불었다. 그녀는 조용히 숨을 고르며 문을 닫았다.']).map(r => r.phrase), ['조용히 숨을 고르며']);
 });

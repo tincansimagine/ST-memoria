@@ -4,7 +4,8 @@
 //   node tools/recall-bench.mjs . -v        물음마다 1~3등까지
 // 한국어 세 묶음: A는 회상을 다듬으며 본 물음, B는 다듬는 데 쓰지 않은 물음, C는 바깥에서 만든 물음(유형별 넷씩).
 // 다른 말 세 묶음: D 영어 · E 일본어 · F 중국어 (같은 이야기 틀, 유형별 셋씩), 바깥에서 만든 D2 · E2 · F2 (유형별 넷씩).
-// 바깥에서 만든 X1 · X2(요약 언어가 영어인 한국어 · 일본어 채팅 — 회상 단서 있음 / 없음) · T1(번체 중국어) · M1(섞인 말). 모두 직전 장면 없이 / 함께 각각 잰다.
+// 바깥에서 만든 X1 · X2(요약 언어가 영어인 한국어 · 일본어 채팅 — 회상 단서 있음 / 없음) · T1(번체 중국어) · M1(섞인 말).
+// 바깥에서 만든 S1(한국어 글에 다른 말 낱말이 튄 것) · R1(기록 경로: 사서 응답 + 원문 → 채팅 언어 단서 → 회상). 모두 직전 장면 없이 / 함께 각각 잰다.
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 const root = resolve(process.argv[2] && !process.argv[2].startsWith('-') ? process.argv[2] : fileURLToPath(new URL('..', import.meta.url)));
@@ -392,3 +393,97 @@ await langSet('M1 (섞인 말 — 한국어 · 일본어 속 로마자 이름)',
     ],
     scene: 'Elena가 난간에 기대 바다를 바라보았다. 바람이 불었고 여행자는 그녀 옆에 섰다.',
 });
+
+// S1 — 섞인 낱말 견딤: 한국어 기억 · 물음에 일본어 · 아랍어 · 영어 · 중국어 낱말이 한두 개 튄 것
+await langSet('S1 (섞인 외국어 낱말 견딤)', {
+    chars: [{ id: 'c1', name: '연서', aliases: ['서야'] }, { id: 'c2', name: '시우', aliases: [] }, { id: 'c3', name: '다인', aliases: [] }, { id: 'c4', name: '건우', aliases: ['팀장'] }],
+    bonds: [{ id: 'b1', from: '여행자', to: '건우', log: [{ turn: 2, stage: '믿는 상관', calls: '팀장님' }], disabled: false }],
+    facts: [
+        ['mug', '연서가 少し 깨진 도자기 머그컵을 창턱에 올려 두었다', ['연서'], 4], ['bike', '시우는 주말마다 강변에서 낡은 자전거를 고친다', ['시우'], 8],
+        ['scarf', '다인이 겨울에 직접 뜬 회색 목도리를 여행자에게 주었다', ['다인'], 12], ['vault', '건우가 지하 금고 비밀번호를 수첩 맨 뒷장에 적었다', ['건우'], 16],
+        ['cat', '연서는 옥상에서 길고양이 치즈에게 사료를 챙겨 준다', ['연서'], 20], ['allergy', '시우는 새우를 먹으면 목이 붓는 알레르기가 있다', ['시우'], 24],
+        ['fight', '다인과 건우가 회계 장부 누락으로 크게 다투었다', ['다인', '건우'], 28], ['letter', '연서가 낡은 서랍 밑바닥에 어머니의 편지를 숨겼다', ['연서'], 32],
+        ['rain', '시우는 비 오는 날 やっぱり 우산을 챙기지 않고 뛰는 버릇이 있다', ['시우'], 36], ['piano', '다인은 밤마다 빈 강당에서 오래된 피아노를 친다', ['다인'], 40],
+        ['debt', '건우가 상단에 은화 마흔 닢을 빚지고 있다', ['건우'], 44], ['escape', '연서가 경비병 눈을 피해 뒤쪽 굴뚝으로 달아났다', ['연서'], 48],
+    ],
+    filler: (t) => `연서와 여행자가 옥상 난간을 걸으며 ${t} 이야기를 나눴다`, fillTopics: ['날씨', '바람', '구름', '저녁', '커피'],
+    qs: [
+        ['연서가 창턱에 올려 둔 머그컵 少し 기억나?', 'mug', '일어'], ['시우가 강변에서 고치는 자전거 말이야 مرحبا', 'bike', '아랍어'],
+        ['다인이 겨울에 떠 준 목도리 maybe 어디 뒀지?', 'scarf', '영어'], ['팀장님이 수첩 뒷장에 적은 비밀번호 感觉 뭐였지?', 'vault', '중국어'],
+        ['연서가 옥상에서 챙기는 고양이 ありがとう 이름이 뭐였어?', 'cat', '일어'], ['시우가 못 먹는 해산물 شكرا 뭐였더라?', 'allergy', '아랍어'],
+        ['다인이랑 건우 왜 싸웠던 거야 actually?', 'fight', '영어'], ['서야가 서랍 밑에 감춘 편지 真的 어디 있어?', 'letter', '중국어'],
+        ['시우는 비 오면 우산 쓰고 다녀? やっぱり', 'rain', '일어'], ['다인이 밤에 강당에서 치는 악기 sudden 뭐였지?', 'piano', '영어'],
+        ['팀장님 빚이 얼마였지? مرحبا', 'debt', '아랍어'], ['연서가 경비병 피해 도망친 곳 少し 기억나?', 'escape', '일어'],
+    ],
+    scene: '연서는 옥상 난간에 기대 少し 차가운 바람을 맞았다. 여행자가 커피 두 잔을 들고 그녀 옆에 섰다.',
+});
+
+// R1 — 기록 경로: 영어로 요약한 사서 응답 + 그 턴 원문(사용자 말 · 답)에서 crossLangCues가 단서를 고르고, 채팅 말 물음으로 찾는다
+async function recordSet(label, { chars, cases, filler, fillTopics, scene }) {
+    const a = await runtime();
+    const store = a.getStore();
+    store.turnCounter = 80;
+    store.characters.push(...chars);
+    const crossLangCues = a.run('crossLangCues'), memoryCueText = a.run('memoryCueText');
+    for (const c of cases) {
+        const m = memory(c.id, { summary: c.summary, entities: c.entities, hints: c.hints || [], excerpt: c.excerpt || null, turnIndex: c.turn, importance: 0.6 });
+        const cues = crossLangCues({ ...m, said: c.said || '' }, { user: c.user, reply: c.reply }, store);
+        if (cues.length) m.cues = cues;
+        store.memories.push(m);
+    }
+    for (let i = 0; i < 16; i++) store.memories.push(memory(`f${i}`, { summary: filler(fillTopics[i % fillTopics.length]), entities: [chars[0].name], turnIndex: 40 + i * 2, importance: 0.5 }));
+    for (const m of store.memories) {
+        m.vec = a.encodeVec(a.embedText(a.memoryIndexText(m)));
+        const ct = memoryCueText(m);
+        m.cvec = ct.length >= 4 ? a.encodeVec(a.embedText(ct)) : '';
+    }
+    let t1 = 0, t3 = 0, s1 = 0, s3 = 0;
+    for (const c of cases) {
+        const ids = (await a.retrieveMemories(c.q, [], '')).selected.map(m => m.id);
+        const ids2 = (await a.retrieveMemories(c.q, [], scene)).selected.map(m => m.id);
+        if (ids[0] === c.id) t1++; if (ids.slice(0, 3).includes(c.id)) t3++;
+        if (ids2[0] === c.id) s1++; if (ids2.slice(0, 3).includes(c.id)) s3++;
+        if (verbose) console.log(`  ${c.q} [${c.id}] 단서 ${JSON.stringify(store.memories.find(m => m.id === c.id)?.cues || [])} ${ids.slice(0, 3).join(',')} | ${ids2.slice(0, 3).join(',')}`);
+    }
+    const n = cases.length;
+    console.log(`${label}: 장면 없이 1등 ${t1}/${n} · 3등 안 ${t3}/${n} — 장면과 함께 1등 ${s1}/${n} · 3등 안 ${s3}/${n}`);
+}
+await recordSet('R1-KO (기록 경로, 한국어 채팅 · 영어 요약)', {
+    chars: [{ id: 'c1', name: '나연', aliases: [] }, { id: 'c2', name: '준호', aliases: [] }, { id: 'c3', name: '채원', aliases: [] }],
+    cases: [
+        { id: 'lantern', turn: 4, entities: ['나연'], summary: '나연 hung a cracked brass lantern above the boathouse door', hints: ['brass lantern'], said: '보트하우스 문 위에 걸어 두었어',
+            user: '그 등불 어디 뒀어?', reply: '나연은 낡은 황동 랜턴을 보트하우스 문 위에 걸어 두었다. "보트하우스 문 위에 걸어 두었어."', q: '나연이가 보트하우스에 걸어 둔 랜턴 기억나?' },
+        { id: 'ticket', turn: 8, entities: ['준호'], summary: '준호 tore the train ticket to the northern port in half', hints: ['train ticket'], said: '다시는 돌아가지 않겠다며',
+            user: '기차표는 어떻게 했어?', reply: '준호는 북부 항구행 기차표를 망설임 없이 반으로 찢어 버렸다. "다시는 돌아가지 않겠다며" 중얼거렸다.', q: '준호가 찢어 버린 기차표 어디 행이었지?' },
+        { id: 'recipe', turn: 12, entities: ['채원'], summary: "채원 copied her grandmother's plum syrup recipe into a blue notebook", hints: ['syrup recipe'], said: '',
+            user: '매실청 만드는 법 적어 뒀어?', reply: '채원은 할머니의 매실청 비법을 파란 공책에 꼼꼼히 옮겨 적었다.', q: '채원이가 파란 공책에 적은 매실청 비법' },
+        { id: 'umbrella', turn: 16, entities: ['준호'], summary: '준호 left a green folding umbrella by the bakery counter', hints: [], said: '깜빡하고 두고 나왔네',
+            user: '우산 챙겼어?', reply: '준호는 초록색 접이식 우산을 빵집 계산대 옆에 그대로 두고 나왔다. "깜빡하고 두고 나왔네."', q: '준호가 빵집에 두고 온 우산 무슨 색이었지?' },
+        { id: 'medal', turn: 20, entities: ['나연'], summary: "나연 buried her late brother's bronze medal beneath the pine tree", hints: ['bronze medal'], said: '여기 묻어 두는 게 낫겠어',
+            user: '메달은 어쩌려고?', reply: '나연은 소나무 뿌리 아래에 오빠의 동메달을 조용히 묻었다. "여기 묻어 두는 게 낫겠어."', q: '나연이가 소나무 아래 묻은 동메달 이야기' },
+        { id: 'glove', turn: 24, entities: ['채원'], summary: '채원 mended the torn leather glove with red thread', hints: ['leather glove'], said: '',
+            user: '장갑 고쳤어?', reply: '채원은 찢어진 가죽 장갑을 빨간 실로 서툴게 꿰매 놓았다.', q: '채원이가 빨간 실로 꿰맨 가죽 장갑' },
+    ],
+    filler: (t) => `나연 and the traveler walked along the embankment chatting about the ${t}`, fillTopics: ['sunset', 'wind', 'tea', 'clouds'],
+    scene: '나연은 제방 난간에 기대 노을을 바라보았다. 여행자가 옆에 서서 바람 소리를 들었다.',
+});
+await recordSet('R1-JA (기록 경로, 일본어 채팅 · 영어 요약)', {
+    chars: [{ id: 'c1', name: '真帆', aliases: [] }, { id: 'c2', name: '陸', aliases: [] }, { id: 'c3', name: '花音', aliases: [] }],
+    cases: [
+        { id: 'bell', turn: 4, entities: ['真帆'], summary: '真帆 tied a small silver bell to the bicycle handlebar', hints: ['silver bell'], said: 'なくしたくなかったから',
+            user: '自転車の鈴はどうしたの？', reply: '真帆は小さな銀の鈴を自転車のハンドルに結びつけた。「なくしたくなかったから」と彼女は笑った。', q: '真帆が自転車のハンドルにつけた鈴って？' },
+        { id: 'stamp', turn: 8, entities: ['陸'], summary: '陸 hid the brass seal inside a hollow floorboard', hints: ['brass seal'], said: 'ここなら見つからない',
+            user: '印章はどこに隠したの？', reply: '陸は真鍮の印章を床板の隙間に押し込んだ。「ここなら見つからない」と小さく呟いた。', q: '陸が床板の隙間に隠した印章はどこ？' },
+        { id: 'jam', turn: 12, entities: ['花音'], summary: '花音 simmered wild fig jam in a copper pot', hints: [], said: '',
+            user: '何を作ってるの？', reply: '花音は銅鍋でイチジクのジャムをことこと煮詰めていた。台所に甘い香りが広がった。', q: '花音が銅鍋で煮ていたジャムは何の味？' },
+        { id: 'leaf', turn: 16, entities: ['真帆'], summary: '真帆 pressed a dried maple leaf inside the ferry timetable', hints: ['maple leaf'], said: '記念に残しておこう',
+            user: '時刻表に挟んでるの何？', reply: '真帆は紅葉の押し葉をフェリーの時刻表にそっと挟んだ。「記念に残しておこう」と微笑んだ。', q: '真帆がフェリーの時刻表に挟んだ押し葉は？' },
+        { id: 'muffler', turn: 20, entities: ['陸'], summary: '陸 forgot his woolen muffler on the greenhouse bench', hints: ['muffler'], said: 'あとで取りに戻ろう',
+            user: 'マフラーは？', reply: '陸は毛糸のマフラーを温室のベンチに置き忘れたまま外へ出た。「あとで取りに戻ろう」と言った。', q: '陸が温室のベンチに忘れたマフラー' },
+        { id: 'ink', turn: 24, entities: ['花音'], summary: '花音 spilled blue fountain pen ink across the ledger', hints: ['ink'], said: '',
+            user: '帳簿どうしたの？', reply: '花音は万年筆の青いインクを帳簿の上にうっかりこぼしてしまった。', q: '花音が帳簿にこぼしたインクは何色？' },
+    ],
+    filler: (t) => `真帆 and the traveler strolled past the pier chatting about the ${t}`, fillTopics: ['tide', 'clouds', 'evening', 'breeze'],
+    scene: '真帆は桟橋のそばに立ち、夕暮れの潮風を受けていた。旅人は静かに彼女の隣に並んだ。',
+});
+
