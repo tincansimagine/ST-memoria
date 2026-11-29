@@ -8,11 +8,11 @@
 // 다른 말 세 묶음: D 영어 · E 일본어 · F 중국어 (같은 이야기 틀, 유형별 셋씩), 바깥에서 만든 D2 · E2 · F2 (유형별 넷씩).
 // 바깥에서 만든 X1 · X2(요약 언어가 영어인 한국어 · 일본어 채팅 — 회상 단서 있음 / 없음) · T1(번체 중국어) · M1(섞인 말).
 // 바깥에서 만든 S1(한국어 글에 다른 말 낱말이 튄 것) · R1(기록 경로: 사서 응답 + 원문 → 채팅 언어 단서 → 회상) · R2(한 턴에서 기억 셋). 모두 직전 장면 없이 / 함께 각각 잰다.
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 const root = resolve(process.argv[2] && !process.argv[2].startsWith('-') ? process.argv[2] : fileURLToPath(new URL('..', import.meta.url)));
 const verbose = process.argv.includes('-v');
-const { runtime, memory } = await import(`${root}/tests/runtime.mjs`);
+const { runtime, memory } = await import(pathToFileURL(resolve(root, 'tests/runtime.mjs')).href);
 
 async function run(label, setup, qs, scene) {
     const a = await runtime();
