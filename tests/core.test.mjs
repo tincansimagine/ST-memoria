@@ -705,3 +705,133 @@ test('a pinned turning point survives when the ledger has to shrink', async () =
     assert.match(text, /세 번째 일/);
     assert.doesNotMatch(text, /두 번째 일/);
 });
+
+test('UI mode defaults to simple, switches cleanly to dev and back, and conflict count cache invalidates on persist', async () => {
+    const a = await app();
+    const s = a.getSettings();
+    assert.equal(a.run('currentUiMode')(), 'simple', 'fresh install starts in beginner mode');
+    s.uiMode = 'dev';
+    assert.equal(a.run('currentUiMode')(), 'dev');
+    s.uiMode = 'simple';
+    assert.equal(a.run('currentUiMode')(), 'simple');
+
+    const store = a.getStore();
+    assert.equal(a.run('cachedConflictCount')(store), 0);
+    store.characters.push({ id: 'c1', name: '아리아', age: '20' });
+    store.memories.push({ id: 'm1', kind: 'fact', entities: ['아리아'], summary: '아리아는 28살이다.', turnIndex: 2 });
+    assert.equal(a.run('cachedConflictCount')(store), 1, 'cache invalidates when store records grow');
+    store.characters[0].age = '28';
+    a.run('persistStore')();
+    assert.equal(a.run('cachedConflictCount')(store), 0, 'cache invalidates on persistStore');
+
+    const sample = 'Header note\n## Story So Far\n- a long summary\n## Cast\n- Aria\n## Recalled Moments\n- ring\n## Scene Now — Harbor\n- night';
+    const breakdown = a.run('packetBudgetBreakdown')(sample, 1000);
+    assert.equal(breakdown.reduce((sum, x) => sum + x.tokens, 0), 1000, 'segment tokens sum exactly to totalTokens');
+    assert.deepEqual([...breakdown.map(x => x.key)], ['summary', 'world', 'recall', 'scene', 'guide']);
+});
+
+test('branch detection and executeRewindAfter unpack arcs, prune future cast/items, reopen locks, unhide boundary, and save undo checkpoint', async () => {
+    const a = await app();
+    const store = a.getStore();
+    const chat = a.context.chat;
+    a.run('hideChatMessageRange = async (from, to, unhide) => { for (let i = from; i <= to; i++) chat[i].is_system = !unhide; };');
+    chat.length = 0;
+    // 현재 분기된 채팅은 #0~#23 (답 12개), 서고에는 #35(t18)까지의 기억이 복사돼 있음
+    for (let i = 0; i < 24; i++) chat.push({ is_user: i % 2 === 0, mes: `대화 ${i}`, name: i % 2 ? '아리아' : '나', is_system: i < 20, extra: i < 20 ? { memoria_hidden: true } : {} });
+    store.turns = Array.from({ length: 18 }, (_, k) => ({ id: `t${k + 1}`, mesId: k * 2 + 1, turnIndex: k + 1, summary: `요약 ${k + 1}` }));
+    store.turnCounter = 18;
+    store.arcSummaries = [{
+        id: 'arc1', fromTurn: 1, toTurn: 16, text: '전체 연대기',
+        sourceChunks: [
+            { fromTurn: 1, toTurn: 8, text: '앞부분 챕터' },
+            { fromTurn: 9, toTurn: 16, text: '경계 걸친 챕터' },
+        ],
+    }];
+    store.chunkSummaries = [];
+    store.memories = [
+        { id: 'm1', kind: 'fact', turnIndex: 3, mesId: 5, summary: '초반 사실' },
+        { id: 'm2', kind: 'fact', turnIndex: 15, mesId: 29, summary: '뒷이야기 사실' },
+    ];
+    store.characters = [
+        { id: 'c1', name: '아리아', firstTurn: 1, updatedTurn: 5 },
+        { id: 'c2', name: '미래인물', firstTurn: 14, updatedTurn: 16 },
+    ];
+    store.items = [
+        { id: 'i1', name: '초반열쇠', firstTurn: 2, updatedTurn: 4 },
+        { id: 'i2', name: '미래검', firstTurn: 15, updatedTurn: 15 },
+    ];
+    store.locks = [{ id: 'l1', kind: 'promise', summary: '약속', status: 'resolved', createdTurn: 2, turnIndex: 2, resolvedTurn: 15 }];
+    store.packetPin = { text: '미래 고정 장부', turn: 16 };
+
+    const detected = a.run('detectBranchMismatch')(store);
+    assert.ok(detected, 'branch mismatch is detected');
+    assert.equal(detected.keepMesId, 23);
+    assert.equal(detected.cutCount, 6, 'turns 13..18 (#25..#35) are past chat.length=24');
+    assert.equal(detected.splitArcs, 1, 'arc spanning across cut will unpack sourceChunks');
+    assert.equal(detected.boundaryTurns.length, 4, 'turns 9..12 straddle the split arc');
+    assert.equal(detected.droppedChars, 1);
+    assert.equal(detected.droppedItems, 1);
+    assert.equal(detected.reopenLocks, 1);
+
+    // 그대로 두기 서명이 있으면 다시 묻지 않는다
+    store.branchDismiss = detected.sig;
+    assert.equal(a.run('detectBranchMismatch')(store), null);
+    delete store.branchDismiss;
+
+    const cut = await a.run('executeRewindAfter')(24, { label: '분기 정리' });
+    assert.equal(cut, 6);
+    assert.equal(store.turns.length, 12);
+    assert.equal(store.arcSummaries.length, 0, 'straddling arc dropped');
+    assert.deepEqual(store.chunkSummaries.map(c => [c.fromTurn, c.toTurn]), [[1, 8]], 'pre-branch chunk revived from sourceChunks');
+    assert.deepEqual(store.memories.map(m => m.id), ['m1'], 'future memory removed');
+    assert.deepEqual(store.characters.map(c => c.name), ['아리아'], 'future-only character pruned');
+    assert.deepEqual(store.items.map(i => i.name), ['초반열쇠'], 'future-only item pruned');
+    assert.equal(store.locks[0].status, 'active', 'lock resolved in future reopened');
+    assert.equal(store.packetPin, null, 'future pinned ledger cleared');
+    assert.ok(store.checkpoints?.length >= 1, 'checkpoint automatically saved for 1-click undo');
+    assert.ok(chat.slice(16, 20).every(m => !m.is_system), 'boundary messages (#16..#19) unhidden after straddling summary dropped');
+});
+
+test('opt-in misbeliefs pass scene, relevance and cooldown gates without leaking into unrelated scenes, and storyPace adds guidance only when non-normal', async () => {
+    const a = await app();
+    const store = a.getStore();
+    const s = a.getSettings();
+    const chat = a.context.chat;
+    chat.length = 0;
+    for (let i = 0; i < 30; i++) chat.push({ is_user: i % 2 === 0, mes: i < 28 ? `지난 대화 ${i}` : '오늘 점심 뭐 먹을까? 날씨 좋네.', name: i % 2 ? '아리아' : '나', extra: {} });
+    store.characters = [{ id: 'c1', name: '아리아', firstTurn: 1, updatedTurn: 10 }];
+    store.turns = [{ id: 't1', mesId: 1, turnIndex: 1, summary: '초반 대화' }, { id: 't14', mesId: 27, turnIndex: 14, summary: '최근 대화' }];
+    store.turnCounter = 14;
+    store.memories = [{
+        id: 'mb1', kind: 'impression', visibility: 'private', owner: '아리아', misbelief: true,
+        turnIndex: 1, mesId: 1, summary: '여행자가 동정심 때문에 등대에 남아 있다고 믿는다',
+        entities: ['아리아', '여행자'], tags: ['misbelief'], hints: ['동정심', '등대'],
+        importance: 0.72, pinned: false, disabled: false, manual: false,
+    }];
+
+    // 기본값(OFF)에서는 오해도 서사 호흡 지시도 0줄
+    assert.equal(s.misbeliefTracking, false);
+    assert.equal(s.storyPace, 'normal');
+    let p = await a.run('buildPacketWithinBudget')('아리아, 동정심 때문에 등대에 남은 게 아니야', null);
+    assert.doesNotMatch(p.text, /Quiet Misreadings/, 'off by default');
+    assert.doesNotMatch(p.text, /Pacing \(/, 'normal pace adds zero guidance');
+
+    // 켜더라도 무관한 일상 장면(점심/날씨)에서는 끌려 나오지 않는다 (게이트 2: 주제 관련성)
+    s.misbeliefTracking = true;
+    s.storyPace = 'slow';
+    p = await a.run('buildPacketWithinBudget')('아리아, 오늘 점심 뭐 먹을까?', null);
+    assert.doesNotMatch(p.text, /Quiet Misreadings/, 'unrelated lunch scene does not pull in misbelief');
+    assert.match(p.text, /Pacing \(slow burn\)/, 'slow pace guidance appears when enabled');
+
+    // 장면에 인물이 있고 화제가 실제로 닿으면 Quiet Misreadings로 조용히 주입된다
+    p = await a.run('buildPacketWithinBudget')('아리아, 내가 동정심으로 등대에 남아 있는 거 아니야', null);
+    assert.match(p.text, /Quiet Misreadings/);
+    assert.match(p.text, /동정심 때문에 등대에 남아 있다고 믿는다/);
+    assert.ok(p.ids.includes('mb1'), 'injected misbelief is tracked for recall cooldown');
+
+    // 직전 턴에 실렸으면 쿨다운이 걸려, 유저가 직접 다시 꺼내지 않은 주변 언급에는 쉬어간다 (게이트 3: 반복 방지)
+    a.run('noteRecallHistory')(a.context.getCurrentChatId(), 14, ['mb1']);
+    chat[29].mes = '아리아가 등대 난간에 기대어 바다를 바라봤다.';
+    p = await a.run('buildPacketWithinBudget')('아리아, 바다 바람이 차갑네', null);
+    assert.doesNotMatch(p.text, /Quiet Misreadings/, 'cooldown rests recently shown misbelief unless user raises it directly');
+});

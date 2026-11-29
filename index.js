@@ -51,7 +51,7 @@ import { peopleList, matchPerson, personPage, nameSuggestions, planMerge, pairKe
 import { readerSystem, readerUser, readerKey, needsReading, packBatches, replyBudget, readReply, trimItems, READER_LANGS } from './reader-engine.mjs';
 import { checkModeOf, checkEveryOf, gradeEveryOf, NOTE_REPLIES, auditHash, sumSecs, whenOf, evidenceRows, readFindings, liveFindings, repliesSince, driftNoteLines, sumChecks, applySumFix, excerptsFor, readGrade, readRepair, repairBad, turnSpans } from './audit-engine.mjs';
 import { FORGOT_CAUSE, FACT_KINDS, pickScenes, readFacts, readReplies, readJudgments, saidBlank, forgotCause } from './forgot-engine.mjs';
-import { KNOW_DIRECTIVE, LEARN_DIRECTIVE, BEATS_DIRECTIVE, FEELING_DIRECTIVE, WHEN_DIRECTIVE, EVIDENCE_DIRECTIVE, THREAD_KIND_NOTE, VOICE_LINES, PLAN_HEAD, VEIL_PROMPT } from './directives.mjs';
+import { KNOW_DIRECTIVE, LEARN_DIRECTIVE, BEATS_DIRECTIVE, FEELING_DIRECTIVE, WHEN_DIRECTIVE, EVIDENCE_DIRECTIVE, MISBELIEF_DIRECTIVE, PACE_LINES, THREAD_KIND_NOTE, VOICE_LINES, PLAN_HEAD, VEIL_PROMPT } from './directives.mjs';
 import { readStatusBars, statusInline, isPauseDirective, isPauseMessage, buildTimelineRows, filterTimelineRows, timelineMarkdown, timelineCsv, layoutTimelineGraph, verifyIssues, applyVerdicts } from './scene-engine.mjs';
 import { heroHtml, pulseSvg, flowHtml, railHtml, tableHtml, bondMapSvg, bondCardsHtml, statusListHtml, bondLegendHtml, bondPeopleHtml, buildChanges, changesHtml } from './story-view.mjs';
 
@@ -363,6 +363,7 @@ const DEFAULT_SETTINGS = Object.freeze({
     stableRefreshTurns: 24,   // 고정 장부를 이 턴 수마다 새로 뜬다 (0 = 달라진 줄이 넘칠 때만)
     styleGuard: true,         // "기록은 사실만 — 문체는 지금 대화를 따른다" 지시
     uiPaper: 'auto',          // 서고 지면 — auto(실리태번 테마의 밝기를 따름) | light | dark
+    uiMode: 'simple',         // 화면 모드 — simple(입문자 모드) | dev(개발자 모드)
     recallRest: true,     // 회상 쉬어가기 — 앞선 답변들에 연달아 실린 기억은 순서를 미룬다 (직접 꺼내면 그대로 나온다)
     recallQuotes: true,       // 회상에 옛 원문 대사 인용을 싣는다 (옛 말투가 돌아오면 끈다)
     readerLang: 'ko',         // 읽는 말로 보기의 말
@@ -371,6 +372,8 @@ const DEFAULT_SETTINGS = Object.freeze({
     sceneCards: 0,            // (기본 끔 — 옛 장면을 펼쳐 실으면 모델이 그 시절로 되돌아간다)  떠올린 옛 구간을 장면 카드(순서대로의 일 · 원문 대사)로 펼치는 수 — 기록 호출에 함께 받아 두므로 호출은 늘지 않는다 (0 = 끔)
     mindLines: 0,             // (기본 끔 — 오래된 속마음이 지금 마음처럼 실린다)  장면 속 인물마다 마음에 둔 것(속마음 기억)을 이 줄 수까지 따로 싣는다 (0 = 끔)
     recallVoice: 'natural',   // 지난 일을 꺼내는 정도: quiet | natural | active
+    storyPace: 'normal',      // 서사 호흡: slow(슬로우번) | normal(보통 · 추가 지시 없음) | fast(빠른 전개)
+    misbeliefTracking: false, // 착각·오해 추적 (선택) — 켠 경우에만 추출하며 장면·관련성·쿨다운 3중 필터로만 조용히 주입
     skipOoc: true,            // OOC 로 시작하는 내 말과 그에 대한 AI 의 이야기 밖 대답은 기록하지 않는다
     presentNow: true,         // 장면에 있는 인물의 위치·옷차림·다친 곳·기분을 사람마다 한 줄로
     addressTerms: true,       // 대사에서 누가 누구를 어떻게 부르는지 모아 장면에 함께 있는 둘 사이의 것만 싣는다
@@ -1889,7 +1892,9 @@ function bannedPhrases() {
  * 서고를 저장한다. ride: 실리태번이 곧 채팅을 저장한다(답을 받은 직후 등) — 서고는 채팅 파일 맨 앞의 정보 칸에 있어 그 저장에 함께 실린다.
  * 그때는 따로 저장을 보내지 않는다 (긴 채팅은 저장 한 번에 대화 전체를 서버로 보낸다)
  */
+let storeRevision = 0;
 function persistStore({ ride = false } = {}) {
+    storeRevision++;
     lastBuildKey = ''; // 같은 턴에서 편집·정리한 결과도 즉시 주입에 반영
     injectionEpoch++;
     markPanelsDirty(); // 닫혀 있는 탭은 다음에 열 때 다시 그린다
@@ -3812,6 +3817,17 @@ function sanitizeExtraction(raw, userText, assistantText, { memoryCap = 12 } = {
         .map(o => ({ tag: String(o?.tag || '').trim().toLowerCase(), now: cleanStr(o?.now, 160), said: cleanStr(o?.said, 120) }))
         .filter(o => /^m\d{1,2}$/.test(o.tag) && o.now).slice(0, 6);
 
+    // 착각·오해 (선택 기능) — 원문 근거가 있는 명백한 오해만 최대 2건 받는다
+    out.misbeliefs = listOf(firstOf(raw, 'misbeliefs', 'misreadings'))
+        .map(b => ({
+            who: cleanStr(firstOf(b, 'who', 'owner', 'holder'), 60),
+            about: cleanStr(firstOf(b, 'about', 'target', 'topic'), 60),
+            believes: cleanStr(firstOf(b, 'believes', 'belief', 'summary', 'assumption'), 220),
+            truth: naStr(b?.truth, 180),
+            said: cleanStr(b?.said, 140),
+        }))
+        .filter(b => b.who && b.believes).slice(0, 2);
+
     const rawCanon = listOf(firstOf(raw, 'canon', 'world_rules', 'rules', 'world', 'lore'));
     for (const r of rawCanon.slice(0, 8)) {
         const key = toSnake(firstOf(r, 'key', 'name', 'rule'));
@@ -4961,7 +4977,7 @@ function standingMemoriesNear(store, text, beforeTurn, cap = 8) {
         return Math.max(byWord, byGram);
     };
     return store.memories
-        .filter(m => STANDING_KINDS.has(m.kind) && !m.retired && !m.disabled && !m.manual && !m.pinned
+        .filter(m => (STANDING_KINDS.has(m.kind) || m.misbelief) && !m.retired && !m.disabled && !m.manual && !m.pinned
             && (m.turnIndex || 0) > 0 && m.turnIndex < beforeTurn && !(m.tags || []).includes('episode_raw'))
         // 요약 언어가 채팅과 다른 기억은 채팅 말 단서 · 회상 단서 · 원문 인용으로도 겹침을 본다 (영어 요약은 한국어 장면과 낱말로 닿지 않는다)
         .map(m => ({ m, near: Math.max(cover(m.summary), hayScript && summaryScriptWithoutNames(m.summary, cueNameList(m, store), hayScript) !== hayScript
@@ -5147,7 +5163,8 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     const askDue = settings.dueDates !== false && settings.storyClock;
     const tieOn = settings.tieNotes !== false; // 인연 읽기(갈래 · 한마디) · 전환점을 함께 받는다
     const timeRoles = settings.timeRoles !== false, evidenceOn = settings.evidence !== false; // 회상 · 꿈 표시 · 중요 기록의 근거 글귀
-    const extraDirective = `${guard ? KNOW_DIRECTIVE : ''}${privLines.length ? LEARN_DIRECTIVE : ''}${(Number(settings.sceneCards) || 0) > 0 ? BEATS_DIRECTIVE : ''}${FEELING_DIRECTIVE}${timeRoles ? WHEN_DIRECTIVE : ''}${evidenceOn ? EVIDENCE_DIRECTIVE : ''}${tieOn ? TIES_DIRECTIVE : ''}`;
+    const misbeliefOn = settings.misbeliefTracking === true;
+    const extraDirective = `${guard ? KNOW_DIRECTIVE : ''}${privLines.length ? LEARN_DIRECTIVE : ''}${(Number(settings.sceneCards) || 0) > 0 ? BEATS_DIRECTIVE : ''}${FEELING_DIRECTIVE}${timeRoles ? WHEN_DIRECTIVE : ''}${evidenceOn ? EVIDENCE_DIRECTIVE : ''}${tieOn ? TIES_DIRECTIVE : ''}${misbeliefOn ? MISBELIEF_DIRECTIVE : ''}`;
     // 여러 인물을 한 카드가 맡는 대화: 카드 이름은 말머리일 뿐이다 — 그 이름으로 인물 카드·상태·기억을 열지 않는다
     const hostCard = hostCardOf(store);
     const hostLine = hostCard ? `The replies labelled "${hostCard}" come from one card that voices several characters. "${hostCard}" is only that label, not a person in the story: give every line and action to the character the text names, and never file a cast card, status, bond, shift or memory entity under "${hostCard}".\n` : '';
@@ -5630,6 +5647,32 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
         retiredNow++;
     }
     if (retiredNow) logActivity('record', `지나간 기억 ${retiredNow}개를 물렸어요 (기억 탭에서 되살릴 수 있어요)`);
+    // 착각·오해 저장 (선택 기능 ON일 때만): 원문 근거가 확인되고 같은 인물·비슷한 오해가 이미 없을 때만 적는다
+    if (misbeliefOn && Array.isArray(extracted.misbeliefs) && extracted.misbeliefs.length) {
+        let addedMis = 0;
+        for (const mb of extracted.misbeliefs) {
+            if (evidenceOn && mb.said && !groundedIn(mb.said, exchangeText)) continue;
+            const holder = canonEntityName(store, mb.who);
+            if (!holder) continue;
+            const about = mb.about ? canonEntityName(store, mb.about) : '';
+            const dup = store.memories.some(m => m.misbelief && !m.retired && !m.disabled
+                && entityKey(m.owner || '') === entityKey(holder) && textOverlap(m.summary, mb.believes) >= 0.55);
+            if (dup) continue;
+            const ents = [...new Set([holder, about].filter(Boolean))];
+            const row = {
+                id: uuidv4(), turnIndex: turn.turnIndex, mesId, kind: 'impression',
+                summary: mb.believes, excerpt: null, importance: 0.72,
+                entities: ents, tags: ['misbelief'], hints: about ? [about] : [],
+                visibility: 'private', owner: holder, knowers: [],
+                misbelief: true, ...(mb.truth ? { truth: mb.truth } : {}),
+                pinned: false, disabled: false, manual: false, trigger: '',
+                vec: encodeVec(embedText(`${holder} ${about} ${mb.believes}`)), cvec: '',
+            };
+            store.memories.push(row);
+            addedMis++;
+        }
+        if (addedMis) logActivity('record', `인물의 착각·오해 ${addedMis}건을 적었어요`);
+    }
     for (const b of (extracted.bonds || [])) upsertBond(store, b, turn.turnIndex);
     if (ties) { // 인연 읽기 · 전환점 (같은 호출에 함께 받은 것)
         for (const u of units) u.turn.tie = true; // 이 턴은 받아 두었다 — 지난 요약 훑기가 다시 읽지 않는다
@@ -7693,8 +7736,8 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
         // 그때의 일(회상 · 꿈 · 들은 말)은 지금 형편을 물을 때 덜 앞세운다. 꿈은 따로 꺼내지 않으면 조금 뒤로. 자세한 사실을 물으면 원문 인용이 있는 기억을 조금 앞세운다
         const era = m.when ? (intent === 'current' ? 0.85 : m.when === 'dream' && intent !== 'history' && !direct ? 0.92 : 1) : 1;
         const quoteBonus = intent === 'detail' && m.excerpt ? 0.03 : 0;
-        // 매듭지은 일은 직접 꺼내거나 옛일을 물을 때가 아니면 평소 회상의 자리를 조금 양보한다
-        const settled = m.closed && !pastQuery && !direct && age > 8 ? 0.88 : 1;
+        // 매듭지은 옛 사건은 직접 꺼내거나 옛일을 물을 때가 아니면 평소 회상에서 확실히 물러나게 해, 끝난 갈등이 현재 장면을 방해하지 않게 한다
+        const settled = m.closed && !pastQuery && !direct && age > 8 ? 0.58 : 1;
         // 물음에 내용이 있는데 이 기억은 사람 이름만 겹쳤다 — 같은 사람의 다른 기억이 이름과 우연한 겹침으로 내용이 맞은 기억을 이기지 않게 조금 뒤로
         const topicHit = hintHit || rareHits.length > 0 || conceptHits.length > 0 || apiTopic >= 0.25 || (!!docWords && topicForms.some(w => docWords.has(w)));
         // 감점은 아래에서 — 같은 사람의 기억 가운데 내용이 맞은 것이 실제로 있을 때만 (모두 의역이라 아무것도 안 맞았으면 깎지 않는다)
@@ -8397,6 +8440,7 @@ async function buildPacketSections(query, supervisorPlan) {
         return Number.isInteger(id) && id >= onScreenFrom && chat[id] && !chat[id].is_system;
     };
     for (const m of [...pinned, ...triggered, ...selected]) {
+        if (m.misbelief) continue; // 착각·오해는 전용 3중 필터(Quiet Misreadings)로만 주입한다
         if (!m.pinned && ((store.turnCounter - (m.turnIndex || 0)) <= 1 || onScreen(m))) continue;
         (m.visibility === 'public' ? publicRecall : protectedRecall).push(m);
     }
@@ -8613,15 +8657,60 @@ async function buildPacketSections(query, supervisorPlan) {
             cards.push({ head: `## Recalled Scene${where ? ` — ${where}` : ''} (an earlier stretch of the story, beat by beat in the order it happened; lines are as they were really said — background only, never replay them)`, lines });
         }
     }
+    // 착각·오해 3중 필터 (선택 기능 ON일 때만):
+    // 1) 장면 인물 게이트 — 오해를 품은 인물이 지금 장면에 있을 때만
+    // 2) 주제 관련성 게이트 — 지금 입력·장면에 대상 인물 또는 핵심 낱말이 실제로 닿았을 때만
+    // 3) 반복 쿨다운 — 직전 2턴에 이미 실렸으면 쉬어간다 (유저가 직접 다시 꺼낸 경우만 예외)
+    const misbeliefs = [];
+    if (settings.misbeliefTracking === true) {
+        const userLow = String(query || '').toLowerCase();
+        const misCast = characters.filter(c => entityKey(c.name) !== entityKey(meName) && (c.sceneNow || cardNamedIn(userLow, c))).slice(0, 4);
+        if (misCast.length) {
+            const sceneTokens = contentWords(`${query || ''}\n${sceneHay || ''}`);
+            const userTokens = contentWords(String(query || ''));
+            const recentShown = new Set(recallHistoryFor(getCurrentChatId()).slice(-2).flatMap(e => e.ids || []));
+            const mute = (store.recallMute || []).map(w => String(w).toLowerCase()).filter(w => w.length >= 2);
+            const pickedIds = new Set();
+            const cands = [];
+            for (const c of misCast) {
+                const keys = new Set([c.name, ...(c.aliases || [])].map(entityKey));
+                for (const m of store.memories) {
+                    if (!m.misbelief || m.disabled || m.retired || !m.owner || !keys.has(entityKey(m.owner))) continue;
+                    if (pickedIds.has(m.id) || onScreen(m)) continue;
+                    if (banned.length && hasPhrase(m.summary, banned)) continue;
+                    if (mute.some(w => String(m.summary).toLowerCase().includes(w))) continue;
+                    const holderWords = contentWords([c.name, ...(c.aliases || [])].join(' '));
+                    const mWords = [...contentWords(`${m.summary} ${(m.hints || []).join(' ')}`)].filter(w => !holderWords.has(w));
+                    let sceneHits = 0, userHits = 0;
+                    for (const w of mWords) {
+                        if (sceneTokens.has(w)) sceneHits++;
+                        if (userTokens.has(w)) userHits++;
+                    }
+                    const aboutOther = (m.entities || []).filter(e => !keys.has(entityKey(e)));
+                    const aboutTouched = aboutOther.some(e => e.length >= 2 && (userLow.includes(e.toLowerCase()) || sceneHay.includes(e.toLowerCase())));
+                    // 인물의 자기 이름만 불린 일상 장면(점심·날씨 등)은 통과시키지 않고, 실제 오해의 화제 낱말이 닿았을 때만 올린다
+                    const relevant = sceneHits >= 2 || (aboutTouched && sceneHits >= 1);
+                    if (!relevant) continue;
+                    const directUserHit = userHits >= 2 || (aboutTouched && userHits >= 1);
+                    if (settings.recallRest !== false && recentShown.has(m.id) && !directUserHit) continue;
+                    pickedIds.add(m.id);
+                    cands.push({ name: c.name, m, score: (m.pinned ? 5 : 0) + (trace.get(m.id)?.score || 0) * 2 + userHits * 1.5 + sceneHits * 0.8 });
+                }
+            }
+            cands.sort((a, b) => b.score - a.score || String(a.m.id).localeCompare(String(b.m.id)));
+            misbeliefs.push(...cands.slice(0, 2));
+        }
+    }
+    const misbeliefIdSet = new Set(misbeliefs.map(x => x.m.id));
     // 마음에 둔 것: 장면 속 인물마다 그 인물의 속마음 기억을 몇 줄 — 회상 순위 경쟁과 따로 자리를 준다
     const mindMax = Math.max(0, Math.min(3, Math.round(Number(settings.mindLines) || 0)));
     const minds = [];
     if (mindMax) {
-        const taken = new Set(protectedRecall.map(m => m.id));
+        const taken = new Set([...protectedRecall.map(m => m.id), ...misbeliefIdSet]);
         const mute = (store.recallMute || []).map(w => String(w).toLowerCase()).filter(w => w.length >= 2);
         for (const c of inSceneCast.slice(0, 4)) {
             const keys = new Set([c.name, ...(c.aliases || [])].map(entityKey));
-            const own = store.memories.filter(m => !m.disabled && !m.retired && m.kind === 'impression' && (m.visibility || 'public') !== 'public' && m.owner && keys.has(entityKey(m.owner))
+            const own = store.memories.filter(m => !m.disabled && !m.retired && !m.misbelief && m.kind === 'impression' && (m.visibility || 'public') !== 'public' && m.owner && keys.has(entityKey(m.owner))
                 && !taken.has(m.id) && !onScreen(m) && !(banned.length && hasPhrase(m.summary, banned)) && !mute.some(w => String(m.summary).toLowerCase().includes(w)))
                 .map(m => ({ m, s: (m.pinned ? 10 : 0) + ((trace.get(m.id)?.score) || 0) * 2 + (m.importance || 0) + Math.max(0, 1 - (store.turnCounter - (m.turnIndex || store.turnCounter)) / 120) * 0.5 }))
                 .sort((a, b) => b.s - a.s || String(a.m.id).localeCompare(String(b.m.id))).slice(0, mindMax);
@@ -8685,7 +8774,7 @@ async function buildPacketSections(query, supervisorPlan) {
     // 최근에 어긴 약속 · 새어 나간 비밀 — 그 일을 당한 사람은 잊지 않는다 (120턴 안, 셋까지)
     const broken = store.locks.filter(l => l.status === 'resolved' && l.outcome === 'broken' && store.turnCounter - (l.resolvedTurn ?? -999) <= 120)
         .sort((a, b) => (b.resolvedTurn ?? 0) - (a.resolvedTurn ?? 0)).slice(0, 3);
-    return { recallIntent, recallShort, recallCentered, broken, feelings, driftNotes, recordLag, returning, bonds, plans, nowIds, address, deadlines, cards, minds, transcript, trackerLine, voice: String(settings.recallVoice || 'natural'), voices, banned, styleGuard: settings.styleGuard !== false, recallQuotes: settings.recallQuotes !== false, banTell: settings.banTell === true,
+    return { recallIntent, recallShort, recallCentered, broken, feelings, driftNotes, recordLag, returning, bonds, plans, nowIds, address, deadlines, cards, minds, misbeliefs, transcript, trackerLine, voice: String(settings.recallVoice || 'natural'), pace: String(settings.storyPace || 'normal'), voices, banned, styleGuard: settings.styleGuard !== false, recallQuotes: settings.recallQuotes !== false, banTell: settings.banTell === true,
         publicRecall: publicRecallDeduped, protectedRecall, hiddenProtected, locks, rules, scene, states, characters, milestones, items, summaries, supervisorPlan, narratorMode, turnNow: store.turnCounter, storyAges, storyTotalDays, nowNote, sources: await pickDossierExcerpts(query, recallContext), recallCandidates, trace };
 }
 
@@ -8779,10 +8868,11 @@ function packetGuidance(parts) {
         lines.push(`Story time has moved: the story is now on day ${parts.storyAges?.today || '?'} (see Scene Now). Every dated entry says which story day it happened on and how long ago that is. When a character refers to a past event, use that real distance ("two months ago", not "a few days ago"), and never treat something from long ago — what someone was wearing, where they stood, how new they were to a job — as if it were still the case unless the Status Board says so now.`);
     }
     if (parts.voice && VOICE_LINES[parts.voice]) lines.push(VOICE_LINES[parts.voice].replace(/^- /, ''));
+    if (parts.pace && PACE_LINES[parts.pace]) lines.push(PACE_LINES[parts.pace].replace(/^- /, ''));
     if (parts.styleGuard !== false) {
         // 기록은 "무슨 일이 있었나"이지 "어떻게 쓰나"가 아니다 — 서술자 말투의 요약과 옛 대사가
         // 문체 견본으로 읽히면, 오래된 채팅일수록 묵은 말투와 말버릇이 되살아난다
-        lines.push('The archive records WHAT happened, not HOW to write: take facts only, write in the current chat\'s voice, and never reuse its wording or replay an old line. Who a character is comes from their description and Cast entry — keep it constant, changing only as Cast or Bonds record, gradually. A relationship stands at the stage Bonds gives: neither jump ahead of it nor slide back unless the scene earns it.');
+        lines.push('The archive records WHAT happened, not HOW to write: take facts only, write in the current chat\'s voice, and never reuse its wording or replay an old line. Who a character is comes from their description and Cast entry — keep it constant, changing only as Cast or Bonds record, gradually. A relationship stands at the stage Bonds gives: neither jump ahead of it nor slide back unless the scene earns it. Treat settled entries as past ground rather than loops to replay, and keep each character\'s own boundaries and priorities intact rather than softening automatically toward the user.');
     }
     // 지식 경계 지시 — 비밀·믿음·지식 격차가 실제로 걸려 있을 때만 한 줄 추가
     const hasAsymmetry = parts.protectedRecall.length > 0 || parts.hiddenProtected > 0
@@ -9034,6 +9124,10 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
         lines.push('## On Their Minds (what each one privately carries — it may color how they act and what they leave unsaid; no one else knows it, and it is never spoken as written)');
         for (const m of parts.minds) lines.push(`- ${m.name}: ${m.lines.join(' / ')}`);
     }
+    if (parts.misbeliefs?.length && protectedLimit > 0 && stateLimit > 0) {
+        lines.push('## Quiet Misreadings (background lens only — NEVER voice, monologue, or drag this in unless the scene directly touches it. When relevant, let it color a brief hesitation, word choice, or boundary; most replies should ignore it completely. Drop it once the scene plainly disproves it.)');
+        for (const x of parts.misbeliefs) lines.push(clean(`- ${x.name} still assumes: ${x.m.summary} (does not know otherwise yet)`));
+    }
     if (parts.trackerLine && stateLimit > 0) lines.push(parts.trackerLine);
     if (parts.address?.length && stateLimit > 0) {
         // 서로 부르는 말 — 대사에서 모은 것. 호칭이 흔들리면 관계가 흔들려 보인다
@@ -9155,6 +9249,7 @@ async function buildPacketWithinBudget(query, supervisorPlan) {
         const included = text && !fallback ? [
             ...parts.publicRecall.slice(0, opts.recallLimit ?? Infinity),
             ...parts.protectedRecall.slice(0, opts.protectedLimit ?? Infinity),
+            ...((opts.protectedLimit ?? Infinity) > 0 && (opts.stateLimit ?? Infinity) > 0 ? (parts.misbeliefs || []).map(x => x.m) : []),
         ] : [];
         const ids = new Set(included.map(m => m.id));
         const eligibleIds = new Set([...parts.publicRecall, ...parts.protectedRecall].map(m => m.id));
@@ -9418,7 +9513,7 @@ async function updateInjection({ runSupervisorPass = false, quiet = false } = {}
     // 전송(MESSAGE_SENT)과 생성 시작(GENERATION_STARTED)이 같은 상태로 연달아 부르는 경우,
     // 두 번째 호출은 장부를 다시 짓지 않는다 (연출 패스는 매번 새로 지어야 하므로 제외).
     // 창은 짧게(5초) — 그 사이 설정을 바꿔도 다음 턴이면 자연히 반영된다.
-    const buildKey = `${chatId}|${chat.length}|${getStringHash(query)}|${settings.tokenBudget}|${effectivePerspective()}|${settings.associativeRecall}|${settings.authorizeCharPrivate}|${settings.splitInjection}|${quiet}`;
+    const buildKey = `${chatId}|${chat.length}|${getStringHash(query)}|${settings.tokenBudget}|${effectivePerspective()}|${settings.associativeRecall}|${settings.authorizeCharPrivate}|${settings.splitInjection}|${settings.storyPace}|${settings.misbeliefTracking}|${settings.recallVoice}|${quiet}`;
     if (!runSupervisorPass && buildKey === lastBuildKey && Date.now() - lastBuildAt < 5000 && lastPacketText !== '') {
         applyLedger(lastInjected.main, lastInjected.stable);
         return;
@@ -9773,7 +9868,7 @@ function cleanCastFields(store) {
     return n;
 }
 
-function reconcileWithChat() {
+function reconcileWithChat({ keepFutureMes = false } = {}) {
     const store = getStore();
     let changed = false;
     const validTurns = [];
@@ -9804,6 +9899,10 @@ function reconcileWithChat() {
     // 기록한 뒤에 직접 숨긴 메시지 (설정 forgetHidden) — 자동 숨김과 일부러 색인한 숨긴 메시지는 숨겨져 있어도 기록이 살아 있어야 한다
     const forget = getSettings().forgetHidden === true;
     for (const t of sorted) {
+        if (keepFutureMes && t.mesId >= chat.length) {
+            validTurns.push(t);
+            continue;
+        }
         const mes = chat[t.mesId];
         if (forget && mes && mes.is_system && !mes.is_user && !mes.extra?.memoria_hidden && !t.hid && !t.failed && mesHashOf(mes) === t.mesHash) {
             orphans.push(t);
@@ -10942,6 +11041,17 @@ function cardRow({ cls = '', attrs = '', head = '', meta = '', actions = [], bod
     </div>`;
 }
 
+let statusConflictCache = { key: '', store: null, count: 0 };
+let lastStatsHtml = '';
+
+function cachedConflictCount(store) {
+    const key = `${storeRevision}|${store.turns.length}|${store.memories.length}|${store.characters.length}|${store.entityStates.length}|${store.worldRules.length}|${(store.conflictIgnore || []).length}`;
+    if (statusConflictCache.store === store && statusConflictCache.key === key) return statusConflictCache.count;
+    const count = currentConflicts(store).length;
+    statusConflictCache = { key, store, count };
+    return count;
+}
+
 function updateStatusUI(activity) {
     const store = getStore();
     const settings = getSettings();
@@ -10962,26 +11072,104 @@ function updateStatusUI(activity) {
     const failed = store.turns.filter(t => t.failed).length;
     const missing = chatOpen && settings.enabled ? unrecordedReplyCount(store) : 0;
     refreshStatusCounts(store, chatOpen, failed);
+    // 입문자 대시보드 빠른 색인 배지 (미기록 · 실패가 있으면 바로 눈에 띄게)
+    const needIndex = failed + missing;
+    $('#memoria_quick_index_badge').prop('hidden', !needIndex).text(needIndex ? String(needIndex) : '');
+    $('#memoria_quick_index').toggleClass('is-attention', needIndex > 0);
     // 숫자 띠 — 누르면 그 탭으로 간다
     const tiles = chatOpen ? [
         [store.turns.length, '턴', 'summaries'], [store.memories.length, '기억', 'memories'], [store.characters.length, '인물', 'world'],
         [store.locks.filter(l => l.status === 'active').length, '서약', 'world'], [store.chunkSummaries.length + store.arcSummaries.length, '요약', 'summaries'],
         ...(failed ? [[failed, '실패', 'tools', 'is-bad']] : []),
-        ...(missing ? [[missing, '미기록', 'tools', 'is-bad', `아직 기록되지 않은 답 ${missing}개 — 요약 · 회상에 들어가지 않아요. 도구 탭의 과거 채팅 색인으로 적을 수 있어요`]] : []),
-        ...((n) => (n ? [[n, '어긋남', 'world', 'is-bad']] : []))(currentConflicts(store).length),
+        ...(missing ? [[missing, '미기록', 'tools', 'is-bad', `아직 기록되지 않은 답 ${missing}개 — 요약 · 회상에 들어가지 않아요. 과거 채팅 색인으로 적을 수 있어요`]] : []),
+        ...((n) => (n ? [[n, '어긋남', 'world', 'is-bad']] : []))(cachedConflictCount(store)),
     ] : [];
-    $('#memoria_stats').prop('hidden', !tiles.length).html(tiles.map(([n, label, tab, cls, tip]) =>
-        `<button type="button" data-go="${tab}"${cls ? ` class="${cls}"` : ''}${tip ? ` title="${escapeHtml(tip)}"` : ''}><b>${Number(n).toLocaleString()}</b><span>${label}</span></button>`).join(''));
+    const html = tiles.map(([n, label, tab, cls, tip]) =>
+        `<button type="button" data-go="${tab}"${cls ? ` class="${cls}"` : ''}${tip ? ` title="${escapeHtml(tip)}"` : ''}><b>${Number(n).toLocaleString()}</b><span>${label}</span></button>`).join('');
+    const $stats = $('#memoria_stats');
+    $stats.prop('hidden', !tiles.length);
+    if (html !== lastStatsHtml) { lastStatsHtml = html; $stats.html(html); }
+}
+
+const BUDGET_GROUPS = [
+    { key: 'summary', label: '요약', match: /^(Story So Far|Turning Points|Recalled Chapter)\b/i },
+    { key: 'world', label: '도감', match: /^(Cast|Bonds|Notable Items|Canon|How They Address|Voices|Back in the Scene|Between Them Now|Source Excerpts)\b/i },
+    { key: 'recall', label: '회상', match: /^(Recalled Moments|Key Past Moments|Original Lines|Hidden Knowledge|On Their Minds|Quiet Misreadings)\b/i },
+    { key: 'scene', label: '장면·서약', match: /^(Scene Now|People in the Scene|Status Board|Pledges|Broken|Promises with a Date|Direction)\b/i },
+    { key: 'guide', label: '안내', match: /.*/ },
+];
+
+/** 주입 장부의 섹션별 글자 비율을 총 토큰에 배분해 색상 막대용 항목을 만든다 */
+function packetBudgetBreakdown(text, totalTokens, diagnostics = null) {
+    const tokens = Math.max(0, Number(totalTokens) || 0);
+    if (!tokens || !text) return [];
+    const secs = diagnostics?.sections?.length ? diagnostics.sections : packetSections(text);
+    const sums = Object.fromEntries(BUDGET_GROUPS.map(g => [g.key, 0]));
+    let totalChars = 0;
+    for (const s of secs) {
+        const ch = Math.max(0, Number(s.chars) || 0);
+        if (!ch) continue;
+        const g = BUDGET_GROUPS.find(x => x.match.test(String(s.name || '')));
+        sums[g.key] += ch;
+        totalChars += ch;
+    }
+    if (!totalChars) return [];
+    const items = BUDGET_GROUPS
+        .map(g => ({ key: g.key, label: g.label, chars: sums[g.key], tokens: Math.round((sums[g.key] / totalChars) * tokens) }))
+        .filter(x => x.chars > 0);
+    // 반올림 오차는 가장 큰 항목에 맞춰 합이 totalTokens와 정확히 일치하게
+    const diff = tokens - items.reduce((a, x) => a + x.tokens, 0);
+    if (diff && items.length) {
+        const biggest = items.reduce((a, b) => (b.chars > a.chars ? b : a), items[0]);
+        biggest.tokens = Math.max(0, biggest.tokens + diff);
+    }
+    return items.filter(x => x.tokens > 0);
+}
+
+/** 입문자 대시보드의 다색 토큰 예산 막대와 범례를 갱신한다 */
+function refreshSimpleBudget() {
+    const budget = Math.max(1, Number(getSettings().tokenBudget) || 3000);
+    const used = Math.max(0, Number(lastPacketTokens) || 0);
+    const pct = Math.min(100, Math.round((used / budget) * 100));
+    const free = Math.max(0, budget - used);
+    const denom = Math.max(budget, used);
+    $('#memoria_simple_budget_nums').text(`${used.toLocaleString()} / ${budget.toLocaleString()} 토큰 (${pct}%)`);
+    const parts = packetBudgetBreakdown(lastPacketText, used, lastPacketDiagnostics);
+    const $track = $('#memoria_simple_budget_track');
+    const $legend = $('#memoria_simple_budget_legend');
+    if (parts.length) {
+        $track.html(parts.map(p => {
+            const w = Math.max(1.2, (p.tokens / denom) * 100);
+            return `<span class="memoria__budget-seg is-${p.key}" style="width:${w.toFixed(2)}%" title="${p.label}: ${p.tokens.toLocaleString()} 토큰"></span>`;
+        }).join(''));
+        $legend.html([
+            ...parts.map(p => `<span class="memoria__budget-chip"><i class="is-${p.key}"></i>${p.label} <b>${p.tokens.toLocaleString()}</b></span>`),
+            `<span class="memoria__budget-chip is-free"><i class="is-free"></i>남은 자리 <b>${free.toLocaleString()}</b></span>`,
+        ].join(''));
+    } else {
+        $track.empty();
+        $legend.html(`<span class="memoria__budget-chip is-free"><i class="is-free"></i>남은 자리 <b>${free.toLocaleString()}</b></span>`);
+    }
+    const note = !lastPacketText
+        ? '기억이 쌓이면 다음 대화부터 자동으로 프롬프트에 실려요.'
+        : lastPacketTrim === 0
+            ? '여유 있게 전체 기억이 들어가고 있어요.'
+            : lastPacketTrim <= 4
+                ? '예산에 맞춰 일부 덜 중요한 기억을 줄였어요.'
+                : '예산이 빠듯해요 — 설정에서 예산을 늘리면 더 많이 기억해요.';
+    $('#memoria_simple_budget_note').text(note);
 }
 
 /** 상태 줄 아랫줄 (기록 실패 · 지난 주입 크기) — 회상마다 고친다. 숫자 띠 · 어긋남 검사는 다시 하지 않는다 */
 function refreshStatusCounts(store = getStore(), chatOpen = Boolean(getCurrentChatId()), failed = store.turns.filter(t => t.failed).length) {
     $('#memoria_status_counts').text(chatOpen
-        ? (failed ? `기록 실패 ${failed}턴 — 도구 탭의 색인으로 다시 시도할 수 있어요` : lastPacketTokens ? `지난 주입 ≈ ${lastPacketTokens.toLocaleString()}토큰` : '이 채팅의 기억을 적고 있어요')
+        ? (failed ? `기록 실패 ${failed}턴 — 과거 채팅 색인으로 다시 시도할 수 있어요` : lastPacketTokens ? `지난 주입 ≈ ${lastPacketTokens.toLocaleString()}토큰` : '이 채팅의 기억을 적고 있어요')
         : '캐릭터/채팅을 열면 이 채팅의 기억이 표시됩니다.');
+    refreshSimpleBudget();
 }
 
 function refreshPacketPreview() {
+    refreshSimpleBudget();
     renderRecallDiagnostics();
     const el = $('#memoria_packet_preview');
     if (!el.length) return;
@@ -11831,6 +12019,8 @@ function renderSettingsPanel() {
     $('#memoria_event_tracking').prop('checked', s.eventTracking);
     $('#memoria_item_tracking').prop('checked', s.itemTracking);
     $('#memoria_story_clock').prop('checked', s.storyClock);
+    $('#memoria_misbelief_tracking').prop('checked', s.misbeliefTracking === true);
+    $('#memoria_story_pace').val(s.storyPace || 'normal');
     $('#memoria_yield_to_chat').prop('checked', s.yieldToChat !== false);
     $('#memoria_watch_updates').prop('checked', s.watchUpdates !== false);
     $('#memoria_split_injection').prop('checked', s.splitInjection === true);
@@ -11872,6 +12062,7 @@ function renderSettingsPanel() {
     $('#memoria_record_batch').val(s.recordBatch ?? 4);
     $('#memoria_inject_position').val(s.injectPosition || 'chat');
     $('#memoria_budget').val(s.tokenBudget);
+    syncBudgetPresets();
     $('#memoria_topk').val(s.topK);
     $('#memoria_chunk_turns').val(s.chunkTurns);
     $('#memoria_max_memories').val(s.maxMemories);
@@ -12356,6 +12547,36 @@ function applyPaper() {
     document.body.dataset.memoriaPaper = mode;
 }
 
+/** 입문자 모드 / 개발자 모드 전환 — 같은 입력 요소들을 쓰므로 설정 값이 어긋나지 않는다 */
+function currentUiMode() {
+    return getSettings().uiMode === 'dev' ? 'dev' : 'simple';
+}
+
+function syncBudgetPresets() {
+    const budget = Number(getSettings().tokenBudget) || 3000;
+    $('#memoria_budget_presets .memoria__preset-btn').each(function () {
+        const active = Number($(this).data('budget')) === budget;
+        $(this).toggleClass('is-active', active).attr('aria-pressed', String(active));
+    });
+}
+
+function applyUiMode() {
+    const mode = currentUiMode();
+    const $root = $('#memoria_settings');
+    $root.attr('data-ui-mode', mode);
+    $root.find('.memoria__mode-btn').each(function () {
+        const on = $(this).data('ui-mode') === mode;
+        $(this).toggleClass('is-active', on).attr('aria-selected', String(on));
+    });
+    $('#memoria_mode_note').text(mode === 'simple' ? '핵심 기능만 깔끔하게 보여줘요' : '모든 세부 설정과 도구를 보여줘요');
+    // 개발자 전용 탭(대조 · 도구)에 머물다 입문자 모드로 바꾸면 개요 탭으로 옮긴다
+    if (mode === 'simple' && (openTab() === 'audit' || openTab() === 'tools')) {
+        $root.find('.memoria__tab[data-tab="overview"]').trigger('click');
+    }
+    syncBudgetPresets();
+    refreshSimpleBudget();
+}
+
 /**
  * 설정·도구·세계 탭의 구역을 접었다 펼 수 있게 한다 — 한 화면에 끝없이 이어지면 휴대폰에서는 찾을 수가 없다.
  * 펴고 접은 것은 브라우저에 기억한다. 설정 찾기를 쓰는 동안에는 전부 펼쳐 보인다.
@@ -12378,12 +12599,13 @@ function bindFoldableSections() {
             $(this).addClass('is-foldable').toggleClass('is-collapsed', !isOpen);
             $head.attr({ role: 'button', tabindex: 0, 'aria-expanded': String(isOpen) });
             const toggle = () => {
+                if (panel === 'config' && currentUiMode() === 'simple') return;
                 const collapsed = !$(this).hasClass('is-collapsed');
                 $(this).toggleClass('is-collapsed', collapsed);
                 $head.attr('aria-expanded', String(!collapsed));
                 if (collapsed) open.delete(key); else open.add(key);
                 remember();
-                if (!collapsed) renderAllPanels(); // 숨어 있던 목록을 펴는 순간 채운다
+                if (!collapsed && panelsDirty.has(openTab())) renderPanel(openTab());
             };
             $head.on('click', (e) => { if (!$(e.target).closest('.menu_button, button, input, select, a, label, .memoria__icon-btn').length) toggle(); });
             $head.on('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === $head[0]) { e.preventDefault(); toggle(); } });
@@ -12774,7 +12996,14 @@ function bindUI() {
         persistStore(); renderAllPanels(); updateInjection();
     });
     $('#memoria_settings').on('click', '#memoria_stats button', function () {
-        $(`#memoria_settings .memoria__tab[data-tab="${$(this).data('go')}"]`).trigger('click');
+        const target = String($(this).data('go') || 'overview');
+        if (currentUiMode() === 'simple' && (target === 'tools' || target === 'audit')) {
+            $('#memoria_settings .memoria__tab[data-tab="overview"]').trigger('click');
+            const el = document.getElementById('memoria_quick_index');
+            if (el) { el.focus(); el.classList.remove('memoria-flash'); void el.offsetWidth; el.classList.add('memoria-flash'); setTimeout(() => el.classList.remove('memoria-flash'), 1400); }
+            return;
+        }
+        $(`#memoria_settings .memoria__tab[data-tab="${target}"]`).trigger('click');
     });
 
     $('#memoria_settings').on('click', '.memoria-mem-pin', function () {
@@ -13546,9 +13775,40 @@ function bindUI() {
         updateInjection({ quiet: true });
     });
     $('#memoria_recall_voice').on('change', function () { getSettings().recallVoice = String(this.value || 'natural'); saveSettingsDebounced(); updateInjection({ quiet: true }); });
+    $('#memoria_story_pace').on('change', function () { getSettings().storyPace = String(this.value || 'normal'); saveSettingsDebounced(); updateInjection({ quiet: true }); });
+    $('#memoria_misbelief_tracking').on('change', function () { getSettings().misbeliefTracking = $(this).prop('checked'); saveSettingsDebounced(); updateInjection({ quiet: true }); });
     flagBind('#memoria_recall_cooldown', 'recallRest');
     bindFoldableSections();
     applyPaper();
+    applyUiMode();
+    const setUiMode = (mode) => {
+        getSettings().uiMode = mode === 'dev' ? 'dev' : 'simple';
+        saveSettingsDebounced();
+        applyUiMode();
+    };
+    $('#memoria_settings').on('click', '.memoria__mode-btn', function () { setUiMode(String($(this).data('ui-mode') || 'simple')); });
+    $('#memoria_settings').on('click', '[data-set-ui-mode]', function () { setUiMode(String($(this).data('set-ui-mode') || 'dev')); });
+    $('#memoria_simple_preview_toggle').on('click', function () {
+        const open = !$('#memoria_preview_section').hasClass('is-preview-open');
+        $('#memoria_preview_section').toggleClass('is-preview-open', open);
+        $(this).attr('aria-expanded', String(open)).text(open ? '주입 내용 숨기기' : '주입 내용 보기');
+    });
+    $('#memoria_quick_record').on('click', () => $('#memoria_record_now').trigger('click'));
+    $('#memoria_quick_summarize').on('click', () => $('#memoria_summarize_now').trigger('click'));
+    $('#memoria_quick_index').on('click', () => bulkIndexChat());
+    $('#memoria_quick_unhide').on('click', () => unhideAllMessages());
+    $('#memoria_settings').on('click', '[data-proxy-click]', function () {
+        const sel = String($(this).data('proxy-click') || '');
+        if (sel) $(sel).trigger('click');
+    });
+    $('#memoria_budget_presets').on('click', '.memoria__preset-btn', function () {
+        const val = Number($(this).data('budget'));
+        if (!Number.isFinite(val)) return;
+        $('#memoria_budget').val(val).trigger('change');
+        syncBudgetPresets();
+        refreshSimpleBudget();
+    });
+    $('#memoria_budget').on('change', () => { syncBudgetPresets(); refreshSimpleBudget(); });
     $('#memoria_ui_paper').val(getSettings().uiPaper || 'auto').on('change', function () {
         getSettings().uiPaper = String($(this).val() || 'auto');
         saveSettingsDebounced();
@@ -14748,26 +15008,274 @@ async function showMessageMemories(mesId) {
     await showPopup(html);
 }
 
-/* ---------- #N 뒤의 기록 걷기 ---------- */
-async function cutRecordsAfter(n) {
+/* ---------- 시점 되감기 · 분기 감지 ---------- */
+
+let pendingBranchPlan = null;
+let lastRewindUndo = null; // { chatId, checkpointId, keepMesId, cutCount }
+
+/**
+ * #cutMesId부터의 기록을 정리할 때 무엇이 남고 무엇이 되돌아가는지 미리 계산한다 (서고를 고치지 않는다).
+ * 반환: null(정리할 기록 없음) 또는 미리보기 계획 객체.
+ */
+function planRewindAfter(store, cutMesId) {
+    const n = Number(cutMesId);
+    if (!store || !Number.isInteger(n) || n < 0) return null;
+    const cutTurns = store.turns.filter(t => t.mesId >= n).sort((a, b) => a.turnIndex - b.turnIndex);
+    if (!cutTurns.length) return null;
+    const keptTurns = store.turns.filter(t => t.mesId < n).sort((a, b) => a.turnIndex - b.turnIndex);
+    const keepMesId = Math.max(0, n - 1);
+    const lastArchiveMesId = cutTurns[cutTurns.length - 1].mesId;
+    const lastKeptTurn = keptTurns.length ? keptTurns[keptTurns.length - 1].turnIndex : 0;
+    const cutTurnSet = new Set(cutTurns.map(t => t.turnIndex));
+    const cutTurnIdSet = new Set(cutTurns.map(t => t.id));
+    const survivingTurns = new Set(keptTurns.map(t => t.turnIndex));
+    const hits = (a, b) => cutTurns.some(t => t.turnIndex >= a && t.turnIndex <= b);
+
+    const origSpans = summarySpansOf(store);
+    const origCovered = (ti) => origSpans.some(s => ti >= s.fromTurn && ti <= s.toTurn);
+    const keptSpans = [];
+    let droppedSummaries = 0;
+    let splitArcs = 0;
+    for (const c of store.chunkSummaries || []) {
+        if (c.carried) continue;
+        if (hits(c.fromTurn, c.toTurn)) droppedSummaries++;
+        else keptSpans.push({ fromTurn: c.fromTurn, toTurn: c.toTurn });
+    }
+    for (const a of store.arcSummaries || []) {
+        if (a.carried) continue;
+        if (!hits(a.fromTurn, a.toTurn)) { keptSpans.push({ fromTurn: a.fromTurn, toTurn: a.toTurn }); continue; }
+        droppedSummaries++;
+        if (Array.isArray(a.sourceChunks) && a.sourceChunks.length) {
+            let revived = 0;
+            for (const sc of a.sourceChunks) {
+                if (!hits(sc.fromTurn, sc.toTurn)) { keptSpans.push({ fromTurn: sc.fromTurn, toTurn: sc.toTurn }); revived++; }
+            }
+            if (revived) splitArcs++;
+        }
+    }
+    const keptCovered = (ti) => keptSpans.some(s => ti >= s.fromTurn && ti <= s.toTurn);
+    const boundaryTurns = keptTurns.filter(t => origCovered(t.turnIndex) && !keptCovered(t.turnIndex));
+    const keptSummaryTurns = keptTurns.filter(t => keptCovered(t.turnIndex));
+    const keptSummaryMaxMes = keptSummaryTurns.length ? keptSummaryTurns[keptSummaryTurns.length - 1].mesId : -1;
+    const boundaryFromMes = boundaryTurns.length ? boundaryTurns[0].mesId : -1;
+    const boundaryToMes = boundaryTurns.length ? boundaryTurns[boundaryTurns.length - 1].mesId : -1;
+
+    const cutMemories = (store.memories || []).filter(m => !m.pinned && !m.manual
+        && (cutTurnSet.has(m.turnIndex) || (m.sources || []).some(s => cutTurnIdSet.has(s.turnId)))).length;
+    const reopenLocks = (store.locks || []).filter(l => l.status === 'resolved' && cutTurnSet.has(l.resolvedTurn)).length;
+    const droppedChars = (store.characters || []).filter(c => !c.manual && !c.locked
+        && !survivingTurns.has(c.firstTurn) && !survivingTurns.has(c.updatedTurn)).length;
+    const droppedItems = (store.items || []).filter(i => !i.manual
+        && !survivingTurns.has(i.firstTurn) && !survivingTurns.has(i.updatedTurn)).length;
+    let unhideCount = 0;
+    for (let i = Math.max(0, keptSummaryMaxMes + 1); i < chat.length; i++) {
+        if (chat[i]?.is_system && chat[i].extra?.memoria_hidden) unhideCount++;
+    }
+
+    const stayCount = Math.max(0, keptTurns.length - boundaryTurns.length);
+    const reopenCount = boundaryTurns.length;
+    const cutCount = cutTurns.length;
+    const total = Math.max(1, stayCount + reopenCount + cutCount);
+    return {
+        cutMesId: n, keepMesId, lastArchiveMesId, lastKeptTurn,
+        keptTurns, cutTurns, boundaryTurns,
+        keptSummaryMaxMes, boundaryFromMes, boundaryToMes,
+        droppedSummaries, splitArcs, cutMemories, reopenLocks, droppedChars, droppedItems, unhideCount,
+        stayCount, reopenCount, cutCount,
+        stayPct: (stayCount / total) * 100,
+        reopenPct: (reopenCount / total) * 100,
+        cutPct: (cutCount / total) * 100,
+    };
+}
+
+/**
+ * 분기한 채팅인지 살핀다 — 현재 채팅 끝(chat.length)보다 뒤에 기록된 턴이 3턴 이상이거나
+ * 요약이 덮고 있으면, 실리태번이 본 채팅의 기억을 통째로 복사해 온 분기로 본다.
+ */
+function detectBranchMismatch(store = getStore()) {
+    if (!store || !chat.length || !store.turns?.length) return null;
+    const pastTurns = store.turns.filter(t => t.mesId >= chat.length);
+    if (!pastTurns.length) return null;
+    const spans = summarySpansOf(store);
+    const hasSummaryPast = pastTurns.some(t => spans.some(s => t.turnIndex >= s.fromTurn && t.turnIndex <= s.toTurn));
+    if (pastTurns.length < 3 && !hasSummaryPast) return null;
+    const lastArchive = Math.max(...pastTurns.map(t => t.mesId));
+    const sig = `${chat.length}:${lastArchive}:${pastTurns.length}`;
+    if (store.branchDismiss === sig) return null;
+    const plan = planRewindAfter(store, chat.length);
+    return plan ? { ...plan, sig } : null;
+}
+
+/** 3색 시점 구간 막대 HTML (유지 · 경계 원문 복구 · 정리할 뒷기록) */
+function rewindVisualHtml(plan) {
+    const segs = [
+        plan.stayCount ? `<span class="memoria__rewind-seg is-stay" style="width:${Math.max(2, plan.stayPct).toFixed(1)}%" title="유지: ${plan.stayCount}턴"></span>` : '',
+        plan.reopenCount ? `<span class="memoria__rewind-seg is-reopen" style="width:${Math.max(2, plan.reopenPct).toFixed(1)}%" title="경계 원문 복구 · 재요약: ${plan.reopenCount}턴"></span>` : '',
+        plan.cutCount ? `<span class="memoria__rewind-seg is-cut" style="width:${Math.max(2, plan.cutPct).toFixed(1)}%" title="정리할 뒷기록: ${plan.cutCount}턴"></span>` : '',
+    ].filter(Boolean).join('');
+    const bits = [];
+    if (plan.keptSummaryMaxMes >= 0) bits.push(`<span class="memoria__budget-chip"><i class="is-stay"></i>유지 요약 <b>#0~#${plan.keptSummaryMaxMes}</b></span>`);
+    else if (plan.stayCount) bits.push(`<span class="memoria__budget-chip"><i class="is-stay"></i>유지 <b>${plan.stayCount}턴</b></span>`);
+    if (plan.reopenCount) bits.push(`<span class="memoria__budget-chip"><i class="is-reopen"></i>원문 복구 <b>#${plan.boundaryFromMes}~#${plan.boundaryToMes}</b></span>`);
+    bits.push(`<span class="memoria__budget-chip"><i class="is-cut"></i>정리 <b>#${plan.cutMesId}~#${plan.lastArchiveMesId} (${plan.cutCount}턴)</b></span>`);
+    const details = [
+        plan.cutMemories ? `기억 ${plan.cutMemories}개 정리` : '',
+        plan.splitArcs ? `연대기 ${plan.splitArcs}개 앞부분 분리 보존` : '',
+        plan.reopenLocks ? `서약 ${plan.reopenLocks}개 다시 열림` : '',
+        plan.droppedChars ? `뒷구간 인물 ${plan.droppedChars}명 정리` : '',
+        plan.unhideCount ? `원문 ${plan.unhideCount}개 숨김 해제` : '',
+    ].filter(Boolean).join(' · ');
+    return `<div class="memoria__rewind-track" role="img" aria-label="되감기 구간 미리보기">${segs}</div>
+        <div class="memoria__budget-legend">${bits.join('')}</div>
+        ${details ? `<div class="memoria__rewind-meta">${escapeHtml(details)}</div>` : ''}`;
+}
+
+/** 패널 상단의 분기 감지 배너 또는 직전 되감기 되돌리기 배너를 그린다 */
+function renderBranchBanner() {
+    const $el = $('#memoria_branch_banner');
+    if (!$el.length) return;
+    const chatId = getCurrentChatId();
+    if (!chatId || !getSettings().enabled) { $el.prop('hidden', true).empty(); return; }
+    if (pendingBranchPlan) {
+        const p = pendingBranchPlan;
+        $el.prop('hidden', false).html(`<div class="memoria__branch-card">
+            <div class="memoria__branch-head">
+                <strong><i class="fa-solid fa-code-branch" aria-hidden="true"></i> 분기된 대화 감지</strong>
+                <span>이 채팅은 <b>#${p.keepMesId}</b>까지인데, 서고에는 <b>#${p.lastArchiveMesId}</b>까지의 기록이 남아 있어요.</span>
+            </div>
+            ${rewindVisualHtml(p)}
+            <div class="memoria__branch-actions">
+                <button type="button" class="menu_button is-primary" id="memoria_branch_apply"><i class="fa-solid fa-scissors"></i><span>#${p.keepMesId}까지만 남기기</span></button>
+                <button type="button" class="menu_button" id="memoria_branch_keep"><span>그대로 두기</span></button>
+            </div>
+        </div>`);
+        return;
+    }
+    if (lastRewindUndo && lastRewindUndo.chatId === chatId) {
+        const u = lastRewindUndo;
+        $el.prop('hidden', false).html(`<div class="memoria__branch-card is-done">
+            <div class="memoria__branch-head">
+                <strong>#${u.keepMesId} 이후 기록 ${u.cutCount}턴을 정리했어요</strong>
+                <span>정리 직전 상태가 복구 지점에 보관돼 있어요.</span>
+            </div>
+            <div class="memoria__branch-actions">
+                ${u.checkpointId ? `<button type="button" class="menu_button" id="memoria_branch_undo"><i class="fa-solid fa-rotate-left"></i><span>방금 정리 되돌리기</span></button>` : ''}
+                <button type="button" class="menu_button" id="memoria_branch_close"><span>닫기</span></button>
+            </div>
+        </div>`);
+        return;
+    }
+    $el.prop('hidden', true).empty();
+}
+
+/** 실제 #n부터의 기록을 정밀 롤백한다 (체크포인트 자동 저장 · 연대기 분리 · 인물/물건 정리 · 숨김 복구 포함) */
+async function executeRewindAfter(n, { label = '' } = {}) {
     const store = getStore();
-    const gone = store.turns.filter(t => t.mesId >= n).sort((a, b) => b.turnIndex - a.turnIndex);
-    if (!gone.length) { toastr.info(`#${n} 뒤로 기록이 없습니다.`, 'Memoria'); return 0; }
-    const ctx = popupCtx();
-    const ok = await scrollingPopup(ctx, `#${n}부터의 기록 ${gone.length}턴을 걷어 내고 그 앞 모습으로 되돌릴까요? 메시지는 그대로이고, 걷어 낸 구간은 자동 기록이나 색인이 새로 적습니다.`, ctx.POPUP_TYPE.CONFIRM);
-    if (!ok) return 0;
-    checkpointBeforeChange(store, `#${n} 뒤 기록 걷기`);
-    const idx = gone.map(t => t.turnIndex);
-    for (const t of gone) removeDerivedForTurn(store, t.turnIndex);
-    const dead = new Set(gone);
+    const plan = planRewindAfter(store, n);
+    if (!plan) return 0;
+    const beforeCp = store.checkpoints?.[0]?.id || '';
+    const saved = checkpointBeforeChange(store, label || `#${n} 뒤 기록 정리 전`);
+    const cpId = saved && store.checkpoints?.[0]?.id && store.checkpoints[0].id !== beforeCp ? store.checkpoints[0].id : '';
+
+    rewindLegacyTo(store, plan.lastKeptTurn);
+    const desc = [...plan.cutTurns].sort((a, b) => b.turnIndex - a.turnIndex);
+    for (const t of desc) removeDerivedForTurn(store, t.turnIndex);
+    const dead = new Set(plan.cutTurns);
     store.turns = store.turns.filter(t => !dead.has(t));
-    dropAffectedSummaries(store, idx);
+    dropAffectedSummaries(store, desc.map(t => t.turnIndex));
+    const survivingTurns = new Set(store.turns.map(t => t.turnIndex));
+    if (Array.isArray(store.characters)) {
+        store.characters = store.characters.filter(c =>
+            c.manual || c.locked || survivingTurns.has(c.firstTurn) || survivingTurns.has(c.updatedTurn));
+    }
+    if (Array.isArray(store.items)) {
+        store.items = store.items.filter(i =>
+            i.manual || survivingTurns.has(i.firstTurn) || survivingTurns.has(i.updatedTurn));
+    }
+    if (store.packetPin?.turn > plan.lastKeptTurn) {
+        store.packetPin = null;
+        toastr.info('되감은 지점 뒤에 고정했던 장부를 풀었습니다.', 'Memoria');
+    }
+    delete store.branchDismiss;
     renumberTurns(store);
     persistStore();
+    pendingBranchPlan = null;
+    lastRewindUndo = { chatId: getCurrentChatId(), checkpointId: cpId, keepMesId: plan.keepMesId, cutCount: plan.cutCount };
     if (await restoreStrayHidden()) getContext().saveChatDebounced?.();
-    renderAllPanels(); updateInjection({ quiet: true });
-    toastr.success(`#${n} 뒤의 기록 ${gone.length}턴을 걷었습니다.`, 'Memoria');
-    return gone.length;
+    await applyAutoHide();
+    renderAllPanels();
+    renderBranchBanner();
+    await updateInjection({ quiet: true });
+    logActivity('update', `#${plan.keepMesId} 이후 기록 ${plan.cutCount}턴을 정리했어요${plan.splitArcs ? ` (연대기 ${plan.splitArcs}개 앞부분 분리 보존)` : ''}`);
+    toastr.success(`#${plan.keepMesId} 이후 기록 ${plan.cutCount}턴을 정리했습니다.`, 'Memoria');
+    return plan.cutCount;
+}
+
+async function cutRecordsAfter(n) {
+    const store = getStore();
+    const plan = planRewindAfter(store, n);
+    if (!plan) { toastr.info(`#${n} 뒤로 기록이 없습니다.`, 'Memoria'); return 0; }
+    const ctx = popupCtx();
+    const ok = await scrollingPopup(ctx,
+        `#${plan.cutMesId}부터의 기록 ${plan.cutCount}턴을 정리하고 #${plan.keepMesId} 시점으로 되돌릴까요?\n` +
+        `· 채팅 메시지는 지워지지 않습니다\n` +
+        `· 걸친 요약은 원문이 다시 보이게 되고, 연대기는 앞부분 조각만 되살립니다\n` +
+        `· 정리 직전 상태는 복구 지점에 자동 보관됩니다`,
+        ctx.POPUP_TYPE.CONFIRM, '', { okButton: `#${plan.keepMesId}까지만 남기기` });
+    if (!ok) return 0;
+    return await executeRewindAfter(n, { label: `#${plan.keepMesId} 시점 되감기 전` });
+}
+
+/** UI에서 메시지 번호를 골라 실시간 미리보기 후 시점 되감기 */
+async function openRewindDialog() {
+    if (!getCurrentChatId()) return toastr.warning('먼저 채팅을 열어 주세요.', 'Memoria');
+    if (pendingCommits || llmBusy) return toastr.warning('기록이 끝난 뒤 실행해 주세요.', 'Memoria');
+    const store = getStore();
+    if (!store.turns.length) return toastr.info('정리할 기록이 아직 없습니다.', 'Memoria');
+    const sorted = [...store.turns].sort((a, b) => a.mesId - b.mesId);
+    const maxMes = sorted[sorted.length - 1].mesId;
+    const defaultCut = pendingBranchPlan ? pendingBranchPlan.cutMesId : sorted[Math.max(0, sorted.length - Math.min(5, sorted.length))].mesId;
+    const quick = [
+        sorted.length > 5 ? { label: '최근 5턴 앞', n: sorted[sorted.length - 5].mesId } : null,
+        sorted.length > 10 ? { label: '최근 10턴 앞', n: sorted[sorted.length - 10].mesId } : null,
+        sorted.length > 4 ? { label: '중간 지점', n: sorted[Math.floor(sorted.length / 2)].mesId } : null,
+    ].filter(Boolean);
+
+    const $dlg = $(`<div class="memoria-pop memoria-pop--form">
+        <h3>특정 시점으로 기억 되감기</h3>
+        <p class="memoria-pop__meta">입력한 메시지 번호(<b>#N</b>)부터 뒤쪽 기억·상태·관계·요약만 걷어 냅니다. <b>채팅 메시지는 그대로</b> 남고, 정리 직전 상태는 복구 지점에 자동 보관돼 한 번에 되돌릴 수 있어요.</p>
+        <div class="memoria__rewind-input-row">
+            <label for="memoria_rewind_num">이 번호부터 정리 (#)</label>
+            <input type="number" id="memoria_rewind_num" min="0" max="${maxMes + 1}" step="1" value="${defaultCut}">
+        </div>
+        ${quick.length ? `<div class="memoria__rewind-presets">${quick.map(q => `<button type="button" class="menu_button memoria-rewind-pick" data-n="${q.n}">${q.label} (#${q.n})</button>`).join('')}</div>` : ''}
+        <div id="memoria_rewind_preview" class="memoria__rewind-preview"></div>
+    </div>`);
+
+    const refresh = () => {
+        const n = Number($dlg.find('#memoria_rewind_num').val());
+        const plan = Number.isInteger(n) && n >= 0 ? planRewindAfter(store, n) : null;
+        const $prev = $dlg.find('#memoria_rewind_preview');
+        if (!plan) {
+            $prev.html('<div class="memoria__rewind-empty">이 번호부터 뒤로 정리할 기록이 없습니다.</div>');
+            return;
+        }
+        $prev.html(rewindVisualHtml(plan));
+    };
+    $dlg.on('input change', '#memoria_rewind_num', refresh);
+    $dlg.on('click', '.memoria-rewind-pick', function () {
+        $dlg.find('#memoria_rewind_num').val($(this).data('n')).trigger('input');
+    });
+    refresh();
+
+    const ctx = popupCtx();
+    const ok = await scrollingPopup(ctx, $dlg, ctx.POPUP_TYPE.CONFIRM, '', { wide: true, okButton: '이 시점으로 되감기', cancelButton: '취소' });
+    if (!ok) return;
+    const n = Number($dlg.find('#memoria_rewind_num').val());
+    if (!Number.isInteger(n) || n < 0) return;
+    const plan = planRewindAfter(store, n);
+    if (!plan) return toastr.info(`#${n} 뒤로 정리할 기록이 없습니다.`, 'Memoria');
+    await executeRewindAfter(n, { label: `#${plan.keepMesId} 시점 되감기 전` });
 }
 
 function bindExtraUI() {
@@ -14790,6 +15298,28 @@ function bindExtraUI() {
     $('#memoria_reader_open').on('click', openReader);
     $('#memoria_align_lang').on('click', () => alignRecordLanguage().catch(e => toastr.error(String(e?.message || e), 'Memoria')));
     $('#memoria_wipe_open').on('click', openWipe);
+    $('#memoria_rewind_open').on('click', () => openRewindDialog().catch(e => toastr.error(e.message, 'Memoria')));
+    $('#memoria_settings').on('click', '#memoria_branch_apply', () => {
+        const p = pendingBranchPlan;
+        if (p) executeRewindAfter(p.cutMesId, { label: `분기 정리 (#${p.keepMesId}까지)` }).catch(e => toastr.error(e.message, 'Memoria'));
+    });
+    $('#memoria_settings').on('click', '#memoria_branch_keep', () => {
+        const p = pendingBranchPlan;
+        if (p) { getStore().branchDismiss = p.sig; persistStore(); }
+        pendingBranchPlan = null;
+        renderBranchBanner();
+        toastr.info('기존 기록을 그대로 둡니다. 마음이 바뀌면 시점 되감기로 언제든 정리할 수 있어요.', 'Memoria');
+    });
+    $('#memoria_settings').on('click', '#memoria_branch_undo', async () => {
+        const id = lastRewindUndo?.checkpointId;
+        if (!id) return;
+        try {
+            await restoreCheckpoint(id);
+            lastRewindUndo = null;
+            renderBranchBanner();
+        } catch (e) { toastr.error(e.message, 'Memoria'); }
+    });
+    $('#memoria_settings').on('click', '#memoria_branch_close', () => { lastRewindUndo = null; renderBranchBanner(); });
     $('#memoria_settings').on('click', '.memoria-tracker-edit', function () { editTracker(String($(this).closest('.memoria__row').data('id'))); });
     $('#memoria_settings').on('click', '.memoria-tracker-delete', function () {
         const store = getStore();
@@ -14973,12 +15503,18 @@ function bindEvents() {
         resetEditorChat();
         $('#memoria_editor_log').empty();
         loadChatBundle(); // 이 채팅·캐릭터에 붙은 설정 세트로 갈아 끼운다
-        getStore();
-        reconcileWithChat();
+        const openedStore = getStore();
+        lastRewindUndo = null;
+        pendingBranchPlan = detectBranchMismatch(openedStore);
+        reconcileWithChat({ keepFutureMes: Boolean(pendingBranchPlan) });
+        if (pendingBranchPlan) {
+            toastr.info(`분기된 대화로 보입니다 — #${pendingBranchPlan.keepMesId} 이후 기록 ${pendingBranchPlan.cutCount}턴을 정리할지 Memoria 서고에서 선택해 주세요.`, 'Memoria', { timeOut: 9000 });
+        }
         // 분기한 방·밖에서 메시지가 지워진 방: 요약이 걷혔는데 숨김만 남은 원문을 되돌린다 (끝의 4개는 어떤 경우에도 숨겨 두지 않는다)
         // 그다음 숨김 단계를 맞춘다 — 예전 규칙으로 너무 많이 숨겨 둔 채팅도 여기서 되돌아온다
         restoreStrayHidden(4).then(n => { if (n) getContext().saveChatDebounced?.(); }).then(() => applyAutoHide()).catch(() => {});
         renderAllPanels();
+        renderBranchBanner();
         // 채팅을 열기만 해서는 임베딩을 부르지 않는다 — 첫 메시지를 주고받을 때 제대로 짓는다
         updateInjection({ quiet: true });
         setTimeout(decorateAllChecks, 600);
@@ -15005,7 +15541,9 @@ jQuery(async () => {
         $(document).on('input', '#send_textarea', function () { noteTyping(!!String($(this).val() || '').trim()); });
         registerCommands();
         loadChatBundle();
+        if (getCurrentChatId()) pendingBranchPlan = detectBranchMismatch(getStore());
         renderAllPanels();
+        renderBranchBanner();
         await updateInjection({ quiet: true });
         setTimeout(warnAboutRivals, 4000);
         console.log(`[${MODULE_NAME}] Memoria 초기화 완료`);

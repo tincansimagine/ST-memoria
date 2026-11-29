@@ -1,4 +1,4 @@
-<div id="memoria_settings" class="memoria">
+<div id="memoria_settings" class="memoria" data-ui-mode="simple">
     <!-- Memoria — Copyright (c) 2026 tincansimagine. All rights reserved. 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고. -->
     <div class="inline-drawer">
         <div class="inline-drawer-toggle inline-drawer-header">
@@ -6,6 +6,14 @@
             <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content">
+
+            <div class="memoria__modebar" role="group" aria-label="화면 모드">
+                <span class="memoria__modebar-note" id="memoria_mode_note">핵심 기능만 깔끔하게 보여줘요</span>
+                <div class="memoria__mode-switch" role="tablist" aria-label="모드 선택">
+                    <button type="button" class="memoria__mode-btn is-active" data-ui-mode="simple" role="tab" aria-selected="true">입문자 모드</button>
+                    <button type="button" class="memoria__mode-btn" data-ui-mode="dev" role="tab" aria-selected="false">개발자 모드</button>
+                </div>
+            </div>
 
             <div class="memoria__status">
                 <i class="memoria__lamp" id="memoria_lamp" aria-hidden="true"></i>
@@ -30,6 +38,7 @@
             </div>
 
             <div id="memoria_stats" class="memoria__stats" role="group" aria-label="서고 현황"></div>
+            <div id="memoria_branch_banner" class="memoria__branch-banner" hidden></div>
 
             <div class="memoria__tabs" role="tablist" aria-label="Memoria 설정">
                 <button class="memoria__tab is-active" type="button" data-tab="overview">
@@ -50,31 +59,60 @@
                 <button class="memoria__tab" type="button" data-tab="config">
                     <i class="fa-solid fa-sliders"></i><span>설정</span>
                 </button>
-                <button class="memoria__tab" type="button" data-tab="audit" title="대조 — 답을 기록과 맞대어 어긋난 곳 찾기 · 요약 손질">
+                <button class="memoria__tab" type="button" data-tab="audit" data-dev-only="1" title="대조 — 답을 기록과 맞대어 어긋난 곳 찾기 · 요약 손질">
                     <i class="fa-solid fa-scale-balanced"></i><span>대조</span>
                 </button>
-                <button class="memoria__tab" type="button" data-tab="tools">
+                <button class="memoria__tab" type="button" data-tab="tools" data-dev-only="1">
                     <i class="fa-solid fa-screwdriver-wrench"></i><span>도구</span>
                 </button>
             </div>
 
             <!-- ===== 개요 ===== -->
             <section class="memoria__panel is-active" data-panel="overview">
-                <div class="memoria__section">
+                <div class="memoria__section memoria__simple-dash" data-simple-only="1">
+                    <div class="memoria__budget-card">
+                        <div class="memoria__budget-top">
+                            <strong>주입 기억 예산</strong>
+                            <span id="memoria_simple_budget_nums" class="memoria__budget-nums">0 / 3,000 토큰</span>
+                        </div>
+                        <div id="memoria_simple_budget_track" class="memoria__budget-track" role="img" aria-label="주입 기억 구성 비율"></div>
+                        <div id="memoria_simple_budget_legend" class="memoria__budget-legend"></div>
+                        <div class="memoria__budget-foot">
+                            <span id="memoria_simple_budget_note">기억이 쌓이면 자동으로 프롬프트에 실려요.</span>
+                            <button type="button" class="memoria__link-btn" id="memoria_simple_preview_toggle" aria-expanded="false">주입 내용 보기</button>
+                        </div>
+                    </div>
+                    <div class="memoria__quick-grid" role="group" aria-label="빠른 실행">
+                        <button type="button" class="menu_button memoria__quick-btn" id="memoria_quick_record" title="방금 끝난 직전 AI 응답을 지금 바로 기억으로 기록해요">
+                            <i class="fa-solid fa-feather"></i><span>직전 응답 기록</span>
+                        </button>
+                        <button type="button" class="menu_button memoria__quick-btn" id="memoria_quick_summarize" title="밀려 있거나 비어 있는 요약을 지금 만들어요">
+                            <i class="fa-solid fa-wand-magic-sparkles"></i><span>지금 요약</span>
+                        </button>
+                        <button type="button" class="menu_button memoria__quick-btn" id="memoria_quick_index" title="아직 기록되지 않은 과거 대화를 순서대로 기록해요">
+                            <i class="fa-solid fa-clock-rotate-left"></i><span>과거 채팅 색인</span><b id="memoria_quick_index_badge" class="memoria__quick-badge" hidden></b>
+                        </button>
+                        <button type="button" class="menu_button memoria__quick-btn" id="memoria_quick_unhide" title="자동 숨김된 메시지를 다시 보이게 해요">
+                            <i class="fa-solid fa-eye"></i><span>숨김 해제</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="memoria__section" id="memoria_preview_section" data-dev-preview="1">
                     <div class="memoria__section-head">
                         <div>
                             <h4>주입 미리보기</h4>
-                            <p>다음 응답 생성 시 프롬프트에 들어갈 장기기억입니다. 직접 고친 뒤 연필을 누르면 다음 응답 1회에, 압정을 누르면 해제할 때까지 계속 주입됩니다. 요술봉은 사서가 기억·세계·요약을 보고 장부를 새로 써서 초안으로 보여줍니다.</p>
+                            <p data-dev-only="1">다음 응답 생성 시 프롬프트에 들어갈 장기기억입니다. 직접 고친 뒤 연필을 누르면 다음 응답 1회에, 압정을 누르면 해제할 때까지 계속 주입됩니다. 요술봉은 사서가 기억·세계·요약을 보고 장부를 새로 써서 초안으로 보여줍니다.</p>
+                            <p data-simple-only="1">다음 답변을 만들 때 AI에게 함께 전달되는 기억 요약본입니다.</p>
                         </div>
                         <span id="memoria_packet_tokens" class="memoria__token-badge"></span>
-                        <i class="fa-solid fa-wand-magic-sparkles memoria__icon-btn" id="memoria_packet_rewrite" title="사서가 기억·세계·요약을 보고 장부를 새로 씁니다 (초안 — 적용 전 확인)"></i>
-                        <i class="fa-solid fa-thumbtack memoria__icon-btn" id="memoria_packet_pin" title="지금 미리보기 내용을 이 채팅에 계속 고정합니다"></i>
-                        <i class="fa-solid fa-pen-to-square memoria__icon-btn" id="memoria_packet_apply" title="수정한 내용을 다음 응답 1회에 주입"></i>
+                        <i class="fa-solid fa-wand-magic-sparkles memoria__icon-btn" id="memoria_packet_rewrite" data-dev-only="1" title="사서가 기억·세계·요약을 보고 장부를 새로 씁니다 (초안 — 적용 전 확인)"></i>
+                        <i class="fa-solid fa-thumbtack memoria__icon-btn" id="memoria_packet_pin" data-dev-only="1" title="지금 미리보기 내용을 이 채팅에 계속 고정합니다"></i>
+                        <i class="fa-solid fa-pen-to-square memoria__icon-btn" id="memoria_packet_apply" data-dev-only="1" title="수정한 내용을 다음 응답 1회에 주입"></i>
                         <i class="fa-solid fa-copy memoria__icon-btn" id="memoria_packet_copy" title="주입 내용 전체 복사"></i>
                     </div>
                     <div id="memoria_packet_pin_banner" class="memoria__hint" style="display:none;"></div>
                     <textarea id="memoria_packet_preview" class="memoria__preview" rows="12"></textarea>
-                    <details class="memoria__details">
+                    <details class="memoria__details" data-dev-only="1">
                         <summary>회상 경로 · 무엇이 주입됐나요?</summary>
                         <div id="memoria_recall_diagnostics" aria-live="polite"></div>
                     </details>
@@ -102,7 +140,7 @@
                         <div class="menu_button" id="memoria_editor_reset_btn" style="margin-top:6px;" title="대화 초기화"><i class="fa-solid fa-broom"></i><span>초기화</span></div>
                     </details>
                 </div>
-                <div class="memoria__hint">
+                <div class="memoria__hint" data-dev-only="1">
                     <b>작동 방식</b> — AI 응답이 끝날 때마다 그 턴을 자동으로 기록해 구조화된 기억으로 보관하고,
                     매 턴 현재 대화와 관련 있는 기억만 골라 토큰 예산 안에서 주입합니다.<br>
                     <b>스와이프·편집·삭제·재생성</b> — 해당 턴(또는 지워진 마지막 턴)의 파생 기억은 자동으로 무효화되고, 새 응답이 오면 다시 기록됩니다.
@@ -237,11 +275,11 @@
                             <p>비밀·미해결 떡밥·건너뛰면 안 되는 전개 등, 이야기가 지켜야 할 약속. 토큰이 부족해도 가장 마지막까지 유지됩니다.</p>
                         </div>
                         <div class="memoria__compact-actions">
-                            <div class="menu_button" id="memoria_pledge_audit" title="오래된 서약을 지금까지의 요약과 견주어 이미 끝난 것을 장부에서 뺍니다 (호출 1회). 지우지는 않습니다.">
+                            <div class="menu_button" id="memoria_pledge_audit" data-dev-only="1" title="오래된 서약을 지금까지의 요약과 견주어 이미 끝난 것을 장부에서 뺍니다 (호출 1회). 지우지는 않습니다.">
                                 <i class="fa-solid fa-list-check"></i>
                                 <span>훑기</span>
                             </div>
-                            <div class="menu_button" id="memoria_veil_plans" title="가린 줄이 없는 작가 계획에 답을 흘리지 않는 한 줄을 받아 적습니다 (호출 1회)">
+                            <div class="menu_button" id="memoria_veil_plans" data-dev-only="1" title="가린 줄이 없는 작가 계획에 답을 흘리지 않는 한 줄을 받아 적습니다 (호출 1회)">
                                 <i class="fa-solid fa-mask"></i>
                                 <span>가리기</span>
                             </div>
@@ -253,7 +291,7 @@
                     </div>
                     <div id="memoria_locks_list" class="memoria__row-list"></div>
                 </div>
-                <div class="memoria__section">
+                <div class="memoria__section" data-dev-only="1">
                     <div class="memoria__section-head">
                         <div>
                             <h4>날 세기</h4>
@@ -273,7 +311,7 @@
                     <div id="memoria_tracker_today" class="memoria__hint"></div>
                     <div id="memoria_trackers_list" class="memoria__row-list"></div>
                 </div>
-                <div class="memoria__section">
+                <div class="memoria__section" data-dev-only="1">
                     <div class="memoria__section-head">
                         <div>
                             <h4>캐논 (세계 설정)</h4>
@@ -292,7 +330,7 @@
                     <div id="memoria_scene_line" class="memoria__scene-line" style="display:none;"></div>
                     <div id="memoria_states_list" class="memoria__row-list"></div>
                 </div>
-                <div class="memoria__section">
+                <div class="memoria__section" data-dev-only="1">
                     <div class="memoria__section-head">
                         <div>
                             <h4>자료실</h4>
@@ -342,7 +380,7 @@
             <!-- ===== 설정 ===== -->
             <section class="memoria__panel" data-panel="config">
                 <div class="memoria__config-tools">
-                    <label class="memoria__search" for="memoria_settings_search">
+                    <label class="memoria__search" for="memoria_settings_search" data-dev-only="1">
                         <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
                         <input type="search" id="memoria_settings_search" placeholder="설정 찾기 — 예: 숨김, 임베딩, 삼갈 표현" autocomplete="off">
                     </label>
@@ -354,7 +392,7 @@
                             <option value="dark">로즈 누아르 (어둡게)</option>
                         </select>
                     </div>
-                    <div id="memoria_bundle_bar" class="memoria__bundle-bar">
+                    <div id="memoria_bundle_bar" class="memoria__bundle-bar" data-dev-only="1">
                         <i class="fa-solid fa-layer-group" aria-hidden="true"></i>
                         <span id="memoria_bundle_state"><b>기본 설정</b></span>
                         <div class="menu_button" id="memoria_bundle_manage" title="세트 관리"><span>세트</span></div>
@@ -372,15 +410,15 @@
                         <input type="checkbox" id="memoria_auto_record">
                         <span><strong>자동 기록</strong><small>AI 응답이 끝날 때마다 자동으로 턴을 기록합니다. 끄면 [지금 기록]으로 수동 기록.</small></span>
                     </label>
-                    <label class="memoria__toggle-row" for="memoria_supervisor">
+                    <label class="memoria__toggle-row" for="memoria_supervisor" data-dev-only="1">
                         <input type="checkbox" id="memoria_supervisor">
                         <span><strong>장면 연출 (실험적)</strong><small>매 턴 생성 전에 연출 LLM이 장면의 목표·피해야 할 전개를 짧게 계획해 함께 주입합니다. 연출 호출만큼 응답 시작이 늦어집니다.</small></span>
                     </label>
-                    <label class="memoria__toggle-row" for="memoria_authorize_private">
+                    <label class="memoria__toggle-row" for="memoria_authorize_private" data-dev-only="1">
                         <input type="checkbox" id="memoria_authorize_private">
                         <span><strong>캐릭터 비공개 기억 허용</strong><small>아래에서 선택한 범위의 속마음·비밀도 참고합니다. 끄면 소설·풀사칭을 포함한 모든 방식에서 공개 기억만 검색합니다.</small></span>
                     </label>
-                    <div class="memoria__perspective">
+                    <div class="memoria__perspective" data-dev-only="1">
                         <label for="memoria_perspective" id="memoria_perspective_label">기본 기억·서술 방식</label>
                         <select id="memoria_perspective" aria-describedby="memoria_perspective_scope_help memoria_perspective_help"><option value="">자동</option><option value="__public__">공개 기억만</option><option value="__narrator__">소설·풀사칭 (모든 인물 참고)</option></select>
                         <label class="memoria__toggle-row" for="memoria_perspective_local">
@@ -391,25 +429,25 @@
                         <small id="memoria_perspective_help" class="memoria__hint" aria-live="polite"></small>
                         <small>원문·요약에 이미 나온 비밀까지 가리지는 않습니다. 장부를 직접 고정했다면 고정을 해제해야 새 방식이 적용됩니다.</small>
                     </div>
-                    <div class="memoria__perspective">
+                    <div class="memoria__perspective" data-dev-only="1">
                         <label for="memoria_card_cast">이 카드는 (이 채팅만)</label>
                         <select id="memoria_card_cast"><option value="">자동</option><option value="one">한 사람</option><option value="many">무대 (여러 사람을 연기)</option></select>
                         <small id="memoria_card_cast_help" class="memoria__hint" aria-live="polite"></small>
                         <small>이 대화에만 적용돼요. 위의 서술 방식과 함께, 기억을 적고 꺼내는 방식을 정해요. 무대 카드면 카드 이름으로 인물 카드 · 상태 · 관계선을 만들지 않고, 대사와 행동은 글에 나온 사람에게 돌려요.</small>
                     </div>
-                    <label class="memoria__toggle-row" for="memoria_associative_recall">
+                    <label class="memoria__toggle-row" for="memoria_associative_recall" data-dev-only="1">
                         <input type="checkbox" id="memoria_associative_recall">
                         <span><strong>연결 회상</strong><small>직접 찾은 기억의 드문 공통 단서로 관련 기억을 최대 2개 더 후보에 올립니다. 전체 회상 수와 토큰 예산은 유지하며, 비밀 경계는 넘지 않습니다. 추가 API 호출은 없습니다.</small></span>
                     </label>
                     <label class="memoria__toggle-row" for="memoria_auto_hide">
                         <input type="checkbox" id="memoria_auto_hide">
-                        <span><strong>요약된 메시지 자동 숨김</strong><small>옛 메시지를 채팅에서 <b>숨김</b> 처리해 컨텍스트 토큰을 절약합니다. 요약된 것을 한꺼번에 다 숨기지 않고, 최근 답변은 늘 원문으로 남겨 둔 채 그보다 오래된 쪽을 묶음으로 숨깁니다 (기본: 최근 40턴은 늘 보이고, 그 앞은 20턴씩 — 60턴이면 20턴, 80턴이면 40턴을 숨겨 보이는 답변이 40~59개 사이를 오갑니다). 삭제가 아니라 숨김이며, 도구 탭의 "숨긴 메시지 모두 표시"로 되돌릴 수 있고, 이 설정이나 Memoria를 끄면 바로 되돌립니다.</small></span>
+                        <span><strong>요약된 메시지 자동 숨김</strong><small data-dev-only="1">옛 메시지를 채팅에서 <b>숨김</b> 처리해 컨텍스트 토큰을 절약합니다. 요약된 것을 한꺼번에 다 숨기지 않고, 최근 답변은 늘 원문으로 남겨 둔 채 그보다 오래된 쪽을 묶음으로 숨깁니다 (기본: 최근 40턴은 늘 보이고, 그 앞은 20턴씩 — 60턴이면 20턴, 80턴이면 40턴을 숨겨 보이는 답변이 40~59개 사이를 오갑니다). 삭제가 아니라 숨김이며, 도구 탭의 "숨긴 메시지 모두 표시"로 되돌릴 수 있고, 이 설정이나 Memoria를 끄면 바로 되돌립니다.</small><small data-simple-only="1">대화가 길어지면 오래된 메시지를 자동으로 숨겨 토큰을 아낍니다. 기본값은 최근 40턴을 원문으로 남기고, 그 앞을 20턴씩 숨깁니다. 언제든 숨김 해제로 되돌릴 수 있어요.</small></span>
                     </label>
-                    <label class="memoria__toggle-row" for="memoria_ref_profile">
+                    <label class="memoria__toggle-row" for="memoria_ref_profile" data-dev-only="1">
                         <input type="checkbox" id="memoria_ref_profile">
                         <span><strong>카드·페르소나 참고</strong><small>사서·요약이 캐릭터 카드와 페르소나 요지를 배경 자료로 참고합니다. 이름·설정 오해가 줄어듭니다.</small></span>
                     </label>
-                    <label class="memoria__toggle-row" for="memoria_ref_worldinfo">
+                    <label class="memoria__toggle-row" for="memoria_ref_worldinfo" data-dev-only="1">
                         <input type="checkbox" id="memoria_ref_worldinfo">
                         <span><strong>월드인포 참고</strong><small>활성 월드인포(로어북)를 배경 자료로 참고합니다. 로어북이 크면 사서 호출 토큰이 늘어납니다.</small></span>
                     </label>
@@ -426,31 +464,47 @@
                             </select>
                         </div>
                         <div class="memoria__field">
+                            <label for="memoria_story_pace" title="감정선·관계 변화의 전개 속도 (보통은 추가 지시 없음)">서사 호흡</label>
+                            <select id="memoria_story_pace">
+                                <option value="normal">보통 (기본)</option>
+                                <option value="slow">슬로우번 (천천히 쌓기)</option>
+                                <option value="fast">빠른 전개</option>
+                            </select>
+                        </div>
+                        <div class="memoria__field">
+                            <label for="memoria_recall_voice" title="캐릭터가 지난 일을 얼마나 먼저 꺼낼지">지난 일 꺼내기</label>
+                            <select id="memoria_recall_voice">
+                                <option value="quiet">조용히</option>
+                                <option value="natural">보통</option>
+                                <option value="active">적극적으로</option>
+                            </select>
+                        </div>
+                        <div class="memoria__field" data-dev-only="1">
                             <label for="memoria_summary_context" title="새 요약을 만들 때 참조할 이전 요약 수 (0 = 안 함, -1 = 전체)">이전 요약 참조 수</label>
                             <input type="number" id="memoria_summary_context" min="-1" max="50" step="1">
                         </div>
-                        <div class="memoria__field">
+                        <div class="memoria__field" data-dev-only="1">
                             <label for="memoria_preserve_recent" title="자동 숨김을 켰을 때 숨기지 않고 원문 그대로 남길 최근 메시지 수">최근 메시지 보존 수</label>
                             <input type="number" id="memoria_preserve_recent" min="1" max="500" step="1">
                         </div>
-                        <div class="memoria__field">
+                        <div class="memoria__field" data-dev-only="1">
                             <label for="memoria_keep_turns" title="자동 숨김: 최근 답변은 늘 이만큼 원문으로 보이게 둡니다">늘 보이게 둘 턴</label>
                             <input type="number" id="memoria_keep_turns" min="1" max="1000" step="1">
                         </div>
-                        <div class="memoria__field">
+                        <div class="memoria__field" data-dev-only="1">
                             <label for="memoria_hide_unit" title="그보다 오래된 답변을 이 수만큼씩 묶어서 숨깁니다">숨김 단위(턴)</label>
                             <input type="number" id="memoria_hide_unit" min="1" max="500" step="1">
                         </div>
-                        <div class="memoria__field">
+                        <div class="memoria__field" data-dev-only="1">
                             <label for="memoria_record_batch" title="이 턴 수만큼 모아서 사서 호출 한 번으로 기록합니다 (1 = 답장마다). 클수록 비용이 줄고, 인물·관계·상태 갱신은 그만큼 늦게 반영됩니다. 그사이 대화는 원문으로 그대로 보입니다.">묶어 기록 (턴 수)</label>
                             <input type="number" id="memoria_record_batch" min="1" max="12" step="1">
                         </div>
-                        <div class="memoria__field">
+                        <div class="memoria__field" data-dev-only="1">
                             <label for="memoria_record_delay" title="응답 뒤로 이야기가 N턴 더 진행된 뒤에야 기록합니다 (0 = 바로)">기록 지연 (턴 수)</label>
                             <input type="number" id="memoria_record_delay" min="0" max="20" step="1">
                         </div>
                     </div>
-                    <p class="memoria__hint"><b>늘 보이게 둘 턴</b>·<b>숨김 단위</b>·<b>최근 메시지 보존 수</b>는 "자동 숨김"을 켰을 때만 쓰입니다. 최근 「늘 보이게 둘 턴」만큼의 답변은 원문 그대로 두고, 그보다 오래된 답변을 「숨김 단위」만큼씩 묶어서 숨기며, 숨긴 부분은 요약이 대신합니다. 요약이 아직 다루지 않은 메시지와 최근 N개 메시지는 숨기지 않습니다. 이때 <b>원문으로 남아 있는 구간만 다루는 요약은 주입하지 않아</b> 같은 내용이 두 번 들어가지 않습니다.<br>
+                    <p class="memoria__hint" data-dev-only="1"><b>늘 보이게 둘 턴</b>·<b>숨김 단위</b>·<b>최근 메시지 보존 수</b>는 "자동 숨김"을 켰을 때만 쓰입니다. 최근 「늘 보이게 둘 턴」만큼의 답변은 원문 그대로 두고, 그보다 오래된 답변을 「숨김 단위」만큼씩 묶어서 숨기며, 숨긴 부분은 요약이 대신합니다. 요약이 아직 다루지 않은 메시지와 최근 N개 메시지는 숨기지 않습니다. 이때 <b>원문으로 남아 있는 구간만 다루는 요약은 주입하지 않아</b> 같은 내용이 두 번 들어가지 않습니다.<br>
                     <b>기록 지연</b>이 0이면 응답이 오자마자 기록합니다. 1 이상이면 그 응답 뒤로 <b>이야기가 N턴 더 진행된 뒤에야</b> 기록해서, 리롤·분석 QR·지운 메시지에 사서 호출을 쓰지 않습니다. 한 턴은 내 답장 또는 새 응답 중 많은 쪽으로 세므로, <b>인풋 없이 전개지시·풀사칭으로만 진행해도</b> 정상 동작합니다. 새 채팅의 <b>그리팅</b>은 이 값과 상관없이 이야기가 한 턴 진행된 뒤에 기록합니다.</p>
                 </div>
                 <div class="memoria__section">
@@ -464,7 +518,7 @@
                         <input type="checkbox" id="memoria_character_tracking">
                         <span><strong>인물 도감</strong><small>새 인물의 프로필과 인물 간 관계를 자동 기록합니다. (세계 탭에서 관리)</small></span>
                     </label>
-                    <label class="memoria__toggle-row" for="memoria_lock_edited_chars">
+                    <label class="memoria__toggle-row" for="memoria_lock_edited_chars" data-dev-only="1">
                         <input type="checkbox" id="memoria_lock_edited_chars">
                         <span><strong>직접 고친 인물 프로필 자동 고정</strong><small>인물 카드를 직접 수정하면 자동으로 고정됩니다. 고정된 카드는 사서가 이름·나이·직업·외모·말투·특성을 바꾸지 못하고, 관계만 계속 갱신됩니다. (세계 탭에서 카드별로 직접 잠그거나 풀 수 있습니다)</small></span>
                     </label>
@@ -479,6 +533,10 @@
                     <label class="memoria__toggle-row" for="memoria_story_clock">
                         <input type="checkbox" id="memoria_story_clock">
                         <span><strong>서사 시계</strong><small>"다음 날 아침", "3년 뒤" 같은 이야기 속 경과 시간을 추적합니다. 시간이 크게 흐르면 그 이전 기억은 자연스럽게 옛일로 물러나고, 회상에도 "~3mo ago"처럼 얼마나 옛일인지 표기됩니다.</small></span>
+                    </label>
+                    <label class="memoria__toggle-row" for="memoria_misbelief_tracking">
+                        <input type="checkbox" id="memoria_misbelief_tracking">
+                        <span><strong>착각 · 오해 추적 (선택)</strong><small>인물이 사실과 다르게 믿고 있는 오해를 기록합니다. 장면에 그 인물이 있고 화제가 실제로 닿았을 때만(연속 반복 제한) 배경 렌즈로 조용히 반영돼, 일상 장면에서 억지로 꺼내지 않습니다.</small></span>
                     </label>
                 </div>
                 <div class="memoria__section">
@@ -503,7 +561,7 @@
                             <label for="memoria_profile">연결 프로필</label>
                             <select id="memoria_profile"></select>
                         </div>
-                        <div class="memoria__field-grid">
+                        <div class="memoria__field-grid" data-dev-only="1">
                             <div class="memoria__field">
                                 <label for="memoria_profile_summary" title="요약·연대기·서고 정리에 쓸 연결. 턴 기록(사서)은 위 연결을 씁니다.">요약·정리용 연결</label>
                                 <select id="memoria_profile_summary"></select>
@@ -523,7 +581,7 @@
                         </div>
                     </div>
                     <div id="memoria_custom_api_block" style="display:none;">
-                        <div class="memoria__field">
+                        <div class="memoria__field" data-dev-only="1">
                             <label for="memoria_custom_auth_mode" title="같은 구글 클라우드 키를 실리태번 본 채팅과 나눠 쓰면 캐싱 적중률이 떨어져 비용이 늘 수 있습니다. 별도 서비스 계정을 쓰려면 Vertex JSON을 선택하세요.">인증 방식</label>
                             <select id="memoria_custom_auth_mode">
                                 <option value="apikey">API 키 (OpenAI 호환)</option>
@@ -540,7 +598,7 @@
                                 <input type="password" id="memoria_custom_key" placeholder="sk-..." autocomplete="off">
                             </div>
                         </div>
-                        <div id="memoria_custom_vertex_block" style="display:none;">
+                        <div id="memoria_custom_vertex_block" style="display:none;" data-dev-only="1">
                             <div class="memoria__field">
                                 <label for="memoria_vertex_json" title="구글 클라우드 서비스 계정 키 파일(.json)의 내용을 그대로 붙여넣으세요. private_key가 포함된 전체 JSON입니다.">서비스 계정 JSON</label>
                                 <textarea id="memoria_vertex_json" rows="4" placeholder='{"type":"service_account","project_id":"...","private_key":"...","client_email":"..."}' autocomplete="off"></textarea>
@@ -554,7 +612,7 @@
                             <label for="memoria_custom_model" title="예: gpt-4o-mini (API 키 모드) 또는 gemini-2.5-pro (Vertex 모드)">모델</label>
                             <input type="text" id="memoria_custom_model" placeholder="gpt-4o-mini" autocomplete="off">
                         </div>
-                        <div class="memoria__field-grid">
+                        <div class="memoria__field-grid" data-dev-only="1">
                             <div class="memoria__field">
                                 <label for="memoria_custom_summary_model" title="요약·연대기·서고 정리에 쓸 모델. 비워 두면 위 모델을 씁니다.">요약·정리용 모델</label>
                                 <input type="text" id="memoria_custom_summary_model" placeholder="비우면 위 모델" autocomplete="off">
@@ -564,7 +622,7 @@
                                 <input type="text" id="memoria_custom_light_model" placeholder="비우면 위 모델" autocomplete="off">
                             </div>
                         </div>
-                        <div class="memoria__field">
+                        <div class="memoria__field" data-dev-only="1">
                             <label for="memoria_custom_reasoning" title="기록·요약은 받아 적는 일이라 깊은 추론이 필요 없습니다. 추론 토큰은 출력 가격으로 나가므로 줄이면 그만큼 싸집니다. API 키 방식(OpenAI 호환)에서만 적용되고, 모델이 이 설정을 받지 않으면 자동으로 떼고 다시 보냅니다.">추론 줄이기</label>
                             <select id="memoria_custom_reasoning">
                                 <option value="">모델 기본값 그대로</option>
@@ -573,7 +631,7 @@
                                 <option value="none">끄기 (none)</option>
                             </select>
                         </div>
-                        <div class="memoria__field-grid">
+                        <div class="memoria__field-grid" data-dev-only="1">
                             <div class="memoria__field">
                                 <label for="memoria_custom_temp">Temperature</label>
                                 <input type="number" id="memoria_custom_temp" min="0" max="2" step="0.1">
@@ -583,7 +641,7 @@
                                 <input type="number" id="memoria_custom_timeout" min="10" max="1800" step="10">
                             </div>
                         </div>
-                        <div class="memoria__field">
+                        <div class="memoria__field" data-dev-only="1">
                             <label for="memoria_custom_flex" title="배경 작업(사서·요약·색인)을 반값 절감 티어로 처리. 응답이 수 분까지 늦어질 수 있으니 타임아웃을 넉넉히 잡고, 사용 시 장면 연출은 끄는 것을 권장">절감 티어 (Flex)</label>
                             <select id="memoria_custom_flex">
                                 <option value="off">사용 안 함 (표준)</option>
@@ -591,7 +649,7 @@
                                 <option value="gemini">Gemini Flex (헤더 방식)</option>
                             </select>
                         </div>
-                        <details class="memoria__advanced">
+                        <details class="memoria__advanced" data-dev-only="1">
                             <summary>고급 — 커스텀 헤더/본문</summary>
                             <div class="memoria__field">
                                 <label for="memoria_custom_headers" title="요청에 얹을 추가 HTTP 헤더 (JSON). 프록시 라우팅 지시 등 고급 용도">추가 헤더 (JSON, 선택)</label>
@@ -603,7 +661,7 @@
                             </div>
                         </details>
                     </div>
-                    <div class="memoria__field-grid">
+                    <div class="memoria__field-grid" data-dev-only="1">
                         <div class="memoria__field">
                             <label for="memoria_response_tokens" title="사서 응답의 최대 토큰. 요약·기록이 중간에 잘리지 않도록 넉넉하게 잡으세요 (기본 24000)">사서 최대 토큰</label>
                             <input type="number" id="memoria_response_tokens" min="256" max="65536" step="512">
@@ -613,9 +671,38 @@
                             <input type="number" id="memoria_reasoning_headroom" min="0" max="32768" step="1000">
                         </div>
                     </div>
-                    <p class="memoria__hint">Gemini Thinking·GPT o 시리즈처럼 <b>생각하는 모델</b>을 사서로 쓰면, 사고에 쓴 토큰이 출력 상한을 함께 먹어 응답이 중간에 잘립니다(<code>finishReason: MAX_TOKENS</code>). 서고 정리·요약이 "모델 응답 오류"로 실패한다면 이 값을 12000~16000으로 올려 보세요. 상한일 뿐이라 실제로 쓴 만큼만 과금됩니다. 생각하지 않는 모델을 쓴다면 0으로 둬도 됩니다. (기본 8000)</p>
+                    <p class="memoria__hint" data-dev-only="1">Gemini Thinking·GPT o 시리즈처럼 <b>생각하는 모델</b>을 사서로 쓰면, 사고에 쓴 토큰이 출력 상한을 함께 먹어 응답이 중간에 잘립니다(<code>finishReason: MAX_TOKENS</code>). 서고 정리·요약이 "모델 응답 오류"로 실패한다면 이 값을 12000~16000으로 올려 보세요. 상한일 뿐이라 실제로 쓴 만큼만 과금됩니다. 생각하지 않는 모델을 쓴다면 0으로 둬도 됩니다. (기본 8000)</p>
                 </div>
-                <div class="memoria__section">
+                <div class="memoria__section memoria__simple-manage" data-simple-only="1">
+                    <div class="memoria__section-head">
+                        <div>
+                            <h4>기억 분량 · 관리</h4>
+                            <p>프롬프트에 실리는 장기기억 크기와 자주 쓰는 관리 기능입니다.</p>
+                        </div>
+                    </div>
+                    <div class="memoria__field">
+                        <label>주입 토큰 예산</label>
+                        <div class="memoria__preset-row" id="memoria_budget_presets" role="group" aria-label="주입 토큰 예산 선택">
+                            <button type="button" class="memoria__preset-btn" data-budget="1500">가볍게<small>1,500</small></button>
+                            <button type="button" class="memoria__preset-btn" data-budget="3000">표준<small>3,000</small></button>
+                            <button type="button" class="memoria__preset-btn" data-budget="6000">넉넉하게<small>6,000</small></button>
+                            <button type="button" class="memoria__preset-btn" data-budget="10000">길게<small>10,000</small></button>
+                        </div>
+                    </div>
+                    <div class="memoria__button-row">
+                        <button type="button" class="menu_button" data-proxy-click="#memoria_bulk_index"><i class="fa-solid fa-clock-rotate-left"></i><span>과거 채팅 색인</span></button>
+                        <button type="button" class="menu_button" data-proxy-click="#memoria_rewind_open"><i class="fa-solid fa-scissors"></i><span>시점 되감기</span></button>
+                        <button type="button" class="menu_button" data-proxy-click="#memoria_unhide_all"><i class="fa-solid fa-eye"></i><span>숨김 해제</span></button>
+                        <button type="button" class="menu_button" data-proxy-click="#memoria_export"><i class="fa-solid fa-file-export"></i><span>백업 내보내기</span></button>
+                        <button type="button" class="menu_button" data-proxy-click="#memoria_import_btn"><i class="fa-solid fa-file-import"></i><span>복원</span></button>
+                        <button type="button" class="menu_button memoria__danger" data-proxy-click="#memoria_reset"><i class="fa-solid fa-trash"></i><span>초기화</span></button>
+                    </div>
+                    <div class="memoria__dev-callout">
+                        <span>묶어 기록 · 임베딩 · 주입 깊이 · 말투/삼갈 표현 · 프롬프트 수정 등 세부 설정이 필요하신가요?</span>
+                        <button type="button" class="menu_button" data-set-ui-mode="dev"><i class="fa-solid fa-sliders"></i><span>개발자 모드로 전환</span></button>
+                    </div>
+                </div>
+                <div class="memoria__section" data-dev-only="1">
                     <div class="memoria__section-head">
                         <div>
                             <h4>의미 검색 임베딩 (선택)</h4>
@@ -666,7 +753,7 @@
                         </div>
                     </div>
                 </div>
-                <div class="memoria__section">
+                <div class="memoria__section" data-dev-only="1">
                     <div class="memoria__section-head">
                         <div><h4>주입 · 검색</h4></div>
                     </div>
@@ -710,7 +797,7 @@
                     </div>
                     <p class="memoria__hint"><b>주입 깊이</b>는 주입 위치가 "채팅 내"일 때만 쓰입니다. 0이면 마지막 메시지 바로 앞, 숫자가 클수록 위쪽입니다. <b>채팅 전체보다 앞</b>에 두고 싶으면 9999처럼 채팅 길이보다 큰 값을 넣으세요 — 가장 오래된 메시지 위에 들어갑니다 (최대 10000). 캐릭터 카드·시스템 프롬프트보다도 앞에 두려면 주입 위치를 "메인 프롬프트 앞"으로 바꾸세요.</p>
                 </div>
-                <div class="memoria__section">
+                <div class="memoria__section" data-dev-only="1">
                     <div class="memoria__section-head">
                         <div>
                             <h4>상태창 · 막간 · 점검</h4>
@@ -751,7 +838,7 @@
                     </label>
                     <p class="memoria__hint">막간은 롤플을 멈추고 뽑은 퀴즈·인터뷰·운세 같은 QR 결과입니다. 지시문에 "롤플·시나리오를 멈춰라"는 문구가 있으면 자동으로 알아보고, 기록·회상·점검에서 뺍니다.</p>
                 </div>
-                <div class="memoria__section">
+                <div class="memoria__section" data-dev-only="1">
                     <div class="memoria__section-head">
                         <div>
                             <h4>인물과 말투</h4>
@@ -831,10 +918,6 @@
                             <label for="memoria_feeling_lines" title="장면에 함께 있는 사람들의 지금 사이(갈래 · 한마디와 가장 늦은 전환점)를 '지금' 장부에 몇 줄까지 실을지 (0 = 끔). 고정 장부의 관계선보다 새것입니다.">지금 사이 줄 수</label>
                             <input type="number" id="memoria_feeling_lines" min="0" max="6" step="1">
                         </div>
-                        <div class="memoria__field">
-                            <label for="memoria_recall_voice" title="캐릭터가 지난 일을 얼마나 먼저 꺼낼지.">지난 일 꺼내기</label>
-                            <select id="memoria_recall_voice"><option value="quiet">조용히</option><option value="natural">보통</option><option value="active">적극적으로</option></select>
-                        </div>
                     </div>
                     <label class="memoria__toggle-row" for="memoria_recall_quotes">
                         <input type="checkbox" id="memoria_recall_quotes">
@@ -863,7 +946,7 @@
                         <span><strong>AI에게 삼갈 표현 목록 알려주기</strong><small>"이 표현은 쓰지 마"라고 직접 알려줍니다. 모델에 따라 오히려 그 단어를 떠올리게 할 수 있어 기본은 꺼 둡니다.</small></span>
                     </label>
                 </div>
-                <div class="memoria__section">
+                <div class="memoria__section" data-dev-only="1">
                     <div class="memoria__section-head">
                         <div>
                             <h4>답변 속도 · 캐시</h4>
@@ -893,7 +976,7 @@
                         <span><strong>고정 장부 (프롬프트 캐시 아끼기)</strong><small>장부 가운데 잘 안 바뀌는 부분(캐논·인물·관계선·요약·서약)은 한 번 떠서 프롬프트 앞쪽에 그대로 두고, 매 턴 바뀌는 것(회상·지금 장면·상태·그 뒤 달라진 줄)만 최근 대화 옆에 따로 넣습니다. 프롬프트 앞부분이 매 턴 같아져 캐시를 지원하는 모델에서 비용과 지연이 줄어듭니다. 고정 장부를 새로 뜨는 턴에는 캐시가 한 번 새로 잡히므로, <b>주입 위치가 "메인 프롬프트 앞/뒤"이거나 자동 숨김을 함께 쓸 때</b> 가장 이득이 큽니다.</small></span>
                     </label>
                 </div>
-                <div class="memoria__section">
+                <div class="memoria__section" data-dev-only="1">
                     <div class="memoria__section-head">
                         <div>
                             <h4>프롬프트</h4>
@@ -973,6 +1056,7 @@
                         <div class="menu_button" id="memoria_reader_open" title="기억·요약·인물 카드를 고른 말로 옮겨 읽습니다"><i class="fa-solid fa-language"></i><span>읽는 말로</span></div>
                         <div class="menu_button" id="memoria_align_lang" title="요약 언어와 다른 말로 적힌 기록을 요약 언어로 고쳐 적습니다. 이름과 대사는 그대로 두고, 시작 전 상태는 복구 지점에 남습니다"><i class="fa-solid fa-spell-check"></i><span>언어 맞추기</span></div>
                         <div class="menu_button" id="memoria_wipe_open" title="기억·인물·요약 같은 선반을 골라서 비웁니다 (복구 지점이 남습니다)"><i class="fa-solid fa-broom"></i><span>골라 지우기</span></div>
+                        <div class="menu_button" id="memoria_rewind_open" title="특정 메시지 번호(#N) 이후의 기억·상태·요약만 되돌립니다 (메시지는 그대로, 자동 복구 지점 보관)"><i class="fa-solid fa-scissors"></i><span>시점 되감기</span></div>
                     </div>
                 </div>
                 <div class="memoria__section">
@@ -1093,7 +1177,7 @@
                     <b>슬래시 명령어</b> — <code>/memoria</code> 켜기/끄기 · <code>/memoria-autorecord</code> 자동 기록 켜기/끄기 · <code>/memoria-remember 내용</code> 수동 기억 ·
                     <code>/memoria-search 검색어</code> 기억 검색 · <code>/memoria-ask 질문</code> 서고에 질문 ·
                     <code>/memoria-index</code> 전체 색인 · <code>/memoria-clock</code> 서사 시계 재계산 ·
-                    <code>/memoria-reconcile</code> 채팅과 기록 맞추기<br>
+                    <code>/memoria-cut N</code> #N 이후 기억 되감기 · <code>/memoria-reconcile</code> 채팅과 기록 맞추기<br>
                     <b>매크로</b> — <code>{{memoria_story}}</code> 지금까지의 이야기 · <code>{{memoria_count}}</code> 기억 수<br>
                     <b>재생성을 자주 쓸 때</b> — v1.4.1부터 옛 턴 기록이 같이 사라지지 않습니다. 그래도 기억이 비어 보이면 자동 숨김 여부와 도구 탭의 "숨긴 메시지 모두 표시"를 확인하세요. 이미 지워진 기록은 색인으로 해당 구간을 다시 기록해야 합니다.
                 </div>

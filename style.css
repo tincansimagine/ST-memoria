@@ -1500,16 +1500,18 @@ body[data-memoria-paper="dark"] :is(#memoria_settings.memoria, .memoria-library,
 #memoria_settings .memoria__section-head p { margin: 4px 0 0; font-size: .83em; color: var(--dim); line-height: 1.55; }
 #memoria_settings .memoria__compact-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 
-/* 접는 구역 */
-#memoria_settings .memoria__section.is-foldable > .memoria__section-head { cursor: pointer; user-select: none; }
-#memoria_settings .memoria__section.is-foldable > .memoria__section-head h4::after { content: "–"; margin-left: auto; padding-left: 10px; color: var(--accent-ink, var(--accent)); font: 800 1.1em var(--display); }
-#memoria_settings .memoria__panel:not(.is-searching) .memoria__section.is-collapsed { border-style: dashed; }
-#memoria_settings .memoria__panel:not(.is-searching) .memoria__section.is-collapsed > .memoria__section-head { padding-bottom: 0; border-bottom: 0; }
-#memoria_settings .memoria__panel:not(.is-searching) .memoria__section.is-collapsed > .memoria__section-head h4 { color: var(--dim); }
-#memoria_settings .memoria__panel:not(.is-searching) .memoria__section.is-collapsed > .memoria__section-head h4::after { content: "+"; }
-#memoria_settings .memoria__panel:not(.is-searching) .memoria__section.is-collapsed > :not(.memoria__section-head),
-#memoria_settings .memoria__panel:not(.is-searching) .memoria__section.is-collapsed > .memoria__section-head > :not(:first-child),
-#memoria_settings .memoria__panel:not(.is-searching) .memoria__section.is-collapsed > .memoria__section-head p { display: none !important; }
+/* 접는 구역 (입문자 모드 설정 탭에서는 핵심 구역을 접지 않고 바로 펼쳐 보인다) */
+#memoria_settings:not([data-ui-mode="simple"]) .memoria__section.is-foldable > .memoria__section-head,
+#memoria_settings .memoria__panel[data-panel="tools"] .memoria__section.is-foldable > .memoria__section-head { cursor: pointer; user-select: none; }
+#memoria_settings:not([data-ui-mode="simple"]) .memoria__section.is-foldable > .memoria__section-head h4::after,
+#memoria_settings .memoria__panel[data-panel="tools"] .memoria__section.is-foldable > .memoria__section-head h4::after { content: "–"; margin-left: auto; padding-left: 10px; color: var(--accent-ink, var(--accent)); font: 800 1.1em var(--display); }
+#memoria_settings:not([data-ui-mode="simple"]) .memoria__panel:not(.is-searching) .memoria__section.is-collapsed { border-style: dashed; }
+#memoria_settings:not([data-ui-mode="simple"]) .memoria__panel:not(.is-searching) .memoria__section.is-collapsed > .memoria__section-head { padding-bottom: 0; border-bottom: 0; }
+#memoria_settings:not([data-ui-mode="simple"]) .memoria__panel:not(.is-searching) .memoria__section.is-collapsed > .memoria__section-head h4 { color: var(--dim); }
+#memoria_settings:not([data-ui-mode="simple"]) .memoria__panel:not(.is-searching) .memoria__section.is-collapsed > .memoria__section-head h4::after { content: "+"; }
+#memoria_settings:not([data-ui-mode="simple"]) .memoria__panel:not(.is-searching) .memoria__section.is-collapsed > :not(.memoria__section-head),
+#memoria_settings:not([data-ui-mode="simple"]) .memoria__panel:not(.is-searching) .memoria__section.is-collapsed > .memoria__section-head > :not(:first-child),
+#memoria_settings:not([data-ui-mode="simple"]) .memoria__panel:not(.is-searching) .memoria__section.is-collapsed > .memoria__section-head p { display: none !important; }
 
 /* ── 안내문 · 코드 · 펼침 ── */
 #memoria_settings .memoria__hint { padding: 10px 12px 0; border: 0; border-top: 1px solid var(--ink-line); border-radius: 0; background: none; font-size: .83em; line-height: 1.7; color: var(--dim); }
@@ -2354,6 +2356,8 @@ select.mm-yn-whof { width: 100%; min-height: 36px; max-width: none; }
 #memoria_settings .fa-user-plus::before,
 #memoria_settings .fa-undo::before,
 #memoria_settings .fa-rotate-left::before,
+#memoria_settings .fa-scissors::before,
+#memoria_settings .fa-code-branch::before,
 #memoria_settings .fa-rotate::before,
 #memoria_settings .fa-arrows-rotate::before,
 #memoria_settings .fa-repeat::before,
@@ -2515,6 +2519,8 @@ select.mm-yn-whof { width: 100%; min-height: 36px; max-width: none; }
 #memoria_settings .fa-user-plus, #memoria_tie_picker .fa-user-plus { --mm-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5v14M5 12h14'/%3E%3C/svg%3E"); }
 #memoria_settings .fa-undo, #memoria_tie_picker .fa-undo { --mm-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7'/%3E%3C/svg%3E"); }
 #memoria_settings .fa-rotate-left, #memoria_tie_picker .fa-rotate-left { --mm-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7'/%3E%3C/svg%3E"); }
+#memoria_settings .fa-scissors, #memoria_tie_picker .fa-scissors { --mm-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='6' cy='6' r='3'/%3E%3Ccircle cx='6' cy='18' r='3'/%3E%3Cpath d='M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12'/%3E%3C/svg%3E"); }
+#memoria_settings .fa-code-branch, #memoria_tie_picker .fa-code-branch { --mm-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='6' y1='3' x2='6' y2='15'/%3E%3Ccircle cx='18' cy='6' r='3'/%3E%3Ccircle cx='6' cy='18' r='3'/%3E%3Cpath d='M18 9a9 9 0 0 1-9 9'/%3E%3C/svg%3E"); }
 #memoria_settings .fa-rotate, #memoria_tie_picker .fa-rotate { --mm-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7'/%3E%3C/svg%3E"); }
 #memoria_settings .fa-arrows-rotate, #memoria_tie_picker .fa-arrows-rotate { --mm-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7'/%3E%3C/svg%3E"); }
 #memoria_settings .fa-repeat, #memoria_tie_picker .fa-repeat { --mm-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7'/%3E%3C/svg%3E"); }
@@ -2588,6 +2594,178 @@ select.mm-yn-whof { width: 100%; min-height: 36px; max-width: none; }
 
 /* 긴 카드 목록: 화면 밖의 카드는 그리지 않고 자리만 잡아 둔다 (스크롤하면 그때 그린다) */
 #memoria_settings :is(.memoria__mem-card, .memoria__char-card, .mm-yn-card) { content-visibility: auto; contain-intrinsic-size: auto 160px; }
+
+/* ── 입문자 모드 / 개발자 모드 ── */
+#memoria_settings[data-ui-mode="simple"] [data-dev-only="1"] { display: none !important; }
+#memoria_settings[data-ui-mode="dev"] [data-simple-only="1"] { display: none !important; }
+#memoria_settings[data-ui-mode="simple"] #memoria_preview_section:not(.is-preview-open) { display: none !important; }
+
+#memoria_settings .memoria__modebar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    padding: 8px 12px; border: 1px solid var(--ink-line); background: var(--surface);
+}
+#memoria_settings .memoria__modebar-note { font-size: .82em; color: var(--dim); flex: 1 1 140px; min-width: 0; }
+#memoria_settings .memoria__mode-switch {
+    display: inline-flex; align-items: center; gap: 3px; padding: 3px;
+    border: 1px solid var(--ink-line); border-radius: 999px; background: var(--surface2); flex: none;
+}
+#memoria_settings .memoria__mode-btn {
+    padding: 5px 12px; min-height: 30px; border: 0; border-radius: 999px;
+    background: transparent; color: var(--dim); font: 600 .83em var(--font);
+    white-space: nowrap; cursor: pointer; transition: background .18s, color .18s;
+}
+#memoria_settings .memoria__mode-btn:hover { color: var(--text); }
+#memoria_settings .memoria__mode-btn.is-active {
+    background: var(--surface); color: var(--accent-ink, var(--accent)); box-shadow: var(--shadow-sm);
+}
+
+/* 입문자 개요 대시보드 */
+#memoria_settings .memoria__simple-dash { gap: 12px; }
+#memoria_settings .memoria__budget-card { display: flex; flex-direction: column; gap: 7px; }
+#memoria_settings .memoria__budget-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+#memoria_settings .memoria__budget-top strong { font: 700 .95em var(--display); color: var(--text); }
+#memoria_settings .memoria__budget-nums { font-size: .84em; font-weight: 600; color: var(--dim); font-variant-numeric: tabular-nums; }
+#memoria_settings .memoria__budget-track {
+    display: flex; align-items: stretch; gap: 0; height: 9px; width: 100%; padding: 0;
+    border-radius: 999px; background: var(--surface2); border: 1px solid var(--ink-line); overflow: hidden;
+}
+#memoria_settings .memoria__budget-seg {
+    display: block; height: 100%; min-width: 3px; border-radius: 0; transition: width .25s ease;
+}
+#memoria_settings .memoria__budget-seg + .memoria__budget-seg {
+    box-shadow: inset 1px 0 0 color-mix(in srgb, var(--surface) 70%, transparent);
+}
+#memoria_settings .memoria__budget-legend {
+    display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: .79em; color: var(--dim);
+}
+#memoria_settings .memoria__budget-chip {
+    display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+#memoria_settings .memoria__budget-chip b { font-weight: 600; color: var(--text); }
+#memoria_settings .memoria__budget-chip.is-free b { color: var(--dim); font-weight: 500; }
+#memoria_settings .memoria__budget-chip i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
+#memoria_settings :is(.memoria__budget-seg, .memoria__budget-chip i).is-summary { background: #d97290; }
+#memoria_settings :is(.memoria__budget-seg, .memoria__budget-chip i).is-world   { background: #e6a073; }
+#memoria_settings :is(.memoria__budget-seg, .memoria__budget-chip i).is-recall  { background: #6bb596; }
+#memoria_settings :is(.memoria__budget-seg, .memoria__budget-chip i).is-scene   { background: #7e9fd8; }
+#memoria_settings :is(.memoria__budget-seg, .memoria__budget-chip i).is-guide   { background: #cfc7cb; }
+#memoria_settings .memoria__budget-chip i.is-free { background: transparent; border: 1.5px solid var(--faint); }
+body[data-memoria-paper="dark"] #memoria_settings :is(.memoria__budget-seg, .memoria__budget-chip i).is-summary { background: #eb8ca7; }
+body[data-memoria-paper="dark"] #memoria_settings :is(.memoria__budget-seg, .memoria__budget-chip i).is-world   { background: #f0b389; }
+body[data-memoria-paper="dark"] #memoria_settings :is(.memoria__budget-seg, .memoria__budget-chip i).is-recall  { background: #82cfb0; }
+body[data-memoria-paper="dark"] #memoria_settings :is(.memoria__budget-seg, .memoria__budget-chip i).is-scene   { background: #93b3eb; }
+body[data-memoria-paper="dark"] #memoria_settings :is(.memoria__budget-seg, .memoria__budget-chip i).is-guide   { background: #776a71; }
+
+/* 분기 감지 배너 · 시점 되감기 미리보기 */
+#memoria_settings .memoria__branch-banner[hidden] { display: none; }
+#memoria_settings .memoria__branch-card {
+    display: flex; flex-direction: column; gap: 10px; padding: 13px 14px;
+    border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+}
+#memoria_settings .memoria__branch-card.is-done {
+    border-color: var(--ok); background: color-mix(in srgb, var(--ok) 8%, var(--surface));
+}
+#memoria_settings .memoria__branch-head { display: flex; flex-direction: column; gap: 3px; }
+#memoria_settings .memoria__branch-head strong { display: flex; align-items: center; gap: 7px; font: 700 .95em var(--display); color: var(--text); }
+#memoria_settings .memoria__branch-head strong i { color: var(--accent-ink, var(--accent)); }
+#memoria_settings .memoria__branch-head span { font-size: .83em; color: var(--dim); line-height: 1.5; }
+#memoria_settings .memoria__branch-head b { color: var(--text); }
+#memoria_settings .memoria__branch-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#memoria_settings .memoria__branch-actions .menu_button.is-primary {
+    border-color: var(--accent); background: var(--accent); color: var(--on-accent);
+}
+#memoria_settings .memoria__branch-actions .menu_button.is-primary i { color: inherit; }
+#memoria_settings .memoria__branch-actions .menu_button.is-primary:hover { filter: brightness(.95); }
+
+:is(#memoria_settings, .memoria-pop) .memoria__rewind-track {
+    display: flex; align-items: stretch; gap: 0; height: 9px; width: 100%; padding: 0;
+    border-radius: 999px; background: var(--surface2); border: 1px solid var(--ink-line); overflow: hidden;
+}
+:is(#memoria_settings, .memoria-pop) .memoria__rewind-seg { display: block; height: 100%; min-width: 3px; transition: width .2s ease; }
+:is(#memoria_settings, .memoria-pop) .memoria__rewind-seg + .memoria__rewind-seg {
+    box-shadow: inset 1px 0 0 color-mix(in srgb, var(--surface) 75%, transparent);
+}
+:is(#memoria_settings, .memoria-pop) :is(.memoria__rewind-seg, .memoria__budget-chip i).is-stay   { background: #6bb596; }
+:is(#memoria_settings, .memoria-pop) :is(.memoria__rewind-seg, .memoria__budget-chip i).is-reopen { background: #e6a073; }
+:is(#memoria_settings, .memoria-pop) :is(.memoria__rewind-seg, .memoria__budget-chip i).is-cut    { background: #d97290; }
+body[data-memoria-paper="dark"] :is(#memoria_settings, .memoria-pop) :is(.memoria__rewind-seg, .memoria__budget-chip i).is-stay   { background: #82cfb0; }
+body[data-memoria-paper="dark"] :is(#memoria_settings, .memoria-pop) :is(.memoria__rewind-seg, .memoria__budget-chip i).is-reopen { background: #f0b389; }
+body[data-memoria-paper="dark"] :is(#memoria_settings, .memoria-pop) :is(.memoria__rewind-seg, .memoria__budget-chip i).is-cut    { background: #eb8ca7; }
+:is(#memoria_settings, .memoria-pop) .memoria__rewind-meta { font-size: .8em; color: var(--dim); line-height: 1.5; }
+.memoria-pop .memoria__budget-legend { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: .82em; color: var(--dim); margin-top: 6px; }
+.memoria-pop .memoria__budget-chip { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.memoria-pop .memoria__budget-chip i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.memoria-pop .memoria__budget-chip b { color: var(--text); font-weight: 600; }
+.memoria-pop .memoria__rewind-input-row { display: flex; align-items: center; gap: 10px; margin: 10px 0 8px; }
+.memoria-pop .memoria__rewind-input-row label { font-size: .88em; font-weight: 600; color: var(--dim); white-space: nowrap; }
+.memoria-pop .memoria__rewind-input-row input { width: 110px; padding: 6px 10px; border: 1px solid var(--ink-line); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; }
+.memoria-pop .memoria__rewind-presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.memoria-pop .memoria__rewind-preview { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--ink-line); background: var(--surface2); border-radius: 8px; }
+.memoria-pop .memoria__rewind-empty { font-size: .85em; color: var(--dim); }
+#memoria_settings .memoria__budget-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: .82em; color: var(--dim); }
+#memoria_settings .memoria__link-btn {
+    padding: 2px 4px; min-height: 0; border: 0; background: transparent;
+    color: var(--accent-ink, var(--accent)); font: 600 .95em var(--font);
+    text-decoration: underline; text-underline-offset: 3px; cursor: pointer; white-space: nowrap;
+}
+#memoria_settings .memoria__link-btn:hover { color: var(--text); }
+
+#memoria_settings .memoria__quick-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(122px, 1fr)); gap: 8px;
+}
+#memoria_settings .memoria__quick-btn {
+    width: 100%; min-height: 38px; padding: 7px 10px; border-radius: 10px;
+    border: 1px solid var(--ink-line); background: var(--surface2); color: var(--text);
+    font: 600 .85em var(--font); justify-content: center; gap: 6px;
+}
+#memoria_settings .memoria__quick-btn:hover { background: var(--surface); border-color: var(--accent); }
+#memoria_settings .memoria__quick-btn.is-attention {
+    border-color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, var(--surface));
+}
+#memoria_settings .memoria__quick-badge {
+    display: inline-flex; align-items: center; justify-content: center; min-width: 19px; height: 19px;
+    padding: 0 5px; border-radius: 999px; background: var(--bad); color: #fff;
+    font: 700 .78em/1 var(--display); font-variant-numeric: tabular-nums;
+}
+#memoria_settings .memoria__quick-badge[hidden] { display: none; }
+
+/* 입문자 설정: 토큰 예산 프리셋 + 개발자 모드 안내 */
+#memoria_settings .memoria__preset-row {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px;
+}
+#memoria_settings .memoria__preset-btn {
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    padding: 8px 6px; min-height: 44px; border: 1px solid var(--ink-line); border-radius: 8px;
+    background: var(--surface2); color: var(--text); font: 600 .84em var(--font); cursor: pointer;
+    transition: border-color .18s, background .18s, color .18s;
+}
+#memoria_settings .memoria__preset-btn small { font-size: .82em; font-weight: 500; color: var(--dim); font-variant-numeric: tabular-nums; }
+#memoria_settings .memoria__preset-btn:hover { border-color: var(--accent); background: var(--surface); }
+#memoria_settings .memoria__preset-btn.is-active {
+    border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+    color: var(--accent-ink, var(--accent));
+}
+#memoria_settings .memoria__preset-btn.is-active small { color: inherit; }
+
+#memoria_settings .memoria__simple-manage .memoria__button-row {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
+}
+#memoria_settings .memoria__simple-manage .memoria__button-row .menu_button {
+    width: 100%; min-width: 0; justify-content: center; padding: 7px 8px;
+}
+#memoria_settings .memoria__dev-callout {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    margin-top: 4px; padding: 10px 12px; border: 1px dashed var(--ink-line); background: var(--surface2);
+    font-size: .83em; color: var(--dim);
+}
+#memoria_settings .memoria__dev-callout > span { flex: 1 1 180px; line-height: 1.5; }
+@media (max-width: 460px) {
+    #memoria_settings .memoria__preset-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #memoria_settings .memoria__simple-manage .memoria__button-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #memoria_settings .memoria__dev-callout .menu_button { width: 100%; justify-content: center; }
+    #memoria_settings .memoria__branch-actions { display: grid; grid-template-columns: 1fr 1fr; }
+    #memoria_settings .memoria__branch-actions .menu_button { width: 100%; justify-content: center; }
+}
 
 /* ⟦armor:start⟧ — tools/armor.mjs 가 짓는 덩어리입니다. 손으로 고치지 말고 위쪽 규칙을 고친 뒤 node tools/armor.mjs 를 돌리세요. */
 #memoria_settings .inline-drawer-content :where(button, .menu_button, select, textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="range"])), #memoria_tie_picker :where(button, select, input) { box-shadow: none !important; text-shadow: none !important; filter: none !important; text-transform: none !important; border-radius: 0 !important; margin: 0 !important; }
@@ -2803,4 +2981,21 @@ select.mm-yn-whof { width: 100%; min-height: 36px; max-width: none; }
 #memoria_settings .memoria__mem-actions .memoria__source-button { width: 34px !important; height: 34px !important; min-width: 0 !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 50% !important; background: none !important; box-shadow: none !important; color: var(--dim) !important; }
 #memoria_settings .memoria__mem-actions .memoria__source-button:hover { background: var(--surface2) !important; color: var(--text) !important; }
 #memoria_settings .memoria__mem-actions .memoria__source-button { width: 34px !important; height: 34px !important; font-size: .86em !important; }
+#memoria_settings .memoria__mode-btn { padding: 5px 12px !important; min-height: 30px !important; border: 0 !important; border-radius: 999px !important; background: transparent !important; color: var(--dim) !important; font: 600 .83em var(--font) !important; white-space: nowrap !important; cursor: pointer !important; }
+#memoria_settings .memoria__mode-btn:hover { color: var(--text) !important; }
+#memoria_settings .memoria__mode-btn.is-active { background: var(--surface) !important; color: var(--accent-ink, var(--accent)) !important; box-shadow: var(--shadow-sm) !important; }
+#memoria_settings .memoria__branch-actions .menu_button.is-primary { border-color: var(--accent) !important; background: var(--accent) !important; color: var(--on-accent) !important; }
+#memoria_settings .memoria__branch-actions .menu_button.is-primary:hover { filter: brightness(.95) !important; }
+.memoria-pop .memoria__rewind-input-row input { width: 110px !important; padding: 6px 10px !important; border: 1px solid var(--ink-line) !important; border-radius: 6px !important; background: var(--surface) !important; color: var(--text) !important; font: inherit !important; }
+#memoria_settings .memoria__link-btn { padding: 2px 4px !important; min-height: 0 !important; border: 0 !important; background: transparent !important; color: var(--accent-ink, var(--accent)) !important; font: 600 .95em var(--font) !important; text-decoration: underline !important; text-underline-offset: 3px !important; cursor: pointer !important; white-space: nowrap !important; }
+#memoria_settings .memoria__link-btn:hover { color: var(--text) !important; }
+#memoria_settings .memoria__quick-btn { width: 100% !important; min-height: 38px !important; padding: 7px 10px !important; border-radius: 10px !important; border: 1px solid var(--ink-line) !important; background: var(--surface2) !important; color: var(--text) !important; font: 600 .85em var(--font) !important; }
+#memoria_settings .memoria__quick-btn:hover { background: var(--surface) !important; border-color: var(--accent) !important; }
+#memoria_settings .memoria__quick-btn.is-attention { border-color: var(--bad) !important; background: color-mix(in srgb, var(--bad) 10%, var(--surface)) !important; }
+#memoria_settings .memoria__preset-btn { padding: 8px 6px !important; min-height: 44px !important; border: 1px solid var(--ink-line) !important; border-radius: 8px !important; background: var(--surface2) !important; color: var(--text) !important; font: 600 .84em var(--font) !important; cursor: pointer !important; }
+#memoria_settings .memoria__preset-btn:hover { border-color: var(--accent) !important; background: var(--surface) !important; }
+#memoria_settings .memoria__preset-btn.is-active { border-color: var(--accent) !important; background: color-mix(in srgb, var(--accent) 14%, var(--surface)) !important; color: var(--accent-ink, var(--accent)) !important; }
+#memoria_settings .memoria__simple-manage .memoria__button-row .menu_button { width: 100% !important; min-width: 0 !important; padding: 7px 8px !important; }
+@media (max-width: 460px) { #memoria_settings .memoria__dev-callout .menu_button { width: 100% !important; } }
+@media (max-width: 460px) { #memoria_settings .memoria__branch-actions .menu_button { width: 100% !important; } }
 /* ⟦armor:end⟧ */

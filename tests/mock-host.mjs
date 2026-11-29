@@ -3,6 +3,7 @@
 // Browser fixture only. All content is fictional; no model requests or user data.
 import { libraryCharacters, libraryGroups, largeLibraryCharacters, largeLibrarySnapshot } from './library-fixture.mjs';
 const largeLibrary = new URLSearchParams(location.search).get('library') === 'large';
+const branchDemo = new URLSearchParams(location.search).get('branch') === '1';
 export const chat = [];
 export const name1 = '여행자';
 export const name2 = '아리아';
@@ -76,7 +77,17 @@ export const chat_metadata = { memoria: { version: 1, lexiconRev: 5, turnCounter
         { id: 'bond4', from: '보라', to: name1, manual: false, disabled: false, types: [{ group: 'conflict', type: 'wary' }], log: [{ turn: 12, stage: '경계', basis: '이름을 묻지 않았다', calls: '', unsaid: '' }] }],
     chunkSummaries: [{ id: 'chapter', fromTurn: 1, toTurn: 8, text: '여행자는 아리아를 만나 함께 해안을 걸었다. 등대에서 반지를 건네며 돌아오겠다고 약속했다.' },
         { id: 'chapter2', fromTurn: 9, toTurn: 16, text: 'WHEN: 2일째 낮 ~ 3일째 새벽 · 기차역, 정원, 해안\nPLOT:\n- 여행자가 새벽 기차표를 끊었지만 타지 않았다.\n- 아리아가 정원 우물에서 낡은 나침반을 건져 건넸다. "길 잃지 말라고요."\n- 해안에서 일출을 보며 여행자가 은빛 반지를 건넸다.\nSHIFTS: 아리아 → 여행자: 떠나보내기 싫은 사람 · 나침반은 여행자에게\nOPEN: 보라에게 전할 편지 · 닫힌 북문 너머' }],
-    arcSummaries: [], milestones: [{ id: 'ms1', title: '등대의 약속', summary: '돌아오겠다고 약속했다', participants: [name2, name1], grade: 'major', turnIndex: 2 }, { id: 'ms2', title: '은빛 반지', summary: '해안에서 반지를 건넸다', participants: [name2, name1], grade: 'major', turnIndex: 15 }], items: [], dossier: [] } };
+    arcSummaries: branchDemo ? [{ id: 'arc-demo', fromTurn: 1, toTurn: 16, text: '여행자와 아리아의 항구에서 등대까지의 여정.',
+        sourceChunks: [
+            { fromTurn: 1, toTurn: 8, text: '여행자는 아리아를 만나 함께 해안을 걸었다. 등대에서 반지를 건네며 돌아오겠다고 약속했다.' },
+            { fromTurn: 9, toTurn: 16, text: '기차역과 정원을 거쳐 해안에서 은빛 반지를 건넸다.' },
+        ] }] : [],
+    milestones: [{ id: 'ms1', title: '등대의 약속', summary: '돌아오겠다고 약속했다', participants: [name2, name1], grade: 'major', turnIndex: 2 }, { id: 'ms2', title: '은빛 반지', summary: '해안에서 반지를 건넸다', participants: [name2, name1], grade: 'major', turnIndex: 15 }], items: [], dossier: [] } };
+if (branchDemo) {
+    // #24에서 분기한 채팅 시뮬레이션 — 채팅은 #0~#23만 남고, 서고에는 #35(t18)까지의 기록과 연대기가 복사된 상태
+    chat.length = 24;
+    chat_metadata.memoria.chunkSummaries = [];
+}
 
 // ?rows=1 — 세계 탭 줄 목록 확인용: 긴 서약 · 해소된 듯 · 휴면 · 끝난 서약 · 날 세기 · 아이템 · 문서 · 지나간 상태
 if (new URLSearchParams(location.search).get('rows') === '1') {
