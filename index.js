@@ -5808,7 +5808,7 @@ function queueBatch(mesIds, opts) {
     commitQueue = commitQueue
         .then(() => commitTurns(mesIds, opts))
         .catch(e => console.error(`[${MODULE_NAME}] commit 오류:`, e))
-        .finally(() => { pendingCommits = Math.max(0, pendingCommits - 1); });
+        .finally(() => { pendingCommits = Math.max(0, pendingCommits - 1); updateStatusUI(); });
     return commitQueue;
 }
 
@@ -5817,7 +5817,7 @@ function queueCommit(mesId, opts) {
     commitQueue = commitQueue
         .then(() => commitTurn(mesId, opts))
         .catch(e => console.error(`[${MODULE_NAME}] commit 오류:`, e))
-        .finally(() => { pendingCommits = Math.max(0, pendingCommits - 1); });
+        .finally(() => { pendingCommits = Math.max(0, pendingCommits - 1); updateStatusUI(); });
     return commitQueue;
 }
 
@@ -6655,7 +6655,7 @@ async function rebuildAllSummaries(onProgress) {
         }
     };
     pendingCommits++;
-    commitQueue = commitQueue.then(job).finally(() => { pendingCommits = Math.max(0, pendingCommits - 1); });
+    commitQueue = commitQueue.then(job).finally(() => { pendingCommits = Math.max(0, pendingCommits - 1); updateStatusUI(); });
     try {
         await commitQueue;
     } finally {
@@ -9291,6 +9291,7 @@ async function updateInjection({ runSupervisorPass = false, quiet = false } = {}
         lastPacketText = text;
         applyLedger(text);
         lastPacketTokens = tokens;
+        refreshStatusCounts();
         lastPacketDiagnostics = null;
         recallAudit = null;
         lastBuildKey = '';
@@ -9344,6 +9345,7 @@ async function updateInjection({ runSupervisorPass = false, quiet = false } = {}
     if (!current()) return;
     lastPacketText = packet.text;
     lastPacketTokens = packet.tokens;
+    refreshStatusCounts();
     lastPacketTrim = packet.trim;
     lastPacketDiagnostics = packet.diagnostics;
     recallAudit = { ids: packet.ids, at: Date.now() }; // 실제 실린 기억만 학습; 질문·연출용 초안은 제외
@@ -10849,9 +10851,7 @@ function updateStatusUI(activity) {
     $('#memoria_wait_stop').prop('hidden', !(waiting && waited >= WAIT_OFFER_MS));
     $('#memoria_lamp').toggleClass('is-off', !settings.enabled || !chatOpen).toggleClass('is-busy', Boolean(activity) || llmBusy || pendingCommits > 0);
     const failed = store.turns.filter(t => t.failed).length;
-    $('#memoria_status_counts').text(chatOpen
-        ? (failed ? `기록 실패 ${failed}턴 — 도구 탭의 색인으로 다시 시도할 수 있어요` : lastPacketTokens ? `지난 주입 ≈ ${lastPacketTokens.toLocaleString()}토큰` : '이 채팅의 기억을 적고 있어요')
-        : '캐릭터/채팅을 열면 이 채팅의 기억이 표시됩니다.');
+    refreshStatusCounts(store, chatOpen, failed);
     // 숫자 띠 — 누르면 그 탭으로 간다
     const tiles = chatOpen ? [
         [store.turns.length, '턴', 'summaries'], [store.memories.length, '기억', 'memories'], [store.characters.length, '인물', 'world'],
@@ -10861,6 +10861,13 @@ function updateStatusUI(activity) {
     ] : [];
     $('#memoria_stats').prop('hidden', !tiles.length).html(tiles.map(([n, label, tab, cls]) =>
         `<button type="button" data-go="${tab}"${cls ? ` class="${cls}"` : ''}><b>${Number(n).toLocaleString()}</b><span>${label}</span></button>`).join(''));
+}
+
+/** 상태 줄 아랫줄 (기록 실패 · 지난 주입 크기) — 회상마다 고친다. 숫자 띠 · 어긋남 검사는 다시 하지 않는다 */
+function refreshStatusCounts(store = getStore(), chatOpen = Boolean(getCurrentChatId()), failed = store.turns.filter(t => t.failed).length) {
+    $('#memoria_status_counts').text(chatOpen
+        ? (failed ? `기록 실패 ${failed}턴 — 도구 탭의 색인으로 다시 시도할 수 있어요` : lastPacketTokens ? `지난 주입 ≈ ${lastPacketTokens.toLocaleString()}토큰` : '이 채팅의 기억을 적고 있어요')
+        : '캐릭터/채팅을 열면 이 채팅의 기억이 표시됩니다.');
 }
 
 function refreshPacketPreview() {
