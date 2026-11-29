@@ -325,6 +325,8 @@ export function verbStems(word) {
         else if (/지$/.test(stem) && stem.length === 2) add(stem.slice(0, -1));
         const aux = stem.match(AUX_TAIL);
         if (aux) add(aux[1]);
+        // 힘줌 '-뜨리 · -트리'를 뗀 꼴도 줄기다 ("깨뜨리" → 깨, "넘어뜨리" → 넘어)
+        if (/(?:뜨리|트리)$/.test(stem) && stem.length >= 3) add(stem.slice(0, -2));
     };
     if (VERB_N_ADNOM[w]) { add(VERB_N_ADNOM[w]); return [...out]; }
     // 받침 ㅆ을 푼다 — "다투었" → 다투, "갔" → 가, "다퉜" → 다투, "숨겼" → 숨기, "했" → 하
@@ -499,6 +501,22 @@ const KO_ADNOM_NEXT = /^(?:때|적|것|거|걸|건|게|수|줄|듯|뿐|만큼|�
 const KO_NEUN_STEM = /(?:하|되|오|가|주|두|보|쓰|치|타|자|서|나|지|쉬|뛰|피|끼|드|부|사|파|흐르|부르|모르|오르|내리|기다리|만드|흔들리|울리|떨리|열리|닫히|잡히|먹히|보이|들리|쓰이|놓이|쌓이|바뀌|남기|숨기|맡기|지키|다치|들키|태우|키우|배우|던지|버리|살리|알리|올리|돌리|불리|흘리|말리|달리|밀리|끌리|풀리|잘리|깔리|뚫리|걸리|팔리)는$/;
 const koJong = (ch) => { const c = ch ? ch.charCodeAt(0) - 0xAC00 : -1; return c >= 0 && c < 11172 ? c % 28 : -1; };
 const koCondOk = (j, cond) => cond === 0 || (cond === 1 && j > 0) || (cond === 2 && j === 0) || (cond === 3 && j > 0 && j !== 8);
+/**
+ * 매인 이름씨 앞의 꾸밈꼴에서 용언 줄기를 꺼낸다 — "깬 게 · 산 거 · 본 적 · 빌린 거 · 받은 거 · 먹을 수" (앞 낱말 · 뒤 낱말이 있어야 판단한다).
+ * 받침 ㄴ · ㄹ을 떼거나(깬 → 깨, 빌린 → 빌리), 받침 있는 말 뒤 '은 · 을'을 뗀다(받은 → 받). 혼자 있는 "산 · 본"은 이름씨일 수 있어 보지 않는다
+ */
+const KO_DEP_NOUN = /^(?:게|거|것|걸|건|적|수|줄|데)(?:$|[은는이가을를도만에야요]|였|예)/;
+export function adnominalStems(words) {
+    const out = [];
+    for (let i = 0; i + 1 < words.length; i++) {
+        const w = words[i], next = words[i + 1];
+        if (!/^[가-힣]{1,4}$/.test(w) || next.length > 4 || !KO_DEP_NOUN.test(next)) continue;
+        const last = w[w.length - 1], j = koJong(last);
+        if ((last === '은' || last === '을') && w.length >= 2 && koJong(w[w.length - 2]) > 0) { out.push(w.slice(0, -1)); continue; }
+        if (j === 4 || j === 8) out.push(w.slice(0, -1) + String.fromCharCode(last.charCodeAt(0) - j));
+    }
+    return out;
+}
 /** 단서 고르기 전용: 한국어 낱말이 용언 활용형인가 (next: 바로 뒤 낱말 — "어릴 때") */
 export function isKoCueVerb(word, next = '') {
     const w = String(word || '').toLowerCase();
@@ -980,10 +998,14 @@ export function sleepStaleThreads(locks, turnNow, after = 60) {
  */
 export function pickPledges(locks, { turnNow = 0, sceneText = '', overlap = () => 0, cap = 8, threadCap = 4, fresh = 24 } = {}) {
     const active = (locks || []).filter(l => l.status === 'active').sort((a, b) => (a.priority ?? 2) - (b.priority ?? 2));
+    const sceneLow = String(sceneText || '').toLowerCase();
     const standing = active.filter(l => !THREAD_KINDS.includes(l.kind));
     const threads = active.filter(l => THREAD_KINDS.includes(l.kind)).map((l) => {
         const age = turnNow - threadTouched(l);
-        const near = sceneText ? overlap(`${l.summary} ${l.latest?.text || ''}`, sceneText) : 0;
+        // 요약 언어로 적힌 서약은 채팅 말 단서(cues)로도 장면과 견준다 — 영어 서약이 한국어 장면에 다시 나온 떡밥을 못 알아보던 것.
+        // 단서는 낱말이라 장면에 조사가 붙어 나온다("편지를") — 장면 글에 든 단서가 둘 이상이면 그 비율로 (넷 중 둘이면 0.5)
+        const cueHits = sceneText ? (l.cues || []).filter(c => sceneLow.includes(String(c).toLowerCase())).length : 0;
+        const near = sceneText ? Math.max(overlap(`${l.summary} ${l.latest?.text || ''}`, sceneText), cueHits >= 2 ? Math.min(1, cueHits / Math.min(4, l.cues.length)) : 0) : 0;
         const keep = (l.priority ?? 2) <= 1 || age <= fresh || near >= 0.34;
         return { l, keep, rank: ((l.priority ?? 2) <= 1 ? 2 : 0) + near * 2 + Math.max(0, 1 - age / 80) };
     }).filter(x => x.keep).sort((a, b) => b.rank - a.rank).slice(0, threadCap).map(x => x.l);
@@ -1386,7 +1408,9 @@ function pickPledgesToCheck(locks, { text = "", turnNow = 0, cap = 12, near = 6 
   const active = (locks || []).filter((l) => l.status === "active");
   if (active.length <= cap) return active;
   const touched = (l) => Math.max(l.turn ?? 0, l.seenTurn ?? 0, l.latest?.turn ?? 0);
-  const hot = active.filter((l) => turnNow - touched(l) <= 8 || !!text && mentionsThread(`${l.summary || ""} ${l.latest?.text || ""}`, text)).sort((a, b) => touched(b) - touched(a)).slice(0, Math.min(near, cap));
+  const lowText = String(text || "").toLowerCase();
+  const cueHits = (l) => (l.cues || []).filter((c) => lowText.includes(String(c).toLowerCase())).length;
+  const hot = active.filter((l) => turnNow - touched(l) <= 8 || !!text && (mentionsThread(`${l.summary || ""} ${l.latest?.text || ""}`, text) || cueHits(l) >= 2)).sort((a, b) => touched(b) - touched(a)).slice(0, Math.min(near, cap));
   const rest = active.filter((l) => !hot.includes(l)).sort((a, b) => (a.checkedTurn ?? -1) - (b.checkedTurn ?? -1) || touched(a) - touched(b)).slice(0, cap - hot.length);
   return active.filter((l) => hot.includes(l) || rest.includes(l));
 }

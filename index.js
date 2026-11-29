@@ -42,7 +42,7 @@ import { NARRATOR_PERSPECTIVE, isSharedPerspective, hasChatPerspective, resolveP
 import { showArchiveLibrary } from './library-ui.mjs';
 import * as Ties from './ties-engine.mjs';
 import { yeonHtml, yeonView, tiePickerHtml, typeChipsHtml, typeName, clampZoom } from './yeon-view.mjs';
-import { withDeadline, parsePhraseList, stripPhrases, hasPhrase, findRepeatedPhrases, wordStem, looseStem, pickBundleValues, resolveBundleName, switchBundle, saveBundle, deleteBundle, renameBundle, exportBundle, parseBundleFile, diffStableEntries, shouldRefreeze, createActivityLog, findRivalExtensions, splitClosedLine, sleepStaleThreads, pickPledges, stripOpenLines, THREAD_KINDS, recallCooldown, pushRecallHistory, isEndedValue, ungroundedFigures, roughTokens, noteUsage, usageTotals, groundedIn, soundsHedged, noteThreadSightings, threadTouched, rareQueryWords, findConflicts, looksRefused, looksBlocked, strayHidden, pickTranscript, transcriptTerms, crossScriptPairs, crossScriptSame, pickPledgesToCheck, ensembleLabel, firstOf, listOf, joinValue, clampScore, splitPair, jsonRepairVariants, normalizeRecordLabels, BOND_KINDS, bondKindOf, summaryGaps, spanWindows, TIC_TYPES, readTicPicks, keptMilestones, sameTrait, mergeTraits, startsWithFieldLabel, looksLikeAlias, looksLikeAge, storyOnly, endsMidSentence, mergeLoss, sameText, cardVoicesMany, contentWords, verbStems, conceptTags, wordsOf, jaStems, cjkStop, enStems, enStop, isNoSpaceCjk, toSimp, isStopWord, evalKoCue, setSimpMode } from './craft-engine.mjs';
+import { withDeadline, parsePhraseList, stripPhrases, hasPhrase, findRepeatedPhrases, wordStem, looseStem, pickBundleValues, resolveBundleName, switchBundle, saveBundle, deleteBundle, renameBundle, exportBundle, parseBundleFile, diffStableEntries, shouldRefreeze, createActivityLog, findRivalExtensions, splitClosedLine, sleepStaleThreads, pickPledges, stripOpenLines, THREAD_KINDS, recallCooldown, pushRecallHistory, isEndedValue, ungroundedFigures, roughTokens, noteUsage, usageTotals, groundedIn, soundsHedged, noteThreadSightings, threadTouched, rareQueryWords, findConflicts, looksRefused, looksBlocked, strayHidden, pickTranscript, transcriptTerms, crossScriptPairs, crossScriptSame, pickPledgesToCheck, ensembleLabel, firstOf, listOf, joinValue, clampScore, splitPair, jsonRepairVariants, normalizeRecordLabels, BOND_KINDS, bondKindOf, summaryGaps, spanWindows, TIC_TYPES, readTicPicks, keptMilestones, sameTrait, mergeTraits, startsWithFieldLabel, looksLikeAlias, looksLikeAge, storyOnly, endsMidSentence, mergeLoss, sameText, cardVoicesMany, contentWords, verbStems, conceptTags, wordsOf, jaStems, cjkStop, enStems, enStop, isNoSpaceCjk, toSimp, isStopWord, evalKoCue, setSimpMode, adnominalStems } from './craft-engine.mjs';
 import { isOocText, looksOocReply, attributeQuote, addressTermsIn, tallyAddress, pickAddressLines, personNowLine } from './stage-engine.mjs';
 import { parseStoryDate, storyDatesOf, isIsoDate, trackerText, trackerLineOf, pickBeats, beatLines, veilLeaks } from './calendar-engine.mjs';
 import { peopleList, matchPerson, personPage, nameSuggestions, planMerge, pairKey, WIPE_KINDS, wipeCounts, NOW_ORDER, strayPeople, mentions } from './people-engine.mjs';
@@ -663,9 +663,9 @@ function getStore() {
         s.lexiconRev = 5;
     }
     // 내장 벡터에 줄기 조각이 생겼다 (v2.17) — 저장된 기억 벡터를 한 번 다시 만든다 (모델 호출 없음)
-    // v2: 용언 줄기가 내장 문장 벡터의 조각에 들어갔다 · v3: 줄기 규칙을 더했다 · v4: 일본어 · 중국어를 낱말로 쪼갠다 · v5: 번체를 간체로 맞춘다 · v6: 숫자에 붙은 단위(10시)를 한 낱말로 · 번체 글자 더함 · 영어 줄기(hoping → hope) · v7: 영어 줄기(fixe · showe 없앰, synced → sync) — 저장된 벡터를 한 번 다시 만든다 (모델 호출 없음)
-    if ((s.vecRev || 0) < 7 && s.memories.length) { rebuildLocalVectors(s); s.vecRev = 7; }
-    else if (!s.vecRev) s.vecRev = 7;
+    // v2: 용언 줄기가 내장 문장 벡터의 조각에 들어갔다 · v3: 줄기 규칙을 더했다 · v4: 일본어 · 중국어를 낱말로 쪼갠다 · v5: 번체를 간체로 맞춘다 · v6: 숫자에 붙은 단위(10시)를 한 낱말로 · 번체 글자 더함 · 영어 줄기(hoping → hope) · v7: 영어 줄기(fixe · showe 없앰, synced → sync) · v8: '-뜨리' 줄기(깨뜨리 → 깨) — 저장된 벡터를 한 번 다시 만든다 (모델 호출 없음)
+    if ((s.vecRev || 0) < 8 && s.memories.length) { rebuildLocalVectors(s); s.vecRev = 8; }
+    else if (!s.vecRev) s.vecRev = 8;
     return s;
 }
 
@@ -5520,6 +5520,11 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1 } =
     for (const r of extracted.worldRules) upsertWorldRule(store, r, turn.turnIndex);
     for (const s of extracted.entityStates) upsertEntityState(store, s, turn.turnIndex);
     for (const l of extracted.locks) upsertLock(store, askDue ? l : { ...l, dueIn: 0 }, turn.turnIndex);
+    // 이번에 적히거나 고쳐진 서약에도 채팅 말 단서를 단다 (요약 언어가 채팅과 다를 때만) — 장면과 견줄 때 쓴다
+    for (const l of store.locks) {
+        if (l.turnIndex !== turn.turnIndex || l.cueSum === l.summary) continue;
+        lockCues(l, { user: units.map(u => u.userText || '').join('\n'), reply: units.map(u => u.text || '').join('\n') }, store);
+    }
     // 묶음이 끝난 시점의 작중 시간·장소를 마지막 턴에 찍어 둔다 — 요약이 "언제·어디서"를 지어내지 않고 받아 적게
     const sceneAt = getSceneSnapshot(store);
     turn.when = turn.when || [sceneAt.date, sceneAt.time].filter(Boolean).join(' ') || null;
@@ -6029,6 +6034,55 @@ function summaryScriptWithoutNames(summary, names, src) {
  * 연결 어미 같은 끝 −1, 한자 · 가타카나 두 글자 이상 +2 — 가장 좋은 꼴로). 애매한 것은 버리지 않고 뒤로 민다.
  * 같은 말로 쓰인 채팅에서는 아무것도 남기지 않는다. source: { user, reply } 또는 글 하나
  */
+/**
+ * 서약의 채팅 말 단서 — 서약 글은 요약 언어로 적혀, 한국어 장면에 다시 나온 떡밥을 알아보지 못했다.
+ * 그 턴의 문장 가운데 서약과 닿는 것(같은 뜻 묶음 · 그 사람의 이름 · 같은 숫자)에서 고르고, 닿는 문장이 없으면 턴 전체에서. 작가 계획 · 직접 쓴 서약은 두지 않는다
+ */
+function lockCues(l, source, store) {
+    if (l.manual || normLockKind(l.kind) === 'author_plan') return;
+    const reply = String(source.reply || '');
+    const sents = splitTurnSentences(reply);
+    let pick = reply;
+    if (sents.length >= 2) {
+        const concepts = conceptTags(stemSet(l.summary || '')), nums = new Set(String(l.summary || '').match(/\d+/g) || []);
+        const who = [l.owner, ...cueNameList({ entities: [] }, store).filter(n => String(l.summary || '').toLowerCase().includes(n))].filter(Boolean).map(n => String(n).toLowerCase());
+        const near = sents.filter(t => {
+            const low = t.toLowerCase();
+            return [...conceptTags(stemSet(t))].some(c => concepts.has(c)) || who.some(n => nameIn(low, n)) || (t.match(/\d+/g) || []).some(n => nums.has(n));
+        });
+        if (near.length) pick = near.join(' ');
+    }
+    // 서약은 장면과 단서 글자로만 견준다 — 최근 대화의 열에 하나 넘게 나오는 흔한 말("사람 · 이름 · 바람")은 아무 장면에나 닿으므로 뺀다
+    const recent = recentChatLow();
+    const common = (c) => { if (recent.length < 10) return false; let n = 0; const lc = c.toLowerCase(); for (const t of recent) if (t.includes(lc)) n++; return n >= 3 && n / recent.length > 0.1; };
+    const cues = crossLangCues({ summary: l.summary, entities: l.owner ? [l.owner] : [], hints: [] }, { user: source.user || '', reply: pick }, store).filter(c => !common(c));
+    if (cues.length) l.cues = cues; else delete l.cues;
+    l.cueSum = l.summary;
+}
+/** 채팅에서 조사와 함께 쓰인 적 있는 한국어 낱말 — 이름씨라는 증거 (최근 대화 200개, 대화가 늘 때만 다시 센다) */
+let koNounEvidenceMemo = { key: '', set: null, low: [] };
+/** 최근 대화 200개의 보이는 글 (소문자) — 대화가 늘 때만 다시 읽는다 */
+function recentChatLow() {
+    const key = `${getCurrentChatId()}|${chat.length}`;
+    if (koNounEvidenceMemo.key !== key) {
+        const low = [];
+        for (let i = chat.length - 1; i >= 0 && low.length < 200; i--) if (chat[i]?.mes && !isSideMessage(chat[i])) low.push(visibleProse(chat[i].mes).toLowerCase());
+        koNounEvidenceMemo = { key, set: null, low };
+    }
+    return koNounEvidenceMemo.low;
+}
+function koNounEvidence() {
+    const low = recentChatLow();
+    if (koNounEvidenceMemo.set) return koNounEvidenceMemo.set;
+    const set = new Set();
+    for (const t of low) for (const w of wordsOf(t)) {
+        if (w.length < 3 || !/^[가-힣]+$/.test(w)) continue;
+        const r = evalKoCue(w);
+        if (r?.score === 2) set.add(r.key);
+    }
+    koNounEvidenceMemo.set = set;
+    return set;
+}
 function crossLangCues(m, source, store) {
     const user = typeof source === 'object' && source ? String(source.user || '') : '';
     const reply = typeof source === 'object' && source ? String(source.reply || '') : String(source || '');
@@ -6057,6 +6111,12 @@ function crossLangCues(m, source, store) {
         if (src === 'hangul') {
             const r = evalKoCue(w, next, { skipSet: CUE_SKIP, softEnd: KO_SOFT_END });
             if (!r || KO_CUE_ADVERB.has(w) || KO_CUE_ADVERB.has(r.key)) return null;
+            // 어미처럼 끝나는 두 글자 말("치면 · 두고" / "창고 · 장면")은 글이 가려 준다: 뒤 낱말에 조사가 붙어 있으면 겹이름씨("창고 열쇠는"),
+            // 채팅 어디선가 조사와 함께 쓰였으면 이름씨("장면을") — 둘 다 아니면 용언으로 보고 뺀다
+            if (r.score === -1) {
+                if (evalKoCue(next || '')?.score === 2 || koNounEvidence().has(r.key)) return { key: r.key, score: 0 };
+                return null;
+            }
             return r;
         }
         if (src === 'cjk') {
@@ -6207,7 +6267,7 @@ function backfillCrossLangCues(store) {
     const seen = (raw, user = false) => { const x = visibleProse(raw); return getSettings().skipOoc !== false ? storyOnly(x, user) : x; };
     const hashOf = new Map(), byMes = new Map(), need = new Set();
     // v2.22 · v2.23이 고른 단서는 두 글자 이름씨를 버리고 용언 조각을 넣었고, 한 턴의 기억들이 같은 단서를 나눠 가졌다 — 원문이 그대로면 한 번 다시 고른다
-    const redo = (store.cuesRev || 0) < 2;
+    const redo = (store.cuesRev || 0) < 2; // 서약 단서(cuesRev 3)만 새로 단 저장소는 기억 단서를 다시 고르지 않는다
     for (const m of store.memories) {
         if (m.manual || (m.tags || []).includes('episode_raw') || !Number.isInteger(m.mesId)) continue;
         if (summaryScriptWithoutNames(m.summary, [...new Set([...names, ...(m.entities || []).map(e => String(e).toLowerCase())])], chatScript) === chatScript) continue;
@@ -6236,7 +6296,19 @@ function backfillCrossLangCues(store) {
             filled++;
         }
     }
-    store.cuesRev = 2;
+    // 서약 — 마지막으로 적힌 턴의 원문이 그대로면 그 턴에서 단서를 고른다 (v2.24.1 전에는 서약에 단서가 없었다)
+    for (const l of store.locks || []) {
+        if (l.manual || l.cueSum === l.summary || !['active', 'dormant'].includes(l.status) || normLockKind(l.kind) === 'author_plan') continue;
+        const t = turnOf.get(l.turnIndex), mes = t && chat[t.mesId];
+        if (!mes?.mes || mes.is_user || isSideMessage(mes)) continue;
+        let h = hashOf.get(t.mesId);
+        if (h === undefined) { h = mesHashOf(mes); hashOf.set(t.mesId, h); }
+        if (!t.mesHash || t.mesHash !== h) continue;
+        const u = findPrecedingUserMessage(t.mesId);
+        lockCues(l, { user: u && !isSideMessage(u) ? seen(u.mes, true) : '', reply: seen(mes.mes) }, store);
+        if (l.cues?.length) filled++;
+    }
+    store.cuesRev = 3;
     if (filled) lexCache.delete(store);
     return filled;
 }
@@ -7089,6 +7161,19 @@ function knowsMemory(m, auth) {
  * (같은 인물이 나온다는 이유만으로 지나간 기억·방금 실린 기억이 다시 올라오면 안 된다.)
  * 이름을 뺀 낱말 가운데 둘 이상이 입력에 있어야 한다. 조사·어미가 붙는 말은 끝 글자를 떼고 견준다.
  */
+/** 한국어 글 속 인물 이름 + 조사("마르코가 · 보라랑은")를 이름만 남긴다 (두 글자 이상 이름 · 별명). 이름 찾기가 아니라 낱말 맞추기에 쓴다 */
+function bareNamesInText(text, store) {
+    const s = String(text || '');
+    if (!/[가-힣]/.test(s)) return s;
+    const names = [name1, name2, ...(store.characters || []).filter(c => !c.disabled).flatMap(c => [c.name, ...(c.aliases || [])])]
+        .map(n => String(n || '').toLowerCase().trim()).filter(n => /^[가-힣]{2,}$/.test(n)).sort((a, b) => b.length - a.length);
+    if (!names.length) return s;
+    const tail = new RegExp(`^${NAME_TAIL}(?:은|는|도|만|의|요)?$`);
+    return s.replace(/[가-힣]+/g, (w) => {
+        for (const n of names) if (w.length > n.length && w.startsWith(n) && tail.test(w.slice(n.length))) return n;
+        return w;
+    });
+}
 let raisedHayKey = null, raisedHay = '';
 function raisedDirectly(m, queryLower, names = []) {
     // 낱말은 간체로 쪼개졌다 — 번체로 쓴 물음도 같은 글자로 견준다 (같은 물음이면 한 번만 바꾼다)
@@ -7149,7 +7234,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
     const store = getStore();
     const currentTurn = store.turnCounter;
     syncSimpMode(store);
-    if ((store.cuesRev || 0) < 2 && backfillCrossLangCues(store)) persistStore({ ride: true }); // 읽는 길이라 다음 저장에 함께 싣는다
+    if ((store.cuesRev || 0) < 3 && backfillCrossLangCues(store)) persistStore({ ride: true }); // 읽는 길이라 다음 저장에 함께 싣는다
 
     const active = store.memories.filter(m => !m.disabled);
     if (!active.length) return { selected: [], hiddenProtected: 0, pinned: [], triggered: [] };
@@ -7172,15 +7257,17 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
         for (const k of titleReferred(store, calledHay)) calledKeys.add(k);
     }
     const lexW = lexStats(store, active);
-    // 내장 문장 벡터도 질문 쪽은 그 채팅에서 드문 정도로 무게를 단다 — "받은 · 했던"이 "나침반"과 같은 무게로 맞던 것
-    const queryVec = embedQuery(queryText, lexW);
+    // 낱말 축 · 문장 벡터에서는 물음 속 이름에 붙은 조사를 뗀다 — "마르코가 만드는 요리"가 같은 "마르코가"가 든 다른 기억에
+    // 조사까지 맞아 이기던 것 ("마르코는 요리를 한다"보다 "마르코가 동전을 주웠다"가 앞섬). 이름 찾기는 원래 물음 그대로 한다
+    const lexQueryText = bareNamesInText(queryText, store);
+    const queryVec = embedQuery(lexQueryText, lexW);
     const auxTexts = (recentUserTexts || []).slice(0, settings.multiQueryRecent);
     const auxVecs = auxTexts.map(t => embedQuery(t, lexW));
     // 장면 연속 보정: 유저 입력이 짧아도 직전 본문이 담고 있는 장면으로 회상을 이어간다
     // (장면 글은 흐름을 잇는 몫이라 무게를 매기지 않는다 — 늘 나오는 이름 · 말까지 빠지면 입력 없이 이어 받을 때 회상이 비었다)
     const sceneVec = String(sceneText || '').trim() ? embedText(String(sceneText).slice(0, 2400)) : null;
-    const queryTokens = new Set(wordsOf(queryText));
-    const queryGrams = toCharGrams(queryText);
+    const queryTokens = new Set(wordsOf(lexQueryText));
+    const queryGrams = toCharGrams(lexQueryText);
     const queryLower = String(queryText).toLowerCase();
 
     // 과거 회상형 질의면 최신성 페널티(화석화)를 걸지 않는다 — 오래된 기억도 동등하게 경쟁
@@ -7272,7 +7359,9 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
     const rareWords = rareQueryWords(queryText, [...indexLower.values()]).filter(r => (lexW.wordDf.get(r.word) || 0) <= Math.max(2, lexW.n * 0.02) && !isNameBit(r.word));
     // 서고에 드문 말로 무언가를 콕 집어 물었으면("나침반 어디 뒀더라") 그 물음이 앞선다 — 장면을 닮은 흔한 기억이 끼어들지 않게
     // 낱말 축의 무게: 그 채팅에서 드문 낱말 · 조각일수록 무겁다 (서고 기억과 채팅 원문으로 센다)
-    const qStems = stemSet(queryText);
+    const qStems = stemSet(lexQueryText);
+    // "깬 게 뭐였지 · 빌린 거 · 받은 거" — 매인 이름씨 앞 꾸밈꼴의 줄기도 물음 낱말로 (기억 글은 "깨뜨렸다 · 빌렸다 · 받았다"로 적힌다)
+    for (const st of adnominalStems(wordsOf(lexQueryText))) qStems.add(st);
     const qConcepts = [...conceptTags(qStems)];
     for (const c of qConcepts) qStems.add(c);
     const qLex = { stems: qStems, grams: queryGrams, raw: queryTokens };

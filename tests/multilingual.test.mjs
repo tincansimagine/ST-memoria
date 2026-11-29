@@ -234,7 +234,7 @@ test('old memories summarised in another language get chat-language cues once, f
     chat[5].mes = '아리아는 시장에서 배를 샀다.'; // 기록한 뒤 바뀐(스와이프) 답 — 엉뚱한 단서를 붙이지 않는다
     for (let i = 0; i < 6; i++) store.memories.push(withVec(a, memory(`f${i}`, { summary: `아리아 and the traveler walked by the harbor talking about the ${['wind', 'sea'][i % 2]}`, entities: ['아리아'], turnIndex: 10 + i, mesId: -1 })));
     assert.equal((await a.retrieveMemories('창고 열쇠 누가 갖고 있지?', [], '')).selected[0]?.id, 'key');
-    assert.equal(store.cuesRev, 2);
+    assert.equal(store.cuesRev, 3);
     assert.ok(store.memories.find(m => m.id === 'ring').cues.includes('은반지'));
     assert.equal(store.memories.find(m => m.id === 'apple').cues, undefined);
     assert.equal((await a.retrieveMemories('부두에서 받은 은반지 기억나?', [], '')).selected[0]?.id, 'ring');
@@ -349,5 +349,44 @@ test('cues picked by the earlier picker are picked again once, only from an unch
     await a.retrieveMemories('매실청 비법', [], '');
     const m = store.memories.find(x => x.id === 'recipe');
     assert.ok(m.cues.includes('매실청') && m.cues.includes('공책') && !m.cues.includes('만드'), `cues: ${m.cues}`);
-    assert.equal(store.cuesRev, 2);
+    assert.equal(store.cuesRev, 3);
+});
+
+test('a pledge written in the summary language gets chat-language cues, so an old thread that comes back in the scene is picked again', async () => {
+    const { pickPledges } = await import('../craft-engine.mjs');
+    const a = await app();
+    const store = a.getStore();
+    store.characters.push({ id: 'c1', name: '아리아', aliases: [] }, { id: 'c2', name: '보라', aliases: [] });
+    const chat = a.context.chat;
+    chat.push({ is_user: true, mes: '그 편지 누가 보낸 거야?', name: '여행자' },
+        { is_user: false, mes: '아리아는 서랍에서 익명 편지를 꺼냈다. 봉투에는 보낸 사람의 이름이 없었다. 바람이 창문을 두드렸다.', name: '아리아' });
+    store.turns.push({ id: 't1', mesId: 1, mesHash: a.mesHashOf(chat[1]), turnIndex: 3, summary: '' });
+    const lock = { id: 'l1', kind: 'keep_unresolved', summary: 'Who sent the anonymous letter stays unrevealed', status: 'active', priority: 2, turnIndex: 3 };
+    store.locks.push(lock);
+    store.memories.push(withVec(a, memory('m1', { summary: 'Aria found an anonymous letter in the drawer', entities: ['아리아'], turnIndex: 3, mesId: 1 })));
+    await a.retrieveMemories('편지', [], '');
+    assert.ok(lock.cues?.includes('편지'), `lock cues: ${lock.cues}`);
+    assert.equal(store.cuesRev, 3);
+    // 오래 지난 떡밥: 영어 서약 글만으로는 한국어 장면과 닿지 않지만, 단서로는 닿는다
+    const scene = '아리아는 다시 그 익명 편지를 펼쳐 보았다. 봉투의 글씨가 낯익었다.';
+    const overlap = a.run('textOverlap');
+    assert.equal(pickPledges([{ ...lock, cues: undefined }], { turnNow: 80, sceneText: scene, overlap }).length, 0);
+    assert.equal(pickPledges([lock], { turnNow: 80, sceneText: scene, overlap }).length, 1);
+});
+
+test('a name with a particle in the question does not favour memories that happen to use the same particle, and "깬 게 · 빌린 거" reach the verb', async () => {
+    const { adnominalStems, verbStems } = await import('../craft-engine.mjs');
+    assert.deepEqual([...adnominalStems(['세린이', '깬', '게', '뭐였지'])], ['깨']);
+    assert.deepEqual([...adnominalStems(['빌린', '거', '뭐였지'])], ['빌리']);
+    assert.deepEqual([...adnominalStems(['받은', '거야'])], ['받']);
+    assert.deepEqual([...adnominalStems(['산', '거울'])], [], 'a noun after it is not a dependent noun');
+    assert.ok(verbStems('깨뜨렸다').includes('깨'));
+    const a = await app();
+    const store = a.getStore();
+    store.characters.push({ id: 'c1', name: '마르코', aliases: [] });
+    assert.equal(a.run('bareNamesInText')('마르코가 만드는 요리', store), '마르코 만드는 요리');
+    store.memories.push(withVec(a, memory('coin', { summary: '마르코가 항구에서 낡은 금화를 주웠다', entities: ['마르코'], turnIndex: 40 })));
+    store.memories.push(withVec(a, memory('cook', { summary: '마르코는 선원들에게 생선 스튜를 끓여 준다', entities: ['마르코'], turnIndex: 20 })));
+    for (let i = 0; i < 6; i++) store.memories.push(withVec(a, memory(`f${i}`, { summary: `여행자가 시장에서 ${i}번째 물건을 샀다`, turnIndex: 10 + i })));
+    assert.equal((await a.retrieveMemories('마르코가 끓여 주는 스튜', [], '')).selected[0]?.id, 'cook');
 });
