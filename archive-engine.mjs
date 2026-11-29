@@ -29,38 +29,190 @@ export function sameKnowledgeScope(a, b) {
         && normalize(a.owner) === normalize(b.owner);
 }
 
-/** Only direct, uncommon evidence may link a memory. Never propagate recursively. */
-export function findAssociations(memories, seeds, { limit = 2, canonicalName = normalize } = {}) {
+/**
+ * HippoRAG-inspired Bipartite Personalized PageRank (2-hop associative recall).
+ * - Nodes: eligible memories + uncommon bridge cues (tags, hints, cues, rare nouns/entities).
+ * - Strictly enforces `sameKnowledgeScope` on every transition so private memories NEVER leak across scopes.
+ * - Preserves direct 1-hop evidence AND reaches 2-hop chains (A -> B -> C) via 4 damped power iterations.
+ * - Optional `queryTokens` enables HippoRAG 2 query-aligned completion: memories reached via graph walk that
+ *   cover query terms missing from the seed memory receive a completion lift.
+ */
+export function findAssociations(memories, seeds, { limit = 2, maxHops = 1, canonicalName = normalize, queryTokens = null, docTermsOf = null, extraCuesOf = null } = {}) {
     const rows = memories.filter(m => !m.disabled);
-    const cues = new Map(rows.map(m => [m.id, new Set([...(m.tags || []), ...(m.hints || [])]
-        .map(normalize).filter(s => s.length >= 2 && !genericCues.has(s)))]));
+    const activeSeeds = (seeds || []).filter(s => s && s.m && s.score >= 0.18).slice(0, 3);
+    if (!rows.length || !activeSeeds.length) return [];
+
+    const cueMap = new Map();
     const scopes = new Map();
+    const rowById = new Map();
     for (const m of rows) {
+        rowById.set(m.id, m);
+        const rawCues = [
+            ...(m.tags || []),
+            ...(m.hints || []),
+            ...(m.cues || []),
+            ...(extraCuesOf ? extraCuesOf(m) : []),
+        ].map(normalize).filter(s => s.length >= 2 && !genericCues.has(s));
+        const set = new Set(rawCues);
+        cueMap.set(m.id, set);
         const key = knowledgeKey(m);
-        if (!scopes.has(key)) scopes.set(key, { size: 0, frequency: new Map() });
-        const scope = scopes.get(key);
-        scope.size++;
-        for (const term of cues.get(m.id)) scope.frequency.set(term, (scope.frequency.get(term) || 0) + 1);
+        if (!scopes.has(key)) scopes.set(key, { size: 0, frequency: new Map(), rows: [] });
+        const sc = scopes.get(key);
+        sc.size++;
+        sc.rows.push(m);
+        for (const term of set) sc.frequency.set(term, (sc.frequency.get(term) || 0) + 1);
     }
-    const seedIds = new Set(seeds.map(s => s.m.id));
-    const links = [];
-    for (const m of rows) {
-        if (seedIds.has(m.id) || m.pinned) continue;
-        const entities = new Set((m.entities || []).map(canonicalName));
-        let best = null;
-        for (const seed of seeds.slice(0, 3)) {
-            if (seed.score < 0.18 || !sameKnowledgeScope(m, seed.m)) continue;
-            const scope = scopes.get(knowledgeKey(m));
-            const shared = [...(cues.get(m.id) || [])].filter(term => cues.get(seed.m.id)?.has(term)
-                && scope.frequency.get(term) <= Math.max(2, Math.ceil(scope.size * 0.12)));
-            const person = (seed.m.entities || []).some(e => entities.has(canonicalName(e)));
-            if (shared.length < 2 && !(shared.length && person)) continue;
-            const score = Math.min(0.48, seed.score * 0.65 + Math.min(0.12, shared.length * 0.04));
-            if (!best || score > best.score) best = { m, score, via: seed.m.id, cues: shared.slice(0, 3) };
+
+    const seedIds = new Set(activeSeeds.map(s => s.m.id));
+    const bestById = new Map();
+
+    // 스코프 단위로 이분 그래프 PPR(4회 반복) 수행 — 서로 다른 지식 경계 간 간선 자체가 존재하지 않으므로 비밀 누출 원천 차단
+    const seedsByScope = new Map();
+    for (const s of activeSeeds) {
+        const key = knowledgeKey(s.m);
+        if (!seedsByScope.has(key)) seedsByScope.set(key, []);
+        seedsByScope.get(key).push(s);
+    }
+
+    for (const [scopeKey, scopeSeeds] of seedsByScope) {
+        const sc = scopes.get(scopeKey);
+        if (!sc || sc.size < 2) continue;
+        const maxDf = Math.max(3, Math.ceil(sc.size * 0.12));
+
+        // 1) 이 스코프 안의 희귀 다리(bridge) 역색인: bridgeTerm -> [memId, ...]
+        const bridgeToMems = new Map();
+        const memToBridges = new Map();
+        for (const m of sc.rows) {
+            const bridges = [];
+            for (const term of cueMap.get(m.id) || []) {
+                const df = sc.frequency.get(term) || 0;
+                if (df >= 2 && df <= maxDf) {
+                    bridges.push(term);
+                    if (!bridgeToMems.has(term)) bridgeToMems.set(term, []);
+                    bridgeToMems.get(term).push(m.id);
+                }
+            }
+            if (bridges.length) memToBridges.set(m.id, bridges);
         }
-        if (best) links.push(best);
+
+        // 2) 시드 사전확률(prior) 초기화
+        const prior = new Map();
+        let priorSum = 0;
+        for (const s of scopeSeeds) {
+            if (!memToBridges.has(s.m.id)) continue;
+            prior.set(s.m.id, (prior.get(s.m.id) || 0) + s.score);
+            priorSum += s.score;
+        }
+        if (!priorSum) continue;
+        for (const [id, v] of prior) prior.set(id, v / priorSum);
+
+        // 3) Bipartite Personalized PageRank (4회 반복, damping α = 0.72)
+        //    1~2회차: 1홉 연결(A->B), 3~4회차: 2홉 연쇄(A->B->C)까지 안정적으로 도달
+        const alpha = 0.72;
+        let p = new Map(prior);
+        const reachedVia = new Map();
+        const reachedCues = new Map();
+        for (const s of scopeSeeds) reachedVia.set(s.m.id, s.m.id);
+
+        for (let iter = 0; iter < 4; iter++) {
+            const bridgeMass = new Map();
+            const bridgeOwner = new Map();
+            for (const [mid, mass] of p) {
+                if (mass < 1e-4) continue;
+                const bridges = memToBridges.get(mid);
+                if (!bridges?.length) continue;
+                // 희귀한 다리일수록 높은 전이 가중치 (1 / deg(bridge))
+                let wSum = 0;
+                const ws = bridges.map(b => { const w = 1 / Math.sqrt(bridgeToMems.get(b).length); wSum += w; return w; });
+                for (let i = 0; i < bridges.length; i++) {
+                    const b = bridges[i];
+                    const delta = mass * (ws[i] / wSum);
+                    bridgeMass.set(b, (bridgeMass.get(b) || 0) + delta);
+                    if (!bridgeOwner.has(b) || delta > bridgeOwner.get(b).delta) {
+                        bridgeOwner.set(b, { mid, delta });
+                    }
+                }
+            }
+            const next = new Map();
+            for (const [id, pr] of prior) next.set(id, (1 - alpha) * pr);
+            for (const [b, bMass] of bridgeMass) {
+                const targets = bridgeToMems.get(b);
+                if (!targets?.length) continue;
+                const share = (alpha * bMass) / targets.length;
+                const fromMid = bridgeOwner.get(b)?.mid;
+                for (const tid of targets) {
+                    next.set(tid, (next.get(tid) || 0) + share);
+                    if (!seedIds.has(tid)) {
+                        if (!reachedVia.has(tid) && fromMid) reachedVia.set(tid, reachedVia.get(fromMid) || fromMid);
+                        if (!reachedCues.has(tid)) reachedCues.set(tid, new Set());
+                        reachedCues.get(tid).add(b);
+                    }
+                }
+            }
+            p = next;
+        }
+
+        const topSeed = scopeSeeds[0];
+        const seedEntities = new Set((topSeed.m.entities || []).map(canonicalName));
+        const seedDocTerms = docTermsOf ? docTermsOf(topSeed.m.id) : null;
+        const missingQueryTerms = (queryTokens && seedDocTerms)
+            ? [...queryTokens].filter(t => !seedDocTerms.has(t))
+            : [];
+
+        // 4) PPR 점수를 회상 점수 스케일로 정규화 + 1홉 강한 증거 + HippoRAG 2 질의 보완(missing-facet completion)
+        let maxWalk = 0;
+        for (const [mid, val] of p) {
+            if (!seedIds.has(mid) && val > maxWalk) maxWalk = val;
+        }
+        if (maxWalk <= 0) continue;
+
+        for (const [mid, val] of p) {
+            if (seedIds.has(mid) || val < maxWalk * 0.12) continue;
+            const m = rowById.get(mid);
+            if (!m || m.pinned) continue;
+            const cues = [...(reachedCues.get(mid) || [])];
+            if (!cues.length) continue;
+
+            // 직접 1홉 공유 여부 + 인물 공유 보너스
+            const directShared = cues.filter(term => cueMap.get(topSeed.m.id)?.has(term));
+            const person = (m.entities || []).some(e => seedEntities.has(canonicalName(e)));
+            const relWalk = val / maxWalk; // 0.12 .. 1.0
+            const isTwoHop = directShared.length === 0;
+            if (isTwoHop && maxHops < 2) continue;
+            // 기본 그래프 연상 점수 — 직접 1등 시드를 덮어쓰지 않도록 항상 topSeed.score 아래로 상한을 둔다
+            let score = Math.min(topSeed.score - 0.015, Math.min(0.49, topSeed.score * (0.58 + 0.22 * relWalk) + Math.min(0.10, directShared.length * 0.04) + (person ? 0.03 : 0)));
+
+            // HippoRAG 2 질의 보완: 시드 기억에는 없지만 유저 질문에는 있던 나머지 조건을 다리 기억이 채워주면 2~3등(Bookend 최신 자리)으로 끌어올린다
+            let completionHits = 0;
+            if (missingQueryTerms.length && docTermsOf) {
+                const mTerms = docTermsOf(mid);
+                if (mTerms?.size) {
+                    for (const qt of missingQueryTerms) if (mTerms.has(qt)) completionHits++;
+                }
+            }
+            if (completionHits > 0) {
+                score = Math.min(topSeed.score - 0.005, Math.max(score, topSeed.score * 0.88 + Math.min(0.08, completionHits * 0.04)));
+            } else if (directShared.length < 2 && !(directShared.length && person) && !(isTwoHop && relWalk >= 0.25)) {
+                continue; // 1홉도 약하고 2홉 전이도 미미하며 질의 보완도 없는 노이즈 차단
+            }
+
+            const prev = bestById.get(mid);
+            if (!prev || score > prev.score) {
+                bestById.set(mid, {
+                    m,
+                    score,
+                    via: reachedVia.get(mid) || topSeed.m.id,
+                    cues: cues.slice(0, 3),
+                    hops: isTwoHop ? 2 : 1,
+                    completionHits,
+                });
+            }
+        }
     }
-    return links.sort((a, b) => b.score - a.score || String(a.m.id).localeCompare(String(b.m.id))).slice(0, limit);
+
+    return [...bestById.values()]
+        .sort((a, b) => b.score - a.score || String(a.m.id).localeCompare(String(b.m.id)))
+        .slice(0, limit);
 }
 
 export function archiveSnapshot(store) {
@@ -216,4 +368,125 @@ export function packetSections(text) {
     }
     sections.push(current);
     return sections.filter(s => s.chars > 1);
+}
+
+/**
+ * 서고 전체를 사람이 읽기 좋은 마크다운 스토리 바이블(.md)로 내보낸다 (API 호출 0회).
+ * 새 채팅 인계, 백업, 장편 롤플레잉 설정집 보관용.
+ */
+export function buildStoryBibleMarkdown(store, { title = '', exportedAt = '', speechOf = null } = {}) {
+    const s = store || {};
+    const lines = [];
+    const heading = title ? `# ${title} — Memoria 스토리 바이블` : '# Memoria 스토리 바이블';
+    lines.push(heading);
+    const meta = [];
+    if (exportedAt) meta.push(`내보낸 시각: ${exportedAt}`);
+    if (Number.isFinite(s.turnCounter)) meta.push(`기록된 턴: ${s.turnCounter}`);
+    const totalDays = (s.turns || []).reduce((a, t) => a + (Number(t?.elapsedDays) || 0), 0);
+    if (totalDays >= 1) meta.push(`작중 경과: 약 ${Math.round(totalDays)}일`);
+    const latestNow = [...(s.turns || [])].sort((a, b) => (b.turnIndex || 0) - (a.turnIndex || 0)).find(t => t?.nowNote)?.nowNote;
+    if (latestNow) meta.push(`현재 시점: ${latestNow}`);
+    if (meta.length) lines.push(`> ${meta.join(' · ')}`);
+    lines.push('');
+
+    const rules = (s.worldRules || []).filter(r => !r.disabled);
+    if (rules.length) {
+        lines.push('## 1. 세계관과 규칙');
+        for (const r of rules) {
+            const scope = r.scopeName || (r.scope && r.scope !== 'world' ? r.scope : '');
+            lines.push(`- ${scope ? `[${scope}] ` : ''}**${r.key}**: ${r.value}`);
+        }
+        lines.push('');
+    }
+
+    const sums = [
+        ...(s.arcSummaries || []).filter(x => x.carried).map(x => ({ ...x, _tag: '이전 채팅 인계' })),
+        ...[
+            ...(s.arcSummaries || []).filter(x => !x.carried).map(x => ({ ...x, _tag: x.saga ? '초반 연대기' : '시대 요약' })),
+            ...(s.chunkSummaries || []).map(x => ({ ...x, _tag: '구간 요약' })),
+        ].sort((a, b) => (a.fromTurn || 0) - (b.fromTurn || 0)),
+    ];
+    if (sums.length) {
+        lines.push('## 2. 지금까지의 이야기');
+        for (const x of sums) {
+            const span = Number.isFinite(x.fromTurn) && Number.isFinite(x.toTurn) ? ` (t${x.fromTurn}~t${x.toTurn})` : '';
+            lines.push(`### [${x._tag}]${span}`);
+            lines.push(String(x.text || '').trim());
+            lines.push('');
+        }
+    }
+
+    const miles = [...(s.milestones || [])].sort((a, b) => (a.turnIndex || 0) - (b.turnIndex || 0));
+    if (miles.length) {
+        lines.push('## 3. 주요 전환점');
+        for (const m of miles) {
+            const turn = Number.isFinite(m.turnIndex) ? `t${m.turnIndex}` : '';
+            lines.push(`- ${turn ? `**${turn}** ` : ''}**${m.title}**${m.summary ? ` — ${m.summary}` : ''}`);
+        }
+        lines.push('');
+    }
+
+    const chars = (s.characters || []).filter(c => !c.disabled);
+    if (chars.length) {
+        lines.push('## 4. 등장인물 도감');
+        for (const c of chars) {
+            const aka = c.aliases?.length ? ` (${c.aliases.join(', ')})` : '';
+            const role = [c.role, c.age, c.occupation].filter(Boolean).join(' · ');
+            lines.push(`### ${c.name}${aka}${role ? ` — ${role}` : ''}`);
+            if (c.appearance) lines.push(`- **외형**: ${c.appearance}`);
+            if (c.core) lines.push(`- **본성·경계선**: ${c.core}`);
+            if (c.voice) lines.push(`- **말투**: ${c.voice}`);
+            if (speechOf) {
+                const reg = speechOf(c.lines);
+                if (reg?.shiftedFrom) {
+                    const label = (r) => (r === 'polite' ? '존댓말' : '반말');
+                    lines.push(`- **말씨 변화**: ${label(reg.shiftedFrom)} → ${label(reg.current)}${reg.shiftTurn ? ` (t${reg.shiftTurn})` : ''}`);
+                }
+            }
+            if (c.traits?.length) lines.push(`- **특징**: ${c.traits.join(', ')}`);
+            if (c.growth?.length) lines.push(`- **이야기 속 변화**: ${c.growth.map(g => g.text).join(' / ')}`);
+            if (c.lines?.length) lines.push(`- **대표 대사**: ${c.lines.slice(-3).map(l => `"${l.text}"`).join(' / ')}`);
+            lines.push('');
+        }
+    }
+
+    const bonds = (s.bonds || []).filter(b => !b.disabled && b.log?.length);
+    if (bonds.length) {
+        lines.push('## 5. 인물 관계선');
+        for (const b of bonds) {
+            const path = b.log.map(step => `${step.stage}${step.calls ? ` (호칭: ${step.calls})` : ''}`).join(' → ');
+            lines.push(`- **${b.from} → ${b.to}**: ${path}`);
+        }
+        lines.push('');
+    }
+
+    const locks = (s.locks || []).filter(l => !l.disabled);
+    if (locks.length) {
+        lines.push('## 6. 서약 · 복선 · 약속');
+        for (const l of locks) {
+            const status = l.status === 'active' ? '진행 중' : l.status === 'resolved' ? '해결' : l.status === 'broken' ? '어김' : l.status;
+            lines.push(`- [${l.kind || 'promise'} · ${status}] ${l.summary}${l.latest?.text ? ` — 현재: ${l.latest.text}` : ''}`);
+        }
+        lines.push('');
+    }
+
+    const items = (s.items || []).filter(i => !i.disabled);
+    if (items.length) {
+        lines.push('## 7. 주요 물건');
+        for (const it of items) {
+            lines.push(`- **${it.name}** (소유: ${it.holder || '미상'} · 상태: ${it.status || '유지'})${it.meaning ? ` — ${it.meaning}` : ''}`);
+        }
+        lines.push('');
+    }
+
+    const states = (s.entityStates || []).filter(st => !st.disabled);
+    if (states.length) {
+        lines.push('## 8. 현재 상태 보드');
+        for (const st of states) {
+            lines.push(`- **${st.entity}.${st.slot}**: ${st.value}`);
+        }
+        lines.push('');
+    }
+
+    return lines.join('\n').trim() + '\n';
 }

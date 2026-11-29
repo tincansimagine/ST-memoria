@@ -2180,8 +2180,8 @@ select.mm-yn-whof { width: 100%; min-height: 36px; max-width: none; }
 .mm-yn-pick:focus-visible, .mm-yn-mini:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* ── 함께 적기 · 되짚기 ── */
-.mm-yn-retrace { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding-top: 12px; border-top: 1px dashed var(--line-2); min-width: 0; }
-.mm-yn-retrace > div { flex: 1 1 220px; min-width: 0; } .mm-yn-retrace b { font-family: var(--fx-serif, inherit); } .mm-yn-retrace p { margin-top: 3px; font-size: .84em; color: var(--dim); line-height: 1.6; overflow-wrap: anywhere; } .mm-yn-retrace .btn { min-height: 36px; }
+.mm-yn-retrace { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding-top: 12px; border-top: 1px dashed var(--line-2); min-width: 0; }
+.mm-yn-retrace > div:first-child { width: 100%; min-width: 0; } .mm-yn-retrace .menu_button { width: auto; flex: 0 0 auto; } .mm-yn-retrace b { font-family: var(--fx-serif, inherit); } .mm-yn-retrace p { margin-top: 3px; font-size: .84em; color: var(--dim); line-height: 1.6; overflow-wrap: anywhere; } .mm-yn-retrace .btn { min-height: 36px; }
 .mm-yn > .mm-yn-retrace { padding: 12px 14px; border: 1px dashed var(--line-2); background: var(--surface); }
 .mm-yn-hint { font-size: .84em; color: var(--dim); line-height: 1.65; overflow-wrap: anywhere; } .mm-yn-hint .mm-link { background: none; border: 0; padding: 0; cursor: pointer; font-size: 1em; }
 
@@ -2753,6 +2753,31 @@ body[data-memoria-paper="dark"] :is(#memoria_settings, .memoria-pop) :is(.memori
 #memoria_settings .memoria__simple-manage .memoria__button-row .menu_button {
     width: 100%; min-width: 0; justify-content: center; padding: 7px 8px;
 }
+#memoria_settings .memoria__simple-manage .memoria__button-row .memoria__danger {
+    grid-column: 1 / -1;
+}
+
+/* 회상 경로 시각화 칩 (Bookend · 2홉 PPR · 에피소드 인접 · 장소 맥락 · 이중 시간) */
+#memoria_settings .memoria__recall-engine-strip,
+#memoria_settings .memoria__recall-tags {
+    display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 6px;
+}
+#memoria_settings .memoria__recall-tags { margin: 0 0 3px; }
+#memoria_settings .memoria__path-chip {
+    display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px;
+    font-size: 0.74em; font-weight: 600; line-height: 1.5; letter-spacing: -0.01em;
+    border: 1px solid var(--ink-line); background: var(--surface2); color: var(--text);
+}
+#memoria_settings .memoria__path-chip.is-bookend { background: color-mix(in srgb, #d97290 16%, var(--surface)); border-color: color-mix(in srgb, #d97290 42%, var(--ink-line)); color: #a83c5c; }
+#memoria_settings .memoria__path-chip.is-graph { background: color-mix(in srgb, #8e7fd8 16%, var(--surface)); border-color: color-mix(in srgb, #8e7fd8 42%, var(--ink-line)); color: #5647a8; }
+#memoria_settings .memoria__path-chip.is-ep { background: color-mix(in srgb, #e6a073 18%, var(--surface)); border-color: color-mix(in srgb, #e6a073 45%, var(--ink-line)); color: #9c5829; }
+#memoria_settings .memoria__path-chip.is-ctx { background: color-mix(in srgb, #6bb596 18%, var(--surface)); border-color: color-mix(in srgb, #6bb596 45%, var(--ink-line)); color: #2b7a5a; }
+#memoria_settings .memoria__path-chip.is-time { background: color-mix(in srgb, #7e9fd8 18%, var(--surface)); border-color: color-mix(in srgb, #7e9fd8 45%, var(--ink-line)); color: #365fa3; }
+#memoria_settings[data-theme="dark"] .memoria__path-chip.is-bookend { color: #f2a6bc; }
+#memoria_settings[data-theme="dark"] .memoria__path-chip.is-graph { color: #c4baf5; }
+#memoria_settings[data-theme="dark"] .memoria__path-chip.is-ep { color: #f4c29f; }
+#memoria_settings[data-theme="dark"] .memoria__path-chip.is-ctx { color: #9cd9bf; }
+#memoria_settings[data-theme="dark"] .memoria__path-chip.is-time { color: #adc5ef; }
 #memoria_settings .memoria__dev-callout {
     display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
     margin-top: 4px; padding: 10px 12px; border: 1px dashed var(--ink-line); background: var(--surface2);

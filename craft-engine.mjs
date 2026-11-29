@@ -176,6 +176,78 @@ export function isNoSpaceCjk(text) {
  */
 const T2S = new Map(`燈灯 裡里 裏里 鑰钥 鎖锁 門门 開开 關关 間间 樓楼 橋桥 車车 馬马 鳥鸟 魚鱼 龍龙 樹树 葉叶 藥药 麵面 餅饼 湯汤 鹽盐 燭烛 煙烟 風风 雲云 電电 霧雾 島岛 嶺岭 廳厅 廟庙 獄狱 劍剑 槍枪 鎧铠 傷伤 醫医 癒愈 殺杀 屍尸 禮礼 約约 諾诺 語语 話话 說说 讀读 寫写 聽听 見见 觀观 買买 賣卖 錢钱 銀银 鐵铁 銅铜 鋼钢 鏡镜 書书 畫画 圖图 這这 誰谁 麼么 嗎吗 個个 們们 為为 與与 從从 對对 給给 讓让 問问 請请 謝谢 許许 願愿 覺觉 發发 髮发 現现 尋寻 歸归 離离 別别 會会 護护 幫帮 綁绑 毀毁 燒烧 滅灭 愛爱 戀恋 歡欢 厭厌 憤愤 淚泪 聲声 樂乐 詞词 紙纸 筆笔 寶宝 環环 鍊链 帶带 傘伞 櫃柜 鐘钟 錶表 歲岁 節节 溫温 熱热 陰阴 晝昼 夢梦 憶忆 舊旧 長长 遠远 輕轻 軟软 強强 貧贫 貴贵 勝胜 戰战 鬥斗 陳陈 張张 劉刘 楊杨 趙赵 黃黄 吳吴 鄭郑 孫孙 馮冯 蘇苏 盧卢 蔣蒋 韓韩 閻阎 顧顾 瑤瑶 嵐岚 衛卫 頭头 臉脸 腳脚 體体 東东 雖虽 機机 處处 號号 員员 學学 習习 題题 實实 驗验 經经 歷历 準准 備备 義义 務务 華华 麗丽 鳳凤 鎮镇 鄉乡 縣县 國国 區区 帳帐 兩两 莊庄 園园 閣阁 盜盗 竊窃 騙骗 謊谎 偽伪 戲戏 劇剧 藝艺 術术 錄录 記记 該该 認认 識识 誤误 試试 訴诉 證证 幾几 塊块 條条 隻只 雙双 頂顶 層层 齊齐 雜杂 難难 親亲 媽妈 爺爷 兒儿 婦妇 師师 傳传 統统 隊队 軍军 將将 營营 職职 業业 價价 貨货 賬账 債债 費费 貸贷 錯错 補补 換换 後后 邊边 進进 過过 還还 運运 達达 遞递 遲迟 適适 選选 連连 涼凉 凍冻 飯饭 飲饮 餓饿 飽饱 雞鸡 豬猪 貓猫 蝦虾 龜龟 蟲虫 鴿鸽 鷹鹰 鶴鹤 獅狮 陽阳 濕湿 漢汉 灣湾 灘滩 礦矿 鍋锅 盤盘 壺壶 繩绳 線线 網网 紅红 綠绿 藍蓝 點点 盞盏 騰腾 總总 廚厨 並并 紮扎 錘锤 衝冲 擊击 鬱郁 蓋盖 鹹咸 聞闻 顏颜 純纯 復复 憐怜 蕭萧 輩辈 歎叹 嘆叹 聯联 擔担 憂忧 驚惊 懼惧 嚇吓 夠够 喚唤 啞哑 鬧闹 賴赖 暫暂 敵敌 揮挥 獲获 誘诱 罰罚 審审 時时 來来 無无 氣气 樣样 種种 當当 應应 動动 結结 斷断 壞坏 懷怀 隱隐 沒没 館馆 鏈链 裝装 續续 終终 際际 報报 謎谜 爐炉 飾饰`.split(' ').map(p => [p[0], p[1]]));
 const HAS_T2S = new RegExp(`[${[...T2S.keys()].join('')}]`);
+// 일본 신자체 → 간체자 기준표 (한·중·일 3각 한자 매칭 전용 — 원문 저장 글은 절대 바꾸지 않고 검색 키에만 보조로 쓴다)
+const JP2S = new Map(`剣剑 桜樱 駅驿 売卖 読读 気气 図图 変变 広广 転转 軽轻 鉄铁 銭钱 薬药 楽乐 焼烧 帰归 聴听 戦战 断断 蔵藏 隠隐 絵绘 紙纸 経经 総总 線线 続续 実实 写写 声声 体体 台台 当当 独独 発发 辺边 宝宝 満满 黙默 来来 乱乱 両两 礼礼 霊灵 歴历 恋恋 労劳 録录 湾湾 払拂 届届 脳脑 拝拜 弁辩 予预 余余 党党 万万 鉄铁 鍵键 鎖锁 門门 開开 関关 鏡镜 書书 銀银 銅铜 鋼鋼 傷伤 医医 殺杀 語语 話话 説说 買买 問问 謝谢 願愿 覚觉 現现 離离 護护 壊坏 燃燃 涙泪 鳴鸣 鳥鸟 魚魚 馬马 車车 橋桥 島岛 雲云 電电 霧雾 葉叶 夢梦 憶忆 旧旧 長长 遠远 強强 貧贫 貴贵 勝胜 頭头 顔颜 脚脚 東东 機机 処处 号号 員员 学学 習习 題题 験验 準准 備备 義义 華华 麗丽 郷乡 県县 国国 区区 帳帐 園园 盗盗 騙骗 偽伪 戯戏 劇剧 芸艺 術术 記记 認认 識识 誤误 試试 訴诉 証证 塊块 條条 隻只 双双 層层 斉齐 雑杂 難难 親亲 児儿 婦妇 師师 伝传 統统 隊队 軍军 将将 営营 職职 業业 価价 貨货 債债 費费 貸贷 錯错 補补 換换 後后 辺边 進进 過过 還还 運运 達达 遅迟 適适 選选 連连 涼凉 凍冻 飯饭 飲饮 餓饿 飽饱 鶏鸡 猪猪 猫猫 亀龟 虫虫 鶴鹤 陽阳 湿湿 漢汉 鉱矿 鍋锅 盤盘 縄绳 紅红 緑绿 藍蓝 点点 鬱郁 蓋盖 鹹咸 聞闻 復复 憐怜 輩辈 嘆叹 聯联 担担 憂忧 驚惊 懼惧 喚唤 頼赖 敵敌 揮挥 獲获 誘诱 罰罚 審审 時时 無无 様样 種种 応应 動动 結结 懐怀 没没 館馆 装装 終终 際际 報报 謎谜 炉炉 飾饰`.split(' ').map(p => [p[0], p[1]]));
+const HAN_CANON_ALL = new Map([...T2S, ...JP2S]);
+/** 일본 신자체 · 번체 · 간체를 하나의 한자 기준 키로 맞춘다 (원문은 건드리지 않는다) */
+export function hanCanon(text) {
+    let out = '';
+    for (const ch of String(text ?? '')) out += HAN_CANON_ALL.get(ch) || ch;
+    return out;
+}
+
+// 가나(히라가나·가타카나) → 로마자 변환표 (이종 문자 이름 매칭용 — 외부 사전 없음)
+const KANA_DIGRAPH = {
+    きゃ: 'kya', きゅ: 'kyu', きょ: 'kyo', しゃ: 'sha', しゅ: 'shu', しょ: 'sho', ちゃ: 'cha', ちゅ: 'chu', ちょ: 'cho',
+    にゃ: 'nya', にゅ: 'nyu', にょ: 'nyo', ひゃ: 'hya', ひゅ: 'hyu', ひょ: 'hyo', みゃ: 'mya', みゅ: 'myu', みょ: 'myo',
+    りゃ: 'rya', りゅ: 'ryu', りょ: 'ryo', ぎゃ: 'gya', ぎゅ: 'gyu', ぎょ: 'gyo', じゃ: 'ja', じゅ: 'ju', じょ: 'jo',
+    びゃ: 'bya', びゅ: 'byu', びょ: 'byo', ぴゃ: 'pya', ぴゅ: 'pyu', ぴょ: 'pyo',
+    ふぁ: 'fa', ふぃ: 'fi', ふぇ: 'fe', ふぉ: 'fo', てぃ: 'ti', でぃ: 'di', ヴぁ: 'va', ヴぃ: 'vi', ヴぇ: 've', ヴぉ: 'vo',
+    しぇ: 'she', ちぇ: 'che', じぇ: 'je', うぃ: 'wi', うぇ: 'we', うぉ: 'wo',
+};
+const KANA_MONO = {
+    あ: 'a', い: 'i', う: 'u', え: 'e', お: 'o', か: 'ka', き: 'ki', く: 'ku', け: 'ke', こ: 'ko',
+    さ: 'sa', し: 'shi', す: 'su', せ: 'se', そ: 'so', た: 'ta', ち: 'chi', つ: 'tsu', て: 'te', と: 'to',
+    な: 'na', に: 'ni', ぬ: 'nu', ね: 'ne', の: 'no', は: 'ha', ひ: 'hi', ふ: 'fu', へ: 'he', ほ: 'ho',
+    ま: 'ma', み: 'mi', む: 'mu', め: 'me', も: 'mo', や: 'ya', ゆ: 'yu', よ: 'yo',
+    ら: 'ra', り: 'ri', る: 'ru', れ: 're', ろ: 'ro', わ: 'wa', を: 'o', ん: 'n',
+    が: 'ga', ぎ: 'gi', ぐ: 'gu', げ: 'ge', ご: 'go', ざ: 'za', じ: 'ji', ず: 'zu', ぜ: 'ze', ぞ: 'zo',
+    だ: 'da', ぢ: 'ji', づ: 'zu', で: 'de', ど: 'do', ば: 'ba', び: 'bi', ぶ: 'bu', べ: 'be', ぼ: 'bo',
+    ぱ: 'pa', ぴ: 'pi', ぷ: 'pu', ぺ: 'pe', ぽ: 'po', ぁ: 'a', ぃ: 'i', ぅ: 'u', ぇ: 'e', ぉ: 'o', ゔ: 'v',
+};
+export function kanaToRomaji(text) {
+    // 가타카나(U+30A1..U+30F6)를 히라가나(U+3041..U+3096)로 먼저 통일
+    const hira = String(text ?? '').replace(/[\u30A1-\u30F6]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+    let out = '';
+    for (let i = 0; i < hira.length; i++) {
+        const ch = hira[i];
+        if (ch === 'ー') continue;
+        if (ch === 'っ' && i + 1 < hira.length) {
+            const nxt = KANA_DIGRAPH[hira.slice(i + 1, i + 3)] || KANA_MONO[hira[i + 1]] || '';
+            if (nxt) out += nxt[0];
+            continue;
+        }
+        const di = KANA_DIGRAPH[hira.slice(i, i + 2)];
+        if (di) { out += di; i++; continue; }
+        out += KANA_MONO[ch] || ch;
+    }
+    return out;
+}
+/** 桜(さくら) · 桜《さくら》 · <ruby>桜<rt>さくら</rt></ruby> 같은 후리가나 표기에서 본체와 읽는 법을 모두 뽑는다 */
+export function extractFuriganaForms(name) {
+    const raw = String(name ?? '').trim();
+    if (!raw) return [];
+    const out = new Set([raw]);
+    const paren = /([\p{Script=Han}]+)\s*[(\[（《]([\u3041-\u3096\u30A1-\u30FC]+)[)\]）》]/gu;
+    let m;
+    const readings = [];
+    while ((m = paren.exec(raw)) !== null) {
+        out.add(m[1]);
+        out.add(m[2]);
+        readings.push(m[2]);
+    }
+    const ruby = /<ruby>\s*([^<]+?)\s*<rt>\s*([^<]+?)\s*<\/rt>\s*<\/ruby>/gi;
+    while ((m = ruby.exec(raw)) !== null) {
+        out.add(m[1].trim());
+        out.add(m[2].trim());
+        readings.push(m[2].trim());
+    }
+    if (readings.length > 1) out.add(readings.join(''));
+    const stripped = raw.replace(/[(\[（《][^)\]）》]+[)\]）》]/g, '').replace(/<rt>[^<]*<\/rt>|<\/?ruby>/gi, '').trim();
+    if (stripped) out.add(stripped);
+    return [...out].filter(Boolean);
+}
+
 // 채팅 단위 — 일본어 채팅에서는 끈다. 일본어 한자(時 · 間 · 結)는 번체와 같은 글자가 많아, 가나 없는 글(한자 단서 · 짧은 물음 "時計")만
 // 간체로 바뀌면 가나가 든 글과 서로 어긋났다. 글 하나가 아니라 채팅으로 정해야 양쪽이 늘 같은 꼴이 된다
 let simpOn = true;
@@ -219,10 +291,21 @@ export function wordsOf(text) {
     }
     return out;
 }
-/** 일본어 한자 + 히라가나 꼴의 한자 뿌리 ("隠し · 隠す" → 隠, "貸し · 貸す" → 貸) — 쪼갠 낱말의 활용 차이를 잇는다 */
+/** 일본어 한자 + 히라가나 꼴의 한자 뿌리 ("隠し · 隠す" → 隠) 및 표기유레 정규화 (リンゴ=りんご · コンピューター=コンピュータ · ヴァイオリン=バイオリン) */
 export function jaStems(word) {
-    const m = String(word || '').match(/^(\p{Script=Han}{1,3})\p{Script=Hiragana}{1,2}$/u);
-    return m ? [m[1]] : [];
+    const s = String(word || '');
+    const out = [];
+    const m = s.match(/^(\p{Script=Han}{1,3})\p{Script=Hiragana}{1,2}$/u);
+    if (m) out.push(m[1]);
+    if (/[\u30A1-\u30FC]/.test(s)) {
+        // 가타카나 → 히라가나 + ヴ행 → バ행 + 끝 장음(ー) 정리
+        const norm = s
+            .replace(/ヴァ/g, 'ば').replace(/ヴィ/g, 'び').replace(/ヴェ/g, 'べ').replace(/ヴォ/g, 'ぼ').replace(/ヴ/g, 'ぶ')
+            .replace(/[\u30A1-\u30F6]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60))
+            .replace(/ー+$/, '');
+        if (norm && norm !== s && norm.length >= 2) out.push(norm);
+    }
+    return out;
 }
 // 일본어 · 중국어 기능어 (조사 · 조동사 · 대명사 · 의문사) — 내용 낱말 · 반영 판정에서 뺀다
 const JA_STOP = new Set(['は', 'が', 'を', 'に', 'で', 'と', 'も', 'の', 'へ', 'や', 'か', 'ね', 'よ', 'わ', 'さ', 'な', 'て', 'た', 'だ', 'っ', 'ん', 'し', 'れ', 'ら', 'る', 'う', 'い', 'く', 'す', 'です', 'ます', 'した', 'して', 'する', 'いる', 'ある', 'ない', 'なる', 'れる', 'られる', 'てる', 'てい', 'くれ', 'あげ', 'しま', 'こと', 'もの', 'これ', 'それ', 'あれ', 'ここ', 'そこ', 'どこ', 'いつ', '誰', 'だれ', '何', 'なに', 'なん', 'どう', 'なぜ', 'なんで', 'どんな', 'どれ', '私', '僕', '俺', '彼', '彼女', 'あなた', 'きみ', '自分', 'そして', 'しかし', 'でも', 'から', 'まで', 'より', 'だけ', 'ほど', 'など', 'って', 'という', 'ような', 'みたい']);
@@ -235,17 +318,18 @@ export function cjkStop(w) { return JA_STOP.has(w) || ZH_STOP.has(w); }
  * 흔한 낱말과 겹치는 불규칙 꼴(rose · bit · born · left · saw)은 넣지 않는다.
  */
 const EN_IRREG = {
-    lent: 'lend', sent: 'send', spent: 'spend', built: 'build', kept: 'keep', slept: 'sleep', wept: 'weep', dealt: 'deal', meant: 'mean',
-    lost: 'lose', hid: 'hide', hidden: 'hide', bitten: 'bite', broke: 'break', broken: 'break', spoken: 'speak', stole: 'steal', stolen: 'steal',
+    lent: 'lend', sent: 'send', spent: 'spend', built: 'build', bent: 'bend', burnt: 'burn', felt: 'feel', kept: 'keep', slept: 'sleep', wept: 'weep', dealt: 'deal', meant: 'mean', knelt: 'kneel', leapt: 'leap', crept: 'creep', swept: 'sweep',
+    lost: 'lose', hid: 'hide', hidden: 'hide', bitten: 'bite', broke: 'break', broken: 'break', spoke: 'speak', spoken: 'speak', stole: 'steal', stolen: 'steal',
     woke: 'wake', woken: 'wake', chose: 'choose', chosen: 'choose', froze: 'freeze', frozen: 'freeze', gave: 'give', given: 'give',
     forgave: 'forgive', forgiven: 'forgive', took: 'take', taken: 'take', shook: 'shake', shaken: 'shake', knew: 'know', known: 'know',
-    grew: 'grow', grown: 'grow', threw: 'throw', thrown: 'throw', blew: 'blow', blown: 'blow', flew: 'fly', flown: 'fly', drew: 'draw',
+    grew: 'grow', grown: 'grow', threw: 'throw', thrown: 'throw', blew: 'blow', blown: 'blow', flew: 'fly', flown: 'fly', drew: 'draw', drawn: 'draw',
     went: 'go', gone: 'go', came: 'come', ran: 'run', swore: 'swear', sworn: 'swear', wore: 'wear', worn: 'wear', tore: 'tear', torn: 'tear',
-    sang: 'sing', sung: 'sing', rang: 'ring', drank: 'drink', sank: 'sink', fled: 'flee', fed: 'feed', bled: 'bleed', led: 'lead', met: 'meet',
-    held: 'hold', told: 'tell', sold: 'sell', found: 'find', bought: 'buy', brought: 'bring', fought: 'fight', thought: 'think', caught: 'catch',
-    taught: 'teach', paid: 'pay', said: 'say', made: 'make', fell: 'fall', fallen: 'fall', wrote: 'write', written: 'write', rode: 'ride',
+    sang: 'sing', sung: 'sing', rang: 'ring', drank: 'drink', drunk: 'drink', sank: 'sink', sunk: 'sink', fled: 'flee', fed: 'feed', bled: 'bleed', led: 'lead', met: 'meet',
+    held: 'hold', told: 'tell', sold: 'sell', found: 'find', bought: 'buy', brought: 'bring', fought: 'fight', thought: 'think', sought: 'seek', caught: 'catch',
+    taught: 'teach', paid: 'pay', laid: 'lay', said: 'say', made: 'make', fell: 'fall', fallen: 'fall', wrote: 'write', written: 'write', rode: 'ride',
     ridden: 'ride', drove: 'drive', driven: 'drive', forgot: 'forget', forgotten: 'forget', forbade: 'forbid', forbidden: 'forbid', sat: 'sit',
-    stood: 'stand', understood: 'understand', hung: 'hang', dug: 'dig', stuck: 'stick', struck: 'strike', won: 'win', swam: 'swim', began: 'begin', begun: 'begin', forged: 'forge',
+    stood: 'stand', understood: 'understand', hung: 'hang', dug: 'dig', stuck: 'stick', struck: 'strike', won: 'win', swam: 'swim', began: 'begin', begun: 'begin',
+    lit: 'light', shot: 'shoot', slid: 'slide', ate: 'eat', eaten: 'eat', spun: 'spin', stung: 'sting', swung: 'swing', clung: 'cling', flung: 'fling', forged: 'forge',
 };
 const EN_SKIP = new Set(['this', 'thus', 'plus', 'news', 'lens', 'chaos', 'series', 'species', 'always', 'sometimes', 'perhaps', 'across', 'almost', 'does', 'goes', 'yes', 'ours', 'yours', 'hers', 'theirs',
     'nothing', 'something', 'anything', 'everything', 'morning', 'evening', 'during', 'ceiling', 'wedding', 'pudding', 'speed', 'breed', 'greed', 'indeed', 'sacred', 'hundred', 'naked', 'wicked', 'beloved']);
@@ -321,6 +405,7 @@ export function verbStems(word) {
     const out = new Set();
     const add = (x, minLen = 1) => { if (x && x !== w && [...x].length >= minLen) out.add(x); };
     // 하다 · 되다 · 지다로 끝나는 줄기는 앞의 말도 줄기다 ("약속하" → 약속, "빚지" → 빚)
+    // 피동/사동 접미(-리 · -히 · -기 · -이)가 붙은 용언 줄기("열리" → 열, "닫히" → 닫, "잡히" → 잡, "숨기" → 숨, "보이" → 보)도 원뿌리를 함께 낸다
     const light = (stem) => {
         add(stem);
         if (/[하되]$/.test(stem) && stem.length >= 3) add(stem.slice(0, -1), 2);
@@ -329,6 +414,27 @@ export function verbStems(word) {
         if (aux) add(aux[1]);
         // 힘줌 '-뜨리 · -트리'를 뗀 꼴도 줄기다 ("깨뜨리" → 깨, "넘어뜨리" → 넘어)
         if (/(?:뜨리|트리)$/.test(stem) && stem.length >= 3) add(stem.slice(0, -2));
+        // 피동/사동 접미(-리 · -히 · -기 · -이): "열리"→열, "들리"→들·듣, "닫히"→닫, "잡히"→잡, "숨기"→숨, "보이"→보, "붙잡히"→붙잡·잡
+        if (stem.length >= 2) {
+            const tailCh = stem.slice(-1), base = stem.slice(0, -1), bj = sylOf(base.slice(-1));
+            if (tailCh === '리' && bj && bj.jong === 8) {
+                add(base);
+                add(base.slice(0, -1) + sylMake(bj.cho, bj.jung, 7)); // 들리 → 듣
+            } else if ((tailCh === '히' || tailCh === '기' || tailCh === '이') && bj && (tailCh === '이' ? bj.jong === 0 || bj.jong === 27 || bj.jong === 1 || bj.jong === 2 : bj.jong > 0)) {
+                add(base);
+                if (base.length === 2 && /^(?:붙|되|내|들|끌|떼|찢|꺾|부)/.test(base)) add(base.slice(1)); // 붙잡히 → 잡
+            }
+        }
+    };
+    // 한국어 표준 불규칙 활용 역추적 (ㄷ · ㅂ · ㅅ · 르 · ㅎ) — 모음 어미(-었/-았/-어/-아) 앞 줄기에만 적용
+    const addIrregFromVowelHead = (head) => {
+        if (!head) return;
+        const h = sylOf(head.slice(-1));
+        if (!h) return;
+        // ㄷ 불규칙: "걸었"→걷, "들었"→듣, "물었"→묻, "실었"→싣, "깨달았"→깨닫
+        if (h.jong === 8) add(head.slice(0, -1) + sylMake(h.cho, h.jung, 7));
+        // ㅅ 불규칙: "지었"→짓, "부었"→붓, "나았"→낫, "저었"→젓, "그었"→긋 (받침 없는 1~2음절 줄기 + 었/았)
+        if (h.jong === 0 && head.length <= 2) add(head.slice(0, -1) + sylMake(h.cho, h.jung, 19));
     };
     if (VERB_N_ADNOM[w]) { add(VERB_N_ADNOM[w]); return [...out]; }
     // 받침 ㅆ을 푼다 — "다투었" → 다투, "갔" → 가, "다퉜" → 다투, "숨겼" → 숨기, "했" → 하
@@ -337,7 +443,10 @@ export function verbStems(word) {
         if (!j || j.jong !== 20 || last === '있' || last === '없' || last === '겠') return false;
         if (PAST_SYL.has(last) && head) {
             // "갔었" · "했었"처럼 과거가 겹치면 앞 글자를 다시 푼다
-            if (!openPast(head)) light(head);
+            if (!openPast(head)) {
+                light(head);
+                addIrregFromVowelHead(head);
+            }
             return true;
         }
         if (last === '했') { light(`${head}하`); return true; }
@@ -345,9 +454,24 @@ export function verbStems(word) {
         light(head + sylMake(j.cho, j.jung));
         const unfused = { 6: 20, 14: 13, 9: 8, 4: 18 }[j.jung]; // ㅕ→ㅣ(숨겼→숨기) · ㅝ→ㅜ(다퉜→다투) · ㅘ→ㅗ(봤→보) · ㅓ→ㅡ(썼→쓰)
         if (unfused !== undefined) light(head + sylMake(j.cho, unfused));
-        // ㅂ 불규칙 ("구웠" → 굽, "무서웠" → 무섭): '웠' 앞 글자에 받침이 없으면 그 글자에 받침 ㅂ을 붙인 꼴도 낸다
-        // ㅣ + 웠은 사동("지웠다 · 키웠다 · 비웠다")이라 ㅂ을 붙이지 않는다 ("지웠다 → 집"이 되지 않게)
-        if (last === '웠' && head) { const h = sylOf(head.slice(-1)); if (h && h.jong === 0 && h.jung !== 20) add(head.slice(0, -1) + sylMake(h.cho, h.jung, 17)); }
+        // 으 탈락 (ㅏ→ㅡ): "잠갔"→잠그, "아팠"→아프, "바빴"→바쁘, "담갔"→담그 (앞 음절이 있고 ㅇ초성이 아닐 때)
+        if (head && j.jung === 0 && j.cho !== 11) light(head + sylMake(j.cho, 18));
+        // ㅂ 불규칙 ("구웠" → 굽, "도왔" → 돕, "무서웠" → 무섭): '웠'/'왔' 앞 글자에 받침이 없으면 ㅂ 받침 복원
+        // ㅣ + 웠은 사동("지웠다 · 키웠다 · 비웠다")이라 ㅂ을 붙이지 않는다
+        if ((last === '웠' || last === '왔') && head) {
+            const h = sylOf(head.slice(-1));
+            if (h && h.jong === 0 && (last === '왔' || h.jung !== 20)) add(head.slice(0, -1) + sylMake(h.cho, h.jung, 17));
+        }
+        // 르 불규칙 ("불렀" → 부르, "몰랐" → 모르, "잘랐" → 자르, "흘렀" → 흐르, "올랐" → 오르):
+        // '렀'/'랐' 앞 음절에 ㄹ 받침이 있으면 ㄹ을 떼고 '르'를 붙인다
+        if ((last === '렀' || last === '랐') && head) {
+            const h = sylOf(head.slice(-1));
+            if (h && h.jong === 8) light(head.slice(0, -1) + sylMake(h.cho, h.jung, 0) + '르');
+        }
+        // ㅎ 불규칙 ("하얬" → 하얗, "빨갰" → 빨갛, "파랬" → 파랗, "노랬" → 노랗, "까맸" → 까맣, "그랬" → 그렇)
+        if (head && (j.jung === 1 || j.jung === 3)) {
+            add(head + sylMake(j.cho, j.jung === 3 ? 2 : 0, 27));
+        }
         return true;
     };
     for (const end of PAST_ENDS) {
@@ -376,12 +500,26 @@ export function verbStems(word) {
         if ([...r].length >= 2 || (VERB_ONLY_ENDS.has(end) && j && j.jong !== 0)) { light(r); return [...out]; }
     }
     const eo = w.match(/^(.+)[어아](?:서|도|야)?$/);
-    if (eo && !EO_NOUNS.has(w)) { const j = sylOf(eo[1].slice(-1)); if (j && !EO_JONG_SKIP.has(j.jong)) { light(eo[1]); return [...out]; } }
-    // 맨 "-ㄴ다" ("지낸다" · "흥얼거린다" · "한다")
+    if (eo && !EO_NOUNS.has(w)) {
+        const j = sylOf(eo[1].slice(-1));
+        if (j && !EO_JONG_SKIP.has(j.jong)) { light(eo[1]); addIrregFromVowelHead(eo[1]); }
+    }
+    // ㅂ 불규칙 모음 연결 ("도와 · 추워 · 구워 · 무거워") 및 르 불규칙 ("불러 · 몰라 · 잘라 · 흘러") — 모음조화(ㅏ/ㅗ→라, 그 외→러)와 외래어(달러·컬러·킬러·딜러 등) 제외
+    const bw = w.match(/^(.+)[워와](?:서|도|야|요)?$/);
+    if (bw) { const h = sylOf(bw[1].slice(-1)); if (h && h.jong === 0 && h.jung !== 20) add(bw[1].slice(0, -1) + sylMake(h.cho, h.jung, 17)); }
+    const RL_LOAN = new Set(['달러', '컬러', '킬러', '딜러', '셀러', '롤러', '힐러', '필러', '쿨러', '텔러', '볼러', '스텔라', '빌라', '콜라', '벨라']);
+    const rl = !RL_LOAN.has(w) && w.match(/^(.+)([러라])(?:서|도|야|요)?$/);
+    if (rl) {
+        const h = sylOf(rl[1].slice(-1));
+        const yang = h && (h.jung === 0 || h.jung === 8); // ㅏ · ㅗ 양성모음은 '-라', 음성모음은 '-러'
+        if (h && h.jong === 8 && (rl[2] === '라' ? yang : !yang)) light(rl[1].slice(0, -1) + sylMake(h.cho, h.jung, 0) + '르');
+    }
+    // 맨 "-ㄴ다" ("지낸다" · "흥얼거린다" · "한다") 및 1~2음절 원형 "-다" ("걷다 · 듣다 · 돕다 · 짓다 · 붓다 · 열다 · 숨다")
     if (w.endsWith('다') && w.length >= 2) {
         const r = w.slice(0, -1), j = sylOf(r.slice(-1));
         if (j?.jong === 4) light(r.slice(0, -1) + sylMake(j.cho, j.jung));
-        else if ([...r].length >= 2) light(r); // 사전꼴 "지내다" · "약속하다" (받침 없는 이름씨 + "다"여도 줄기가 그 이름씨라 해가 없다)
+        else if ([...r].length >= 2) light(r);
+        else if (j && j.jong > 0) add(r); // 1글자 받침 용언 원형("걷다"→걷, "듣다"→듣, "돕다"→돕, "짓다"→짓)
     }
     return [...out];
 }
@@ -402,7 +540,7 @@ const CONCEPT_TERMS = {
     fear: ['무섭', '무서워', '두렵', '두려', '공포', '겁', '떨리', '악몽', '트라우마', 'afraid', 'fear', 'scare', 'terrif', 'nightmare', '怖', '恐怖', '怯え', '悪夢', '害怕', '恐惧', '噩梦', '怕'],
     hurt: ['흉터', '상처', '다치', '부상', '화상', 'scar', 'wound', 'injur', 'hurt', '怪我', '火傷', '負傷', '受伤', '伤口', '伤疤', '烫伤'],
     drink: ['마시', '홍차', '커피', '우유', '음료', '술', '와인', '맥주', 'drink', 'tea', 'coffee', 'wine', '飲', '酒', '喝'],
-    dwell: ['지내', '머물', '머무르', '거처', '숙소', '묵', 'lodg'],
+    dwell: ['지내', '머물', '머무르', '거처', '숙소', '묵', '살아', '살고', '살던', '살았', '살다', '이사', '거주', 'lodg', 'live', 'lived', 'living', 'reside', '住', '暮ら', '居住', '搬家'],
     gift: ['선물', '건네', '맡기', '증표', 'gift'],
     vow: ['약속', '맹세', '서약', '다짐', '기약', 'promis', 'vow', 'swor', 'swear', 'oath', '約束', '誓', '约定', '承诺', '发誓'],
     secret: ['비밀', '숨기', '감추', '몰래', '들키', 'secret', 'hide', 'hid', 'conceal', '秘密', '隠', '内緒', '藏', '隐瞒', '偷偷'],
@@ -414,7 +552,8 @@ const CONCEPT_TERMS = {
     part: ['떠나', '작별', '이별', '헤어지', 'farewell', 'goodbye'],
     meet: ['만나', '만남', '재회', '마주치', 'meet', 'met', 'reunit'],
     break: ['깨뜨리', '깨지', '깨져', '깨졌', '부수', '부서지', '부서져', '망가지', '망가져', '박살', 'smash', 'shatter', 'break', 'broke', '壊', '砕', '破損', '割れ', '打碎', '摔碎', '打破', '砸'],
-    seafood: ['해산물', '새우', '대하', '꽃게', '대게', '킹크랩', '조개', '오징어', '문어', '낙지', '전복', '가리비', '홍합', '랍스터', '바닷가재', '생선', '횟집', 'seafood', 'shrimp', 'prawn', 'lobster', 'crab', 'clam', 'oyster', 'mussel', 'squid', 'octopus', '海鮮', '海老', 'エビ', '蟹', '牡蠣', '海鲜', '虾', '螃蟹', '龙虾', '扇贝'],
+    seafood: ['해산물', '해물', '갑각류', '새우', '대하', '꽃게', '대게', '킹크랩', '조개', '오징어', '문어', '낙지', '전복', '가리비', '홍합', '랍스터', '바닷가재', '생선', '횟집', '어패류', '초밥', 'seafood', 'shellfish', 'shrimp', 'prawn', 'lobster', 'crab', 'clam', 'oyster', 'mussel', 'squid', 'octopus', '海鮮', '海老', 'エビ', '蟹', '牡蠣', '海鲜', '虾', '螃蟹', '龙虾', '扇贝'],
+    caffeine: ['커피', '카페인', '에스프레소', '아메리카노', '라떼', '카푸치노', '모카', '원두', 'coffee', 'caffeine', 'espresso', 'americano', 'latte', 'コーヒー', 'カフェイン', '咖啡', '咖啡因'],
     cook: ['요리', '음식', '수프', '스튜', '국물', '끓이', '볶', '반찬', '레시피', 'cook', 'soup', 'stew', 'meal', 'bake', '料理', '做饭', '煮', '汤'],
     vessel: ['돛단배', '범선', '선박', '보트', '요트', '나룻배', '함선', '군함', '갑판', '항해', 'boat', 'sail', 'vessel'],
     escape: ['도망', '달아나', '도주', '탈출', '탈옥', '도피', '쫓기', 'flee', 'fled', 'escap', '逃', '脱出', '逃走', '逃跑', '逃脱'],
@@ -436,7 +575,10 @@ const CONCEPT_TERMS = {
     jewelry: ['반지', '은반지', '금반지', '목걸이', '팔찌', '귀걸이', '브로치', '펜던트', 'necklac', 'pendant'],
     money: ['금화', '은화', '동전', '지폐', '현상금', '몸값', '전당포', '흥정', 'coin', 'bounty', 'ransom'],
     storm: ['천둥', '번개', '벼락', '폭풍', '태풍', '폭설', '우박', 'thunder', 'lightn', 'storm'],
-    fire: ['화재', '불길', '불타', '방화', '잿더미', '전소', 'arson', 'blaze'],
+    fire: ['화재', '불길', '불타', '불꽃', '모닥불', '캠프파이어', '불멍', '화염', '화로', '불씨', '방화', '잿더미', '전소', 'arson', 'blaze', 'campfire', 'bonfire', 'flame', '炎', '焚き火', '火事', '火焰', '篝火', '火灾'],
+    water: ['수영', '익사', '잠수', '깊은물', '물속', '바닷가', '바다', '호수', '강물', 'swim', 'drown', 'dive', '泳', '溺', '游泳', '溺水'],
+    height: ['고소공포', '전망대', '절벽', '낭떠러지', '추락', 'acrophobia', 'cliff', 'ledge', '高所', '崖', '悬崖'],
+    allergy: ['알레르기', '알러지', '두드러기', 'allergy', 'allergic', 'hives', 'アレルギー', '过敏'],
     dance: ['춤', '춤추', '무도회', '왈츠', '연회', 'dance', 'waltz', 'ballroom'],
     funeral: ['무덤', '묘지', '묘비', '장례', '추모', '영정', 'tomb', 'funeral', 'graveyard'],
 };
@@ -1407,16 +1549,40 @@ function romanize(text) {
   return out;
 }
 const nameSkeleton = (name) => {
-  const s = romanize(String(name ?? "").toLowerCase()).replace(/[^a-z]/g, "").replace(/ng/g, "N").replace(/ch/g, "j").replace(/sh/g, "s").replace(/[wy]/g, "").replace(/[gkq]/g, "k").replace(/[dt]/g, "t").replace(/[bpf]/g, "p").replace(/[rl]/g, "l").replace(/(.)\1+/g, "$1");
+  const s = romanize(kanaToRomaji(String(name ?? "").toLowerCase())).replace(/[^a-z]/g, "").replace(/ng/g, "N").replace(/ch/g, "j").replace(/sh/g, "s").replace(/[wy]/g, "").replace(/[gkq]/g, "k").replace(/[dt]/g, "t").replace(/[bpf]/g, "p").replace(/[rl]/g, "l").replace(/(.)\1+/g, "$1");
   const bones = s.replace(/[aeiou]+/g, "");
   return bones.length >= 2 ? `${bones}:${(s.match(/[aeiou]+/g) || []).length}` : "";
 };
-const hasHangul = (s) => /[가-힣]/.test(s), plainLatin = (s) => /[a-z]/i.test(s) && !/[^\x00-\x7fÀ-ɏ]/.test(s);
+const hasHangul = (s) => /[가-힣]/.test(s), plainLatin = (s) => /[a-z]/i.test(s) && !/[^\x00-\x7fÀ-ɏ]/.test(s), hasKana = (s) => /[\u3041-\u3096\u30A1-\u30FC]/.test(s);
+function scriptClass(s) { return hasHangul(s) ? 'ko' : hasKana(s) ? 'ja' : plainLatin(s) ? 'la' : ''; }
 function crossScriptSame(a, b) {
   const x = String(a ?? "").trim(), y = String(b ?? "").trim();
-  if (!x || !y || !(hasHangul(x) && plainLatin(y) || hasHangul(y) && plainLatin(x))) return false;
-  const kx = nameSkeleton(x);
-  return !!kx && kx === nameSkeleton(y);
+  if (!x || !y) return false;
+  const fx = extractFuriganaForms(x), fy = extractFuriganaForms(y);
+  for (const ax of fx) {
+    const sx = scriptClass(ax);
+    if (!sx) continue;
+    const kx = nameSkeleton(ax);
+    if (!kx) continue;
+    for (const ay of fy) {
+      const sy = scriptClass(ay);
+      if (!sy || sx === sy) continue;
+      if (kx === nameSkeleton(ay)) return true;
+    }
+  }
+  return false;
+}
+/** 같은 문자(한글 오타/외래어 흔들림: 세바스찬↔세바스챤, 에스더↔에스터, 라벤더↔라벤다) 및 이종 문자 음운 키 (캐시 적용) */
+const phoneticCache = new Map();
+export function phoneticKey(word) {
+  const s = String(word ?? "").trim();
+  if ([...s].length < 2) return "";
+  let hit = phoneticCache.get(s);
+  if (hit !== undefined) return hit;
+  if (phoneticCache.size > 8000) phoneticCache.clear();
+  hit = nameSkeleton(s);
+  phoneticCache.set(s, hit);
+  return hit;
 }
 function crossScriptPairs(names) {
   const out = [];
@@ -1828,6 +1994,16 @@ const CARD_NAME_LINE = /^[ \t>*_#\-•·\d.)\[\]【】]*(?:이름|성명|캐릭�
  * 카드 글(소개 · 성격 · 시나리오)이 인물을 둘 넘게 소개하고 그 가운데 카드 이름이 없으면, 이 카드는 여러 인물을 연기한다 — 소개된 이름들을 돌려준다 (아니면 빈 목록).
  * 인물 명단이 비어 있는 첫 턴에도 알아볼 수 있다. 내 캐릭터(사용자) 이름과 {{user}} · {{char}} 자리는 세지 않는다
  */
+export function bookendOrder(items) {
+    if (!Array.isArray(items) || items.length < 4) return items ? [...items] : [];
+    const left = [], right = [];
+    for (let i = 0; i < items.length; i++) {
+        if (i % 2 === 0) left.push(items[i]);
+        else right.push(items[i]);
+    }
+    return [...left, ...right.reverse()];
+}
+
 export function cardVoicesMany(card, userName = '') {
     const label = castNameKey(card?.name), text = [card?.description, card?.personality, card?.scenario].filter(Boolean).join('\n');
     if (!label || text.length < 40) return [];

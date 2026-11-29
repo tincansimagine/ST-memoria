@@ -3,6 +3,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runtime, memory } from './runtime.mjs';
+import { bookendOrder, hanCanon, kanaToRomaji, extractFuriganaForms, phoneticKey, crossScriptSame, verbStems, jaStems, enStems } from '../craft-engine.mjs';
+import { findAssociations, buildStoryBibleMarkdown } from '../archive-engine.mjs';
+import { lineSpeechRegister, detectSpeechShift } from '../stage-engine.mjs';
 
 async function app() {
     const a = await runtime();
@@ -277,4 +280,116 @@ test('folding the oldest eras asks once more when a big turning point of that sp
     assert.equal(asked.length, 2);
     assert.match(asked[1], /lost these turning points[\s\S]*등대에서 처음 만났다/);
     assert.match(store.arcSummaries.find(x => x.saga).text, /처음 만났다/);
+});
+
+test('bookendOrder places top-ranked memories at start and end to counter lost-in-the-middle', () => {
+    assert.deepEqual(bookendOrder([1, 2, 3]), [1, 2, 3]);
+    assert.deepEqual(bookendOrder(['r1', 'r2', 'r3', 'r4', 'r5', 'r6']), ['r1', 'r3', 'r5', 'r6', 'r4', 'r2']);
+});
+
+test('multilingual helpers bridge Japanese Shinjitai, furigana, Kana, Hangul, and Korean loanword typos', () => {
+    assert.equal(hanCanon('古い剣と駅'), '古い剑と驿');
+    assert.equal(kanaToRomaji('レオン'), 'reon');
+    assert.equal(kanaToRomaji('さくら'), 'sakura');
+    assert.ok(extractFuriganaForms('桜(さくら)').includes('さくら'));
+    assert.equal(crossScriptSame('레온', 'レオン'), true);
+    assert.equal(crossScriptSame('사쿠라', '桜(さくら)'), true);
+    assert.equal(phoneticKey('세바스찬'), phoneticKey('세바스챤'));
+    assert.equal(phoneticKey('에스더'), phoneticKey('에스터'));
+    assert.equal(phoneticKey('라벤더'), phoneticKey('라벤다'));
+});
+
+test('HippoRAG 2-hop PPR reaches chained memories while strictly sealing other knowledge scopes', () => {
+    const a = memory('m1', { tags: ['은빛 호루라기'], entities: ['보라'] });
+    const b = memory('m2', { tags: ['은빛 호루라기', '갈매기 부두'], entities: ['보라'] });
+    const c = memory('m3', { tags: ['갈매기 부두', '그믐밤'], entities: ['카엘'] });
+    const secret = memory('sec', { tags: ['은빛 호루라기', '갈매기 부두'], entities: ['카엘'], visibility: 'private', owner: '카엘' });
+    const res = findAssociations([a, b, c, secret], [{ m: a, score: 0.72 }], { maxHops: 2, limit: 3 });
+    const ids = res.map(r => r.m.id);
+    assert.ok(ids.includes('m2'), '1-hop memory reached');
+    assert.ok(ids.includes('m3'), '2-hop memory reached via rare bridge');
+    assert.ok(!ids.includes('sec'), 'private memory never leaks across scopes');
+    assert.equal(res.find(r => r.m.id === 'm3')?.hops, 2);
+});
+
+test('contextual retrieval indexes turn.location without extra LLM calls, and EM-LLM expands adjacent causes', async () => {
+    const a = await app();
+    const store = a.getStore();
+    store.turnCounter = 120;
+    store.characters.push({ id: 'c1', name: '도현', aliases: [] }, { id: 'c2', name: '유진', aliases: [] }, { id: 'c3', name: '한결', aliases: [] });
+    store.turns.push({ id: 't20', turnIndex: 20, mesId: 20, mesHash: 1, summary: '계약서를 태웠다', location: '폐쇄된 도서관 지하' });
+    store.memories.push(
+        withVec(a, memory('ctx_lib', { summary: '오래된 계약서를 불태워 증거를 없앴다', entities: ['도현'], turnIndex: 20, importance: 0.6 })),
+        withVec(a, memory('cause', { summary: '유진이 상단 회계 장부의 숫자를 몰래 조작했다', entities: ['유진'], turnIndex: 80, importance: 0.6 })),
+        withVec(a, memory('effect', { summary: '한결이 거래소 한복판에서 유진의 멱살을 잡으며 격분했다', entities: ['한결', '유진'], turnIndex: 81, importance: 0.65 })),
+    );
+    for (let i = 0; i < 15; i++) store.memories.push(withVec(a, memory(`bg_${i}`, { summary: `도현과 유진이 복도에서 ${i}번째 잡담을 나눴다`, entities: ['도현', '유진'], turnIndex: 90 + i, importance: 0.45 })));
+    const rLoc = await a.retrieveMemories('폐쇄된 도서관 지하에서 태운 게 뭐였지?', [], '');
+    assert.equal(rLoc.selected[0]?.id, 'ctx_lib');
+    const rWhy = await a.retrieveMemories('한결이가 거래소에서 유진한테 왜 화냈지?', [], '');
+    assert.ok(rWhy.selected.slice(0, 2).some(m => m.id === 'cause'), 'adjacent causal antecedent surfaces near top');
+});
+
+test('bi-temporal routing distinguishes early vs latest states and abstention gate drops unrelated noise', async () => {
+    const a = await app();
+    const store = a.getStore();
+    store.turnCounter = 240;
+    store.characters.push({ id: 'c1', name: '지안', aliases: [] });
+    store.memories.push(
+        withVec(a, memory('k_old', { summary: '지안이 창고 열쇠를 서재 책상 서랍에 넣어 두었다', entities: ['지안'], turnIndex: 10, importance: 0.6, retired: true })),
+        withVec(a, memory('k_now', { summary: '지안이 창고 열쇠를 온실 빨간 화분 밑으로 옮겨 숨겼다', entities: ['지안'], turnIndex: 220, importance: 0.65 })),
+    );
+    for (let i = 0; i < 20; i++) store.memories.push(withVec(a, memory(`n_${i}`, { summary: `지안이 마을 거리를 걸으며 날씨 이야기를 나눴다 ${i}`, entities: ['지안'], turnIndex: 40 + i * 5, importance: 0.45 })));
+    assert.equal((await a.retrieveMemories('지금 창고 열쇠 어디에 있어?', [], '')).selected[0]?.id, 'k_now');
+    assert.equal((await a.retrieveMemories('처음에 창고 열쇠 어디에 뒀었지?', [], '')).selected[0]?.id, 'k_old');
+    assert.equal((await a.retrieveMemories('그래?', [], '')).selected.length, 0);
+    assert.equal((await a.retrieveMemories('우주선 연료 얼마 남았지?', [], '')).selected.length, 0);
+});
+
+test('Korean irregular/passive stems, Japanese orthographic variants, and English irregulars align cleanly', () => {
+    const has = (a, b) => {
+        const sa = new Set([a, ...verbStems(a)]), sb = new Set([b, ...verbStems(b)]);
+        return [...sa].some(x => sb.has(x));
+    };
+    for (const [a, b] of [['걸었다', '걷다'], ['들었다', '듣다'], ['도왔다', '돕다'], ['지었다', '짓다'], ['부었다', '붓다'], ['불렀다', '부르다'], ['잘랐다', '자르다'], ['잠갔다', '잠그다'], ['하얬다', '하얗다'], ['열렸다', '열다'], ['숨겼다', '숨다']]) {
+        assert.equal(has(a, b), true, `expected Korean verb match: ${a} <-> ${b}`);
+    }
+    assert.ok(jaStems('リンゴ').includes('りんご'));
+    assert.equal(jaStems('コンピューター')[0], jaStems('コンピュータ')[0]);
+    assert.equal(jaStems('ヴァイオリン')[0], jaStems('バイオリン')[0]);
+    assert.ok(enStems('burnt').includes('burn'));
+    assert.ok(enStems('sought').includes('seek'));
+    assert.ok(enStems('spoke').includes('speak'));
+    assert.ok(enStems('felt').includes('feel'));
+});
+
+test('speech register shift detector tracks polite<->casual shifts and ignores status bars; story bible exports clean markdown', () => {
+    assert.equal(lineSpeechRegister('다치지 않으셨습니까?'), 'polite');
+    assert.equal(lineSpeechRegister('야, 빨리 이리 와!'), 'casual');
+    assert.equal(lineSpeechRegister('HP 80/100 | 호감도 45'), 'neutral');
+    const shift = detectSpeechShift([
+        { turn: 2, text: '괜찮으세요? 조심하셔야 합니다.' },
+        { turn: 5, text: '여기는 위험해요, 제가 안내해 드릴게요.' },
+        { turn: 24, text: '야, 너 진짜 무모하잖아!' },
+        { turn: 28, text: '다음부턴 내 옆에 딱 붙어 있어.' },
+    ]);
+    assert.equal(shift?.shiftedFrom, 'polite');
+    assert.equal(shift?.current, 'casual');
+    assert.equal(shift?.shiftTurn, 24);
+
+    const md = buildStoryBibleMarkdown({
+        turnCounter: 30,
+        turns: [{ turnIndex: 30, elapsedDays: 4, nowNote: '겨울밤' }],
+        worldRules: [{ key: '마법', value: '대가가 따른다' }],
+        chunkSummaries: [{ fromTurn: 1, toTurn: 10, text: '등대에서 처음 만났다.' }],
+        characters: [{ name: '아리아', core: '무뚝뚝하지만 속정이 깊다', growth: [{ text: '여행자에게 마음을 조금 열었다' }], lines: [{ turn: 2, text: '조심하세요.' }, { turn: 5, text: '괜찮으세요?' }, { turn: 24, text: '야, 조심해!' }, { turn: 28, text: '내 옆에 있어.' }] }],
+        bonds: [{ from: '아리아', to: '여행자', log: [{ stage: '경계', calls: '당신' }, { stage: '신뢰', calls: '너' }] }],
+        locks: [{ kind: 'promise', status: 'active', summary: '봄에 북쪽 호수에 가기' }],
+        items: [{ name: '은반지', holder: '여행자', status: '보관 중' }],
+        entityStates: [{ entity: '아리아', slot: '위치', value: '등대' }],
+    }, { title: '등대의 밤', speechOf: detectSpeechShift });
+    assert.match(md, /# 등대의 밤 — Memoria 스토리 바이블/);
+    assert.match(md, /존댓말 → 반말/);
+    assert.match(md, /## 5\. 인물 관계선/);
+    assert.match(md, /은반지/);
 });
