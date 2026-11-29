@@ -411,7 +411,8 @@ const CONCEPT_TERMS = {
     anger: ['화내', '화나', '분노', '짜증', '격분', 'angry', 'anger', 'furious', 'rage', '怒', '激怒', '生气', '愤怒', '发火'],
     part: ['떠나', '작별', '이별', '헤어지', 'farewell', 'goodbye'],
     meet: ['만나', '만남', '재회', '마주치', 'meet', 'met', 'reunit'],
-    break: ['깨뜨리', '부수', '부서지', '망가지', '박살', 'smash', 'shatter', '壊', '砕', '破損', '打碎', '摔碎', '打破', '砸'],
+    break: ['깨뜨리', '깨지', '깨져', '깨졌', '부수', '부서지', '부서져', '망가지', '망가져', '박살', 'smash', 'shatter', 'break', 'broke', '壊', '砕', '破損', '割れ', '打碎', '摔碎', '打破', '砸'],
+    seafood: ['해산물', '새우', '대하', '꽃게', '대게', '킹크랩', '조개', '오징어', '문어', '낙지', '전복', '가리비', '홍합', '랍스터', '바닷가재', '생선', '횟집', 'seafood', 'shrimp', 'prawn', 'lobster', 'crab', 'clam', 'oyster', 'mussel', 'squid', 'octopus', '海鮮', '海老', 'エビ', '蟹', '牡蠣', '海鲜', '虾', '螃蟹', '龙虾', '扇贝'],
     cook: ['요리', '음식', '수프', '스튜', '국물', '끓이', '볶', '반찬', '레시피', 'cook', 'soup', 'stew', 'meal', 'bake', '料理', '做饭', '煮', '汤'],
     vessel: ['돛단배', '범선', '선박', '보트', '요트', '나룻배', '함선', '군함', '갑판', '항해', 'boat', 'sail', 'vessel'],
     escape: ['도망', '달아나', '도주', '탈출', '탈옥', '도피', '쫓기', 'flee', 'fled', 'escap', '逃', '脱出', '逃走', '逃跑', '逃脱'],
@@ -541,6 +542,14 @@ export function isKoCueVerb(word, next = '') {
     if (next && koJong(w[len - 1]) === 8 && KO_ADNOM_NEXT.test(String(next))) return true; // 어릴 때 · 갈 수
     return false;
 }
+// 두 글자 말의 끝 글자로 보는 용언 꼴 (이름씨와 모양이 같아 채팅의 쓰임으로 가린다)
+const KO_TWO_JI = /^[진질졌져]$/;
+const KO_TWO_IN = /^[인힌린긴친킨]$/;
+const KO_TWO_WO = /^[워와]$/;
+// 받침 뒤 '-어' 줄임꼴 ("옮겨 · 숨겨 · 잡혀 · 열려 · 맞춰 · 붙여" / "격려 · 참여")
+const KO_TWO_EO = /^[겨혀려켜쳐춰여]$/;
+// '-어' 꼴 뒤에 오는 보조 용언 ("꿰매 주었다 · 건네 두고 · 꺼내 놓았다 · 데려 가")
+const KO_AUX_NEXT = /^(?:주[었어고며면니는던시셨세]|줬|준|줄|주$|두[었어고며면니는던]|뒀|둔|둘|두$|놓[았아고며]|놨|놔|버리|버렸|버린|버릴|보았|봤|드리|드렸|드린|있었|있다|있던|있는|있고|오[았고며]|왔|온다|가[고며]|갔|간다)/;
 /** 단서 고르기 전용: 받침에 맞는 조사만 떼고 이름씨다움 점수를 준다 — null이면 단서로 쓰지 않는다 */
 export function evalKoCue(word, next = '', { skipSet = null, softEnd = /(?:고|면|며|서|게|히|도록|지만|는데|려고)$/ } = {}) {
     const w = String(word || '').toLowerCase();
@@ -574,6 +583,14 @@ export function evalKoCue(word, next = '', { skipSet = null, softEnd = /(?:고|�
         if ((last === '는' || last === '를') && prevJ === 0) return null;
         if (last === '이' && prevJ > 0 && !KO_TWO_I_NOUN.has(w)) return null;
         if (last === '로' && prevJ === 8 && w !== '철로') return null;
+        // '-어' 꼴 + 보조 용언("꿰매 주었다 · 건네 두고 · 꺼내 놓았다")은 용언이다
+        if (koJong(last) === 0 && next && KO_AUX_NEXT.test(String(next))) return null;
+        // 용언 꼴과 이름씨가 같은 모양인 두 글자 — 점수 -2: 채팅에서 조사와 함께 쓰인 적이 있어야 남는다 ("사진을 · 범인이 · 휴가를"):
+        // 입음꼴 매김("깨진 · 터진" / "사진 · 지진"), 받침 뒤 입음꼴 매김("꺾인 · 닫힌 · 열린" / "범인 · 원인"),
+        // ㅂ 불규칙("주워 · 누워" / "샤워 · 타워"), 받침 뒤 '-어' 줄임꼴("옮겨 · 잡혀" / "격려 · 참여"), 한 글자 말 + 조사 '가 · 와 · 랑 · 과'("피가 · 장과" / "화가 · 휴가 · 결과")
+        if (KO_TWO_JI.test(last) || (prevJ > 0 && KO_TWO_IN.test(last)) || (prevJ === 0 && KO_TWO_WO.test(last))
+            || (prevJ === 0 && (last === '가' || last === '와' || last === '랑')) || (prevJ > 0 && last === '과')
+            || (prevJ > 0 && KO_TWO_EO.test(last))) return { key: w, score: -2 };
     }
     return { key: w, score: softEnd.test(w) ? -1 : 0 };
 }

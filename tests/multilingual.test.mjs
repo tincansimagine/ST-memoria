@@ -234,7 +234,7 @@ test('old memories summarised in another language get chat-language cues once, f
     chat[5].mes = '아리아는 시장에서 배를 샀다.'; // 기록한 뒤 바뀐(스와이프) 답 — 엉뚱한 단서를 붙이지 않는다
     for (let i = 0; i < 6; i++) store.memories.push(withVec(a, memory(`f${i}`, { summary: `아리아 and the traveler walked by the harbor talking about the ${['wind', 'sea'][i % 2]}`, entities: ['아리아'], turnIndex: 10 + i, mesId: -1 })));
     assert.equal((await a.retrieveMemories('창고 열쇠 누가 갖고 있지?', [], '')).selected[0]?.id, 'key');
-    assert.equal(store.cuesRev, 3);
+    assert.equal(store.cuesRev, 4);
     assert.ok(store.memories.find(m => m.id === 'ring').cues.includes('은반지'));
     assert.equal(store.memories.find(m => m.id === 'apple').cues, undefined);
     assert.equal((await a.retrieveMemories('부두에서 받은 은반지 기억나?', [], '')).selected[0]?.id, 'ring');
@@ -247,10 +247,13 @@ test('a person\'s name-only memories step back only when another of that person\
     store.memories.push(withVec(a, memory('cup', { summary: 'Elena accidentally broke her favorite teacup', entities: ['Elena'], turnIndex: 20 })));
     store.memories.push(withVec(a, memory('bread', { summary: 'Elena buys rye bread every morning', entities: ['Elena'], turnIndex: 20 })));
     store.memories.push(withVec(a, memory('tattoo', { summary: 'Iris has a small star tattoo on her wrist', entities: ['Iris'], turnIndex: 20 })));
-    // "smash"는 어느 Elena 기억과도 안 맞는다(의역) — Elena 기억을 깎으면 다른 사람 기억에 밀릴 뿐이다
-    const r = await a.retrieveMemories('What did Elena smash?', [], '');
+    // "ruin"은 어느 Elena 기억과도 안 맞는다(의역) — Elena 기억을 깎으면 다른 사람 기억에 밀릴 뿐이다
+    const r = await a.retrieveMemories('What did Elena ruin?', [], '');
     assert.doesNotMatch(r.trace.get('cup')?.reason || '', /이름만 겹쳐/);
     assert.doesNotMatch(r.trace.get('bread')?.reason || '', /이름만 겹쳐/);
+    // "smash"는 같은 뜻 묶음으로 "broke"와 만난다 — 깨진 찻잔이 앞선다
+    const r2 = await a.retrieveMemories('What did Elena smash?', [], '');
+    assert.equal(r2.selected[0]?.id, 'cup');
 });
 
 test('numbers keep their Korean unit, English -e stems, more Traditional characters, and Traditional/Simplified duplicates match', async () => {
@@ -349,7 +352,7 @@ test('cues picked by the earlier picker are picked again once, only from an unch
     await a.retrieveMemories('매실청 비법', [], '');
     const m = store.memories.find(x => x.id === 'recipe');
     assert.ok(m.cues.includes('매실청') && m.cues.includes('공책') && !m.cues.includes('만드'), `cues: ${m.cues}`);
-    assert.equal(store.cuesRev, 3);
+    assert.equal(store.cuesRev, 4);
 });
 
 test('a pledge written in the summary language gets chat-language cues, so an old thread that comes back in the scene is picked again', async () => {
@@ -366,7 +369,7 @@ test('a pledge written in the summary language gets chat-language cues, so an ol
     store.memories.push(withVec(a, memory('m1', { summary: 'Aria found an anonymous letter in the drawer', entities: ['아리아'], turnIndex: 3, mesId: 1 })));
     await a.retrieveMemories('편지', [], '');
     assert.ok(lock.cues?.includes('편지'), `lock cues: ${lock.cues}`);
-    assert.equal(store.cuesRev, 3);
+    assert.equal(store.cuesRev, 4);
     // 오래 지난 떡밥: 영어 서약 글만으로는 한국어 장면과 닿지 않지만, 단서로는 닿는다
     const scene = '아리아는 다시 그 익명 편지를 펼쳐 보았다. 봉투의 글씨가 낯익었다.';
     const overlap = a.run('textOverlap');
@@ -389,4 +392,17 @@ test('a name with a particle in the question does not favour memories that happe
     store.memories.push(withVec(a, memory('cook', { summary: '마르코는 선원들에게 생선 스튜를 끓여 준다', entities: ['마르코'], turnIndex: 20 })));
     for (let i = 0; i < 6; i++) store.memories.push(withVec(a, memory(`f${i}`, { summary: `여행자가 시장에서 ${i}번째 물건을 샀다`, turnIndex: 10 + i })));
     assert.equal((await a.retrieveMemories('마르코가 끓여 주는 스튜', [], '')).selected[0]?.id, 'cook');
+});
+
+test('verb forms that look like two-syllable nouns and Japanese okurigana after a particle-shaped kana are not cues; nouns the chat uses with a particle stay', async () => {
+    const a = await app();
+    const store = a.getStore();
+    store.characters.push({ id: 'c1', name: '세린', aliases: [] }, { id: 'c2', name: '레온', aliases: [] }, { id: 'c3', name: '花音', aliases: [] });
+    for (let i = 0; i < 12; i++) a.context.chat.push({ name: 'x', is_user: i % 2 === 0, mes: ['그녀는 사진을 오래 보았다.', '범인이 누구인지 몰랐다.', '바람이 불었다.'][i % 3], extra: {} });
+    const cues = (reply) => [...a.run('crossLangCues')({ summary: 'An English summary', entities: [], hints: [] }, { user: '', reply }, store)];
+    const ko = cues('세린은 깨진 꽃병 조각을 주워 들었다. 손끝에 피가 맺혔다. 레온은 코트를 꿰매 주고 짐을 옮겨 두었다. 사진 한 장과 범인 얼굴.');
+    for (const bad of ['깨진', '주워', '피가', '꿰매', '옮겨', '장과']) assert.ok(!ko.includes(bad), `${bad}: ${ko}`);
+    for (const good of ['꽃병', '코트']) assert.ok(ko.includes(good), `${good}: ${ko}`);
+    const ja = cues('花音は噂が広がったことに気づいた。光が窓から差した。');
+    assert.ok(!ja.includes('広') && ja.includes('光') && ja.includes('噂'), `ja: ${ja}`);
 });

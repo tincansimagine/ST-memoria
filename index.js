@@ -6009,6 +6009,9 @@ function mainScript(text) {
 const JA_FOLLOW_PARTICLE = new Set(['の', 'を', 'に', 'で', 'は', 'が', 'と', 'へ', 'も', 'や', 'か', 'から', 'まで', 'より', 'だけ', 'など', 'って', 'だ', 'です', 'でし', 'じゃ', 'なら', 'しか', 'こそ', 'さえ', 'くらい', 'ぐらい', 'ばかり']);
 // 한 글자 한자 뒤에 '한자 + い · え단 히라가나'가 붙으면 겹친 동사의 앞뿌리다 ("煮|詰め · 取|り戻"). "駅|近く"는 아니다
 const JA_COMP_VERB_TAIL = /^\p{Script=Han}[いきしちにひみりぎじびぴえけせてねへめれげぜでべぺっ]/u;
+// 조사와 모양이 같은 오쿠리가나 (広が · 向か · 変わ) 와, 그 다음에 오는 활용 끝 ("っ · った · る · り · れ · ろ · ら · ん")
+const JA_OKURI_PARTICLE = new Set(['が', 'か', 'わ']);
+const JA_OKURI_END = /^(?:っ|った|って|る|り|れ|ろ|ら|ん|ない|なかっ)$/u;
 const KO_SOFT_END = /(?:고|면|며|서|게|히|도록|지만|는데|려고)$/;
 // '-로'로 끝나 조사가 붙은 이름씨처럼 보이는 어찌씨와, 홀로 쓰이지 않는 매인 이름씨 · 묻는 말 — 찾기 낱말로 쓸모가 없다
 const KO_CUE_ADVERB = new Set(['그대로', '제대로', '스스로', '따로', '함부로', '저절로', '홀로', '억지로', '새로', '바로', '별로', '주로', '정말로', '진짜로', '마음대로', '멋대로', '그대', '때문', '동안', '정도', '대신', '덕분', '만큼', '그동안', '사이', '어떻게', '얼마나', '어째서', '무슨', '어느', '어디', '언제', '누가', '뭐', '왜', '몰래', '임시']);
@@ -6106,7 +6109,7 @@ function crossLangCues(m, source, store) {
     const cjkNames = src === 'cjk' ? nameList.filter(n => /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]{2,}$/u.test(n)) : [];
     const mask = (text) => { let t = String(text || ''); for (const n of cjkNames) t = t.split(n).join(' '); return t; };
     // 낱말 하나의 이름씨다움 — null이면 쓰지 않는다
-    const shape = (w, next) => {
+    const shape = (w, next, next2) => {
         if (mainScript(w) !== src) return null;
         if (src === 'hangul') {
             const r = evalKoCue(w, next, { skipSet: CUE_SKIP, softEnd: KO_SOFT_END });
@@ -6117,6 +6120,8 @@ function crossLangCues(m, source, store) {
                 if (evalKoCue(next || '')?.score === 2 || koNounEvidence().has(r.key)) return { key: r.key, score: 0 };
                 return null;
             }
+            // 용언 꾸밈꼴과 모양이 같은 두 글자("깨진 · 꺾인 · 주워 · 피가")는 늘 이름씨 앞에 오므로 뒤 낱말로는 가리지 못한다 — 채팅의 쓰임으로만
+            if (r.score === -2) return koNounEvidence().has(r.key) ? { key: r.key, score: 0 } : null;
             return r;
         }
         if (src === 'cjk') {
@@ -6129,6 +6134,8 @@ function crossLangCues(m, source, store) {
                 // 한 글자 한자 뒤에 조사가 아닌 히라가나가 오면 동사 · 형용사의 뿌리다 ("渡|した · 残|し · 戻|ろう"). 조사 · 맺음이 오면 이름씨 ("駅|の · 鍵|だ")
                 if (japanese && next && /^\p{Script=Hiragana}/u.test(next) && !JA_FOLLOW_PARTICLE.has(next)) return null;
                 if (japanese && next && JA_COMP_VERB_TAIL.test(next)) return null;
+                // 조사와 모양이 같은 오쿠리가나 뒤에 활용 끝이 이어지면 동사다 ("広|が|っ|た · 上|が|る · 向|か|っ|た") — "光|が|広"는 아니다
+                if (japanese && next && next2 && JA_OKURI_PARTICLE.has(next) && JA_OKURI_END.test(next2)) return null;
             }
             return { key: w, score: len >= 2 ? 2 : 0 };
         }
@@ -6142,7 +6149,7 @@ function crossLangCues(m, source, store) {
         for (const part of group) {
             const words = wordsOf(mask(part));
             words.forEach((w, i) => {
-                const sh = shape(w, words[i + 1]);
+                const sh = shape(w, words[i + 1], words[i + 2]);
                 if (!sh || isName(sh.key)) return;
                 form.set(sh.key, Math.max(form.has(sh.key) ? form.get(sh.key) : -Infinity, sh.score));
                 if (seen.has(sh.key)) return;
@@ -6308,7 +6315,18 @@ function backfillCrossLangCues(store) {
         lockCues(l, { user: u && !isSideMessage(u) ? seen(u.mes, true) : '', reply: seen(mes.mes) }, store);
         if (l.cues?.length) filled++;
     }
-    store.cuesRev = 3;
+    // v2.24.2: 용언 꾸밈꼴과 모양이 같은 두 글자("깨진 · 꿰매 · 주워 · 옮겨 · 피가")를 단서로 고르던 것 — 이미 단 단서에서 한 번 걸러 낸다
+    // (채팅에서 조사와 함께 쓰인 적이 있는 말 "사진 · 범인 · 휴가"는 남는다)
+    if ((store.cuesRev || 0) < 4) {
+        const drop = (c) => { if (!/^[가-힣]{2}$/.test(c) || koNounEvidence().has(c)) return false; const r = evalKoCue(c, '', { skipSet: CUE_SKIP, softEnd: KO_SOFT_END }); return !r || r.score === -2; };
+        for (const x of [...(store.memories || []), ...(store.locks || [])]) {
+            if (!Array.isArray(x.cues) || !x.cues.some(drop)) continue;
+            x.cues = x.cues.filter(c => !drop(c));
+            if (!x.cues.length) delete x.cues;
+            filled++;
+        }
+    }
+    store.cuesRev = 4;
     if (filled) lexCache.delete(store);
     return filled;
 }
@@ -7234,7 +7252,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
     const store = getStore();
     const currentTurn = store.turnCounter;
     syncSimpMode(store);
-    if ((store.cuesRev || 0) < 3 && backfillCrossLangCues(store)) persistStore({ ride: true }); // 읽는 길이라 다음 저장에 함께 싣는다
+    if ((store.cuesRev || 0) < 4 && backfillCrossLangCues(store)) persistStore({ ride: true }); // 읽는 길이라 다음 저장에 함께 싣는다
 
     const active = store.memories.filter(m => !m.disabled);
     if (!active.length) return { selected: [], hiddenProtected: 0, pinned: [], triggered: [] };
