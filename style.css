@@ -1435,6 +1435,9 @@ body[data-memoria-paper="dark"] :is(#memoria_settings.memoria, .memoria-library,
 #memoria_settings .memoria__status > div:nth-of-type(1) { display: flex; flex-direction: column; flex: 1 1 180px; min-width: 0; }
 #memoria_settings .memoria__status strong { display: block; font-size: 1em; font-weight: 700; color: var(--text); }
 #memoria_settings .memoria__status strong #memoria_status_state { display: inline; margin-left: 4px; color: var(--accent-ink, var(--accent)); }
+#memoria_settings .memoria__status .memoria__wait-stop { display: inline; margin: 0 0 0 10px; padding: 0; min-height: 0; border: 0; background: none; font: inherit; font-size: .8em; font-weight: 500; color: var(--dim); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+#memoria_settings .memoria__status .memoria__wait-stop:hover, #memoria_settings .memoria__status .memoria__wait-stop:focus-visible { color: var(--text); }
+#memoria_settings .memoria__status .memoria__wait-stop[hidden] { display: none; }
 #memoria_settings .memoria__status span#memoria_status_counts { display: block; margin: 0; font-size: .82em; color: var(--dim); }
 #memoria_settings .memoria__status-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
@@ -2655,6 +2658,8 @@ select.mm-yn-whof { width: 100%; min-height: 36px; max-width: none; }
 .memoria__repeat-dialog .memoria__row select { width: auto !important; margin: 0 !important; }
 #memoria_settings .memoria__field-inline select { min-width: 0 !important; margin: 0 !important; }
 #memoria_settings .memoria__field-inline .menu_button { padding: 0 12px !important; }
+#memoria_settings .memoria__status .memoria__wait-stop { margin: 0 0 0 10px !important; padding: 0 !important; min-height: 0 !important; border: 0 !important; background: none !important; font: inherit !important; font-size: .8em !important; font-weight: 500 !important; color: var(--dim) !important; text-decoration: underline !important; text-underline-offset: 3px !important; cursor: pointer !important; }
+#memoria_settings .memoria__status .memoria__wait-stop:hover, #memoria_settings .memoria__status .memoria__wait-stop:focus-visible { color: var(--text) !important; }
 #memoria_settings .memoria__stats > button { min-width: 0 !important; padding: 10px 4px 9px !important; margin: 0 !important; border: 0 !important; border-right: 1px solid var(--ink-line) !important; border-radius: 0 !important; background: none !important; color: var(--text) !important; font: inherit !important; cursor: pointer !important; }
 #memoria_settings .memoria__stats > button { border-bottom: 1px solid var(--ink-line) !important; }
 #memoria_settings .memoria__stats > button:hover { background: var(--soft) !important; color: var(--text) !important; }

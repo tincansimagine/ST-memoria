@@ -2987,7 +2987,47 @@ function tidyReply(text) {
     return text.replace(/(^|[\s"“'‘(\[])[\u0900-\u0DFF\u0E00-\u0E7F]{1,8}(?=[\uAC00-\uD7AF\u3040-\u30FF\u4E00-\u9FFF])/g, '$1');
 }
 
-async function callAuxLLM(systemPrompt, userPrompt, opts = {}) {
+/*
+ * 지금 기다리는 사서 호출. 느린 모델은 정상으로도 몇 분 걸리므로 시간이 지났다고 끊지 않는다 —
+ * 걸린 시간을 상태 줄에 보이고, 오래 걸리면 「그만 기다리기」를 내어 사용자가 고를 때만 놓는다.
+ * 놓은 기록은 '기록 실패'로 남아 다음 기록 때(또는 도구 탭 색인으로) 다시 적힌다. 늦게 온 답은 버린다.
+ */
+const auxInflight = new Set();
+const WAIT_OFFER_MS = 120000;
+let waitTicker = null;
+const AUX_TASK_LABEL = { record: '기록 중…', summary: '요약 중…', light: '정리 중…', check: '점검 중…' };
+function callAuxLLM(systemPrompt, userPrompt, opts = {}) {
+    let stop = null;
+    const cancelled = new Promise((_, reject) => { stop = () => { const e = new Error('기다리기를 멈췄어요'); e.cancelled = true; reject(e); }; });
+    cancelled.catch(() => {});
+    const entry = { since: Date.now(), task: opts.task || 'record', stop };
+    auxInflight.add(entry);
+    tickWait();
+    const run = callAuxLLMOnce(systemPrompt, userPrompt, opts);
+    run.catch(() => {});
+    return Promise.race([run, cancelled]).finally(() => {
+        auxInflight.delete(entry);
+        if (!auxInflight.size && waitTicker) { clearTimeout(waitTicker); waitTicker = null; }
+        updateStatusUI();
+    });
+}
+/** 기다리는 동안 5초마다 상태 줄의 걸린 시간을 고쳐 쓴다 */
+function tickWait() {
+    if (waitTicker) return;
+    let sync = true; // 타이머가 곧바로 불렸으면(테스트가 기다림을 건너뛸 때) 다시 걸지 않는다
+    waitTicker = setTimeout(() => { waitTicker = null; if (sync) return; updateStatusUI(); if (auxInflight.size) tickWait(); }, 5000);
+    sync = false;
+    waitTicker?.unref?.(); // (테스트에서 이 타이머가 끝을 붙잡지 않게)
+}
+/** 가장 오래 기다린 호출 (없으면 null) */
+function oldestAux() {
+    let o = null;
+    for (const e of auxInflight) if (!o || e.since < o.since) o = e;
+    return o;
+}
+const fmtWait = (ms) => { const sec = Math.round(ms / 1000); return sec < 60 ? `${sec}초` : `${Math.floor(sec / 60)}분${sec % 60 ? ` ${sec % 60}초` : ''}`; };
+
+async function callAuxLLMOnce(systemPrompt, userPrompt, opts = {}) {
     let reply = '';
     const task = opts.task || 'record';
     const count = (out) => { try { recordUsage(task, `${systemPrompt}\n${userPrompt}`, out); } catch { /* 세지 못해도 결과는 그대로 */ } };
@@ -5233,6 +5273,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1 } =
                 }
                 else console.warn(`[${MODULE_NAME}] 사서 응답 파싱 실패 (시도 ${attempt + 1}/3)`);
             } catch (e) {
+                if (e?.cancelled) { logActivity('error', `${batch ? `#${units[0].mesId}~#${mesId}` : `#${mesId}`} 기록을 기다리다 멈췄어요 — 다음 기록 때 다시 적어요`); break; }
                 console.error(`[${MODULE_NAME}] 사서 호출 실패 (시도 ${attempt + 1}/3):`, e);
             }
         }
@@ -10795,12 +10836,17 @@ function updateStatusUI(activity) {
     const settings = getSettings();
     const chatOpen = Boolean(getCurrentChatId());
     let text;
+    const waiting = oldestAux(), waited = waiting ? Date.now() - waiting.since : 0;
     if (!settings.enabled) text = '꺼짐';
     else if (!chatOpen) text = '채팅 없음';
     else if (activity) text = activity;
+    else if (waiting) text = AUX_TASK_LABEL[waiting.task] || '기록 중…';
     else if (llmBusy || pendingCommits > 0) text = '기록 중…';
     else text = '대기 중';
+    // 오래 걸리면 걸린 시간을 붙이고, 2분이 넘으면 그만 기다릴지 고를 수 있게 한다
+    if (waiting && waited >= 15000 && settings.enabled && chatOpen) text += ` ${fmtWait(waited)}`;
     $('#memoria_status_state').text(text);
+    $('#memoria_wait_stop').prop('hidden', !(waiting && waited >= WAIT_OFFER_MS));
     $('#memoria_lamp').toggleClass('is-off', !settings.enabled || !chatOpen).toggleClass('is-busy', Boolean(activity) || llmBusy || pendingCommits > 0);
     const failed = store.turns.filter(t => t.failed).length;
     $('#memoria_status_counts').text(chatOpen
@@ -12384,6 +12430,12 @@ function bindUI() {
     setTimeout(tabEdges, 0);
 
     // ── 개요
+    $('#memoria_wait_stop').on('click', () => {
+        const n = auxInflight.size;
+        for (const e of [...auxInflight]) e.stop();
+        if (n) toastr.info('기다리기를 멈췄어요. 그 기록은 다음 기록 때 다시 적어요 (도구 탭 색인으로 바로 다시 할 수도 있어요).', 'Memoria');
+        updateStatusUI();
+    });
     $('#memoria_record_now').on('click', async function () {
         let lastAssistant = -1;
         for (let i = chat.length - 1; i >= 0; i--) {
