@@ -5,7 +5,7 @@
 // 한국어 세 묶음: A는 회상을 다듬으며 본 물음, B는 다듬는 데 쓰지 않은 물음, C는 바깥에서 만든 물음(유형별 넷씩).
 // 다른 말 세 묶음: D 영어 · E 일본어 · F 중국어 (같은 이야기 틀, 유형별 셋씩), 바깥에서 만든 D2 · E2 · F2 (유형별 넷씩).
 // 바깥에서 만든 X1 · X2(요약 언어가 영어인 한국어 · 일본어 채팅 — 회상 단서 있음 / 없음) · T1(번체 중국어) · M1(섞인 말).
-// 바깥에서 만든 S1(한국어 글에 다른 말 낱말이 튄 것) · R1(기록 경로: 사서 응답 + 원문 → 채팅 언어 단서 → 회상). 모두 직전 장면 없이 / 함께 각각 잰다.
+// 바깥에서 만든 S1(한국어 글에 다른 말 낱말이 튄 것) · R1(기록 경로: 사서 응답 + 원문 → 채팅 언어 단서 → 회상) · R2(한 턴에서 기억 셋). 모두 직전 장면 없이 / 함께 각각 잰다.
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 const root = resolve(process.argv[2] && !process.argv[2].startsWith('-') ? process.argv[2] : fileURLToPath(new URL('..', import.meta.url)));
@@ -485,5 +485,83 @@ await recordSet('R1-JA (기록 경로, 일본어 채팅 · 영어 요약)', {
     ],
     filler: (t) => `真帆 and the traveler strolled past the pier chatting about the ${t}`, fillTopics: ['tide', 'clouds', 'evening', 'breeze'],
     scene: '真帆は桟橋のそばに立ち、夕暮れの潮風を受けていた。旅人は静かに彼女の隣に並んだ。',
+});
+
+// R2 — 한 턴에서 기억 셋: 같은 답(원문)에서 나온 기억들이 저마다 맞는 단서를 받아 제 물음에 1등으로 오는가 (턴 1은 근거 글귀 없음 — 옛 기억 채우기와 같은 조건)
+async function recordTurnSet(label, { chars, turns, filler, fillTopics, scene }) {
+    const a = await runtime();
+    const store = a.getStore();
+    store.turnCounter = 80;
+    store.characters.push(...chars);
+    const assign = a.run('typeof assignTurnCues === "function" ? assignTurnCues : null');
+    const crossLangCues = a.run('crossLangCues'), memoryCueText = a.run('memoryCueText');
+    const all = [];
+    for (const t of turns) {
+        const src = { user: t.user, reply: t.reply };
+        const mems = t.items.map(c => ({ ...memory(c.id, { summary: c.summary, entities: c.entities, hints: c.hints || [], excerpt: c.excerpt || null, turnIndex: t.turn, importance: 0.6 }), said: c.said || '' }));
+        if (assign) { const got = assign(mems, src, store); for (const m of mems) { const cs = got.get(m); if (cs?.length) m.cues = cs; } }
+        else for (const m of mems) { const cs = crossLangCues(m, src, store); if (cs.length) m.cues = cs; }
+        for (const m of mems) delete m.said;
+        store.memories.push(...mems);
+        t.items.forEach((c, i) => all.push({ ...c, m: mems[i] }));
+    }
+    for (let i = 0; i < 16; i++) store.memories.push(memory(`f${i}`, { summary: filler(fillTopics[i % fillTopics.length]), entities: [chars[0].name], turnIndex: 40 + i * 2, importance: 0.5 }));
+    for (const m of store.memories) {
+        m.vec = a.encodeVec(a.embedText(a.memoryIndexText(m)));
+        const ct = memoryCueText(m);
+        m.cvec = ct.length >= 4 ? a.encodeVec(a.embedText(ct)) : '';
+    }
+    let t1 = 0, t3 = 0, s1 = 0, s3 = 0;
+    for (const c of all) {
+        const ids = (await a.retrieveMemories(c.q, [], '')).selected.map(m => m.id);
+        const ids2 = (await a.retrieveMemories(c.q, [], scene)).selected.map(m => m.id);
+        if (ids[0] === c.id) t1++; if (ids.slice(0, 3).includes(c.id)) t3++;
+        if (ids2[0] === c.id) s1++; if (ids2.slice(0, 3).includes(c.id)) s3++;
+        if (verbose) console.log(`  ${c.q} [${c.id}] 단서 ${JSON.stringify(c.m.cues || [])} ${ids.slice(0, 3).join(',')} | ${ids2.slice(0, 3).join(',')}`);
+    }
+    const n = all.length;
+    console.log(`${label}: 장면 없이 1등 ${t1}/${n} · 3등 안 ${t3}/${n} — 장면과 함께 1등 ${s1}/${n} · 3등 안 ${s3}/${n}`);
+}
+await recordTurnSet('R2-KO (한 턴에서 기억 셋, 한국어 채팅 · 영어 요약)', {
+    chars: [{ id: 'c1', name: '유라', aliases: [] }, { id: 'c2', name: '도현', aliases: [] }, { id: 'c3', name: '수빈', aliases: [] }],
+    turns: [
+        { turn: 4, user: '오늘 마을에서 무슨 일이 있었어?',
+            reply: '유라는 제분소에서 낡은 밀가루 자루를 옮기다 발목을 삐었다. 점심 무렵 도현과 우체국 앞에서 사라진 전보를 두고 말다툼을 벌였다. 해 질 녘에는 수빈에게 보라색 털실 뭉치를 선물로 건넸다.',
+            items: [
+                { id: 'ankle', entities: ['유라'], summary: '유라 sprained her ankle while hauling a flour sack at the mill', q: '유라가 제분소에서 발목 삔 일 기억나?' },
+                { id: 'telegram', entities: ['유라', '도현'], summary: '유라 and 도현 argued outside the post office over a missing telegram', q: '도현이랑 우체국 앞에서 전보 때문에 싸운 거' },
+                { id: 'yarn', entities: ['유라', '수빈'], summary: '유라 gifted 수빈 a ball of purple knitting yarn at dusk', q: '수빈이한테 준 털실 무슨 색이었지?' },
+            ] },
+        { turn: 12, user: '밤에는 별일 없었지?',
+            reply: '도현은 온실 천장의 깨진 유리창을 합판으로 임시로 막아 두었다. 수빈은 부엌 찬장 맨 위칸에 약초 팅크 병을 몰래 감춰 놓았다. "비상용으로 숨겨 둔 거야." 자정 무렵 유라는 선착장 끝에서 붉은 신호탄이 오르는 것을 목격했다.',
+            items: [
+                { id: 'glass', entities: ['도현'], summary: '도현 patched the broken greenhouse skylight with plywood', q: '도현이가 온실 유리창 뭘로 막아 뒀어?' },
+                { id: 'tincture', entities: ['수빈'], summary: '수빈 hid a bottle of herbal tincture on the top kitchen cupboard shelf', said: '비상용으로 숨겨 둔 거야', q: '수빈이가 찬장에 숨긴 팅크 병 어디 있어?' },
+                { id: 'flare', entities: ['유라'], summary: '유라 witnessed a red signal flare rising from the end of the jetty at midnight', q: '유라가 선착장에서 본 신호탄 색깔이 뭐였지?' },
+            ] },
+    ],
+    filler: (t) => `유라 and the traveler walked along the lane talking about the ${t}`, fillTopics: ['breeze', 'clouds', 'tea', 'sunset'],
+    scene: '유라는 마을 길목에 서서 저녁노을을 보았다. 여행자가 그녀 옆에 나란히 섰다.',
+});
+await recordTurnSet('R2-JA (한 턴에서 기억 셋, 일본어 채팅 · 영어 요약)', {
+    chars: [{ id: 'c1', name: '陽菜', aliases: [] }, { id: 'c2', name: '蒼太', aliases: [] }, { id: 'c3', name: '美月', aliases: [] }],
+    turns: [
+        { turn: 4, user: '今日は町で何があったの？',
+            reply: '陽菜は古書店で革表紙の星図を安く手に入れた。昼過ぎに蒼太と石橋のたもとで通行証のことで口論になった。夕方には美月から手作りの林檎タルトをもらって喜んだ。',
+            items: [
+                { id: 'starchart', entities: ['陽菜'], summary: '陽菜 bought a leather-bound star chart cheaply at the used bookstore', q: '陽菜が古書店で買った星図ってどんなの？' },
+                { id: 'pass', entities: ['陽菜', '蒼太'], summary: '陽菜 and 蒼太 quarreled by the stone bridge over a travel pass', q: '蒼太と石橋で通行証のことで喧嘩した話' },
+                { id: 'tart', entities: ['陽菜', '美月'], summary: '陽菜 received a homemade apple tart from 美月 in the evening', q: '美月が陽菜にくれた林檎タルト覚えてる？' },
+            ] },
+        { turn: 12, user: '夜はどう過ごした？',
+            reply: '蒼太は物置の錆びた自転車の鎖に油を差して直した。美月は暖炉の煙突から落ちた黒い羽根をガラス瓶に収めた。「縁起物だから取っておくね。」深夜、陽菜は鐘楼の窓から白い合図の煙が上がるのを見た。',
+            items: [
+                { id: 'chain', entities: ['蒼太'], summary: '蒼太 oiled and repaired the rusted bicycle chain in the shed', q: '蒼太が物置で油を差して直した鎖は？' },
+                { id: 'feather', entities: ['美月'], summary: '美月 sealed a black feather fallen from the chimney inside a glass jar', said: '縁起物だから取っておくね', q: '美月がガラス瓶に入れた煙突の羽根どこ？' },
+                { id: 'smoke', entities: ['陽菜'], summary: '陽菜 saw white signal smoke rising from the bell tower window late at night', q: '陽菜が鐘楼の窓から見た合図の煙は何色？' },
+            ] },
+    ],
+    filler: (t) => `陽菜 and the traveler strolled past the square chatting about the ${t}`, fillTopics: ['wind', 'lanterns', 'evening', 'clouds'],
+    scene: '陽菜は石畳の広場で夕風を受けていた。旅人は静かに彼女の隣に立った。',
 });
 

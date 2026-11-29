@@ -174,9 +174,18 @@ export function isNoSpaceCjk(text) {
  */
 const T2S = new Map(`燈灯 裡里 裏里 鑰钥 鎖锁 門门 開开 關关 間间 樓楼 橋桥 車车 馬马 鳥鸟 魚鱼 龍龙 樹树 葉叶 藥药 麵面 餅饼 湯汤 鹽盐 燭烛 煙烟 風风 雲云 電电 霧雾 島岛 嶺岭 廳厅 廟庙 獄狱 劍剑 槍枪 鎧铠 傷伤 醫医 癒愈 殺杀 屍尸 禮礼 約约 諾诺 語语 話话 說说 讀读 寫写 聽听 見见 觀观 買买 賣卖 錢钱 銀银 鐵铁 銅铜 鋼钢 鏡镜 書书 畫画 圖图 這这 誰谁 麼么 嗎吗 個个 們们 為为 與与 從从 對对 給给 讓让 問问 請请 謝谢 許许 願愿 覺觉 發发 髮发 現现 尋寻 歸归 離离 別别 會会 護护 幫帮 綁绑 毀毁 燒烧 滅灭 愛爱 戀恋 歡欢 厭厌 憤愤 淚泪 聲声 樂乐 詞词 紙纸 筆笔 寶宝 環环 鍊链 帶带 傘伞 櫃柜 鐘钟 錶表 歲岁 節节 溫温 熱热 陰阴 晝昼 夢梦 憶忆 舊旧 長长 遠远 輕轻 軟软 強强 貧贫 貴贵 勝胜 戰战 鬥斗 陳陈 張张 劉刘 楊杨 趙赵 黃黄 吳吴 鄭郑 孫孙 馮冯 蘇苏 盧卢 蔣蒋 韓韩 閻阎 顧顾 瑤瑶 嵐岚 衛卫 頭头 臉脸 腳脚 體体 東东 雖虽 機机 處处 號号 員员 學学 習习 題题 實实 驗验 經经 歷历 準准 備备 義义 務务 華华 麗丽 鳳凤 鎮镇 鄉乡 縣县 國国 區区 帳帐 兩两 莊庄 園园 閣阁 盜盗 竊窃 騙骗 謊谎 偽伪 戲戏 劇剧 藝艺 術术 錄录 記记 該该 認认 識识 誤误 試试 訴诉 證证 幾几 塊块 條条 隻只 雙双 頂顶 層层 齊齐 雜杂 難难 親亲 媽妈 爺爷 兒儿 婦妇 師师 傳传 統统 隊队 軍军 將将 營营 職职 業业 價价 貨货 賬账 債债 費费 貸贷 錯错 補补 換换 後后 邊边 進进 過过 還还 運运 達达 遞递 遲迟 適适 選选 連连 涼凉 凍冻 飯饭 飲饮 餓饿 飽饱 雞鸡 豬猪 貓猫 蝦虾 龜龟 蟲虫 鴿鸽 鷹鹰 鶴鹤 獅狮 陽阳 濕湿 漢汉 灣湾 灘滩 礦矿 鍋锅 盤盘 壺壶 繩绳 線线 網网 紅红 綠绿 藍蓝 點点 盞盏 騰腾 總总 廚厨 並并 紮扎 錘锤 衝冲 擊击 鬱郁 蓋盖 鹹咸 聞闻 顏颜 純纯 復复 憐怜 蕭萧 輩辈 歎叹 嘆叹 聯联 擔担 憂忧 驚惊 懼惧 嚇吓 夠够 喚唤 啞哑 鬧闹 賴赖 暫暂 敵敌 揮挥 獲获 誘诱 罰罚 審审 時时 來来 無无 氣气 樣样 種种 當当 應应 動动 結结 斷断 壞坏 懷怀 隱隐 沒没 館馆 鏈链 裝装 續续 終终 際际 報报 謎谜 爐炉 飾饰`.split(' ').map(p => [p[0], p[1]]));
 const HAS_T2S = new RegExp(`[${[...T2S.keys()].join('')}]`);
+// 채팅 단위 — 일본어 채팅에서는 끈다. 일본어 한자(時 · 間 · 結)는 번체와 같은 글자가 많아, 가나 없는 글(한자 단서 · 짧은 물음 "時計")만
+// 간체로 바뀌면 가나가 든 글과 서로 어긋났다. 글 하나가 아니라 채팅으로 정해야 양쪽이 늘 같은 꼴이 된다
+let simpOn = true;
+/** 번체 → 간체 맞추기를 켜고 끈다. 바뀌었으면 true (부르는 쪽이 낱말 캐시를 비운다) */
+export function setSimpMode(on) {
+    if (!!on === simpOn) return false;
+    simpOn = !!on;
+    return true;
+}
 export function toSimp(text) {
     const s = String(text ?? '');
-    if (!HAS_T2S.test(s) || HAS_KANA.test(s)) return s;
+    if (!simpOn || !HAS_T2S.test(s) || HAS_KANA.test(s)) return s;
     let out = '';
     for (const ch of s) out += T2S.get(ch) || ch;
     return out;
@@ -191,9 +200,11 @@ export function wordsOf(text) {
         return raw.flatMap(w => { const m = w.match(LATIN_HANGUL); return !m ? [w] : (m[2].length >= 2 && !LOOSE_TAILS.includes(m[2]) ? [m[1], m[2]] : [m[1]]); });
     }
     const key = toSimp(lower); // 중국어(가나 없음)는 간체로 맞춰 쪼갠다
-    const hit = wordsCache.get(key);
+    // 일본어 채팅에서는 가나 없는 한자 글("時計")도 일본어 분할기로 — 가나가 든 글과 같게 쪼개지게
+    const cacheKey = simpOn ? key : `ja\u0000${key}`;
+    const hit = wordsCache.get(cacheKey);
     if (hit) return hit;
-    const sg = segmenter(HAS_KANA.test(key) ? 'ja' : 'zh');
+    const sg = segmenter(!simpOn || HAS_KANA.test(key) ? 'ja' : 'zh');
     let out;
     if (sg) {
         out = [];
@@ -202,7 +213,7 @@ export function wordsOf(text) {
     // 짧은 글만 담는다(긴 글은 기억 · 대화별 캐시가 따로 있다). 넘치면 통째로 비우지 않고 오래된 것부터 조금씩
     if (lower.length <= 400) {
         if (wordsCache.size >= 4000) { let drop = 800; for (const k of wordsCache.keys()) { wordsCache.delete(k); if (--drop <= 0) break; } }
-        wordsCache.set(key, out);
+        wordsCache.set(cacheKey, out);
     }
     return out;
 }
@@ -251,10 +262,11 @@ export function enStems(word) {
     // 겹친 닿소리를 하나로 줄였으면(running → run) -e 꼴을 내지 않는다 ("rune · stope" 같은 엉뚱한 말이 생긴다).
     // -e는 홀소리 + 닿소리 하나(hid → hide, escap → escape)이거나 rg · nc · rs · nv(forg → forge, danc → dance)로 끝날 때만 ("working → worke"가 되지 않게)
     // -ing 앞의 ng(sing · bring)에는 -e를 붙이지 않는다 ("singing → singe"). change · arrange 같은 -ange · -unge는 둘 다
-    const needsE = (r) => /(?:[aeiouy][bcdfghjklmnpqrstvwxz]|[rl]g|[aeou]ng|[rn]c|[rln]s|[rn]v)$/.test(r) && !/[aeiouy]{2}[bcdfghjklmnpqrstvwxz]$/.test(r);
+    // w · x로 끝나는 줄기(show · fix)에는 -e가 없다. c는 rc(force) · 홀소리+nc(dance)만 — sync는 아니다
+    const needsE = (r) => /(?:[aeiouy][bcdfghjklmnpqrstvz]|[rl]g|[aeou]ng|rc|[aeiou]nc|[rln]s|[rn]v)$/.test(r) && !/[aeiouy]{2}[bcdfghjklmnpqrstvz]$/.test(r);
     // -e 꼴만 내는 경우: 영어 낱말은 v · c · rg · lg로 끝나지 않고(lov → love, danc → dance), 닿소리를 겹쳐 쓰지 않은 한 음절 줄기는
     // 거의 늘 끝의 e가 빠진 것이다 (hoping → hope, scared → scare — "hop · scar"는 hopping · scarred로 쓴다)
-    const onlyE = (r) => /(?:[vc]|[rl]g)$/.test(r) || /^[bcdfghjklmnpqrstvwxz]{0,3}[aeiou][bcdfghjklmnpqrstvz]$/.test(r);
+    const onlyE = (r) => /(?:v|[aeiou]c|[aeiou]nc|[rl]g)$/.test(r) || /^[bcdfghjklmnpqrstvwxz]{0,3}[aeiou][bcdfghjklmnpqrstvz]$/.test(r);
     const emit = (r0) => {
         const r = undouble(r0);
         if (!/[aeiouy]/.test(r)) return;
@@ -456,6 +468,98 @@ export const isStopWord = (w) => { const lw = String(w || '').toLowerCase(); ret
  *  · 대명사·접속어·흔한 서술어로 시작하거나 끝나는 조각, 인물 이름, 더 긴 표현에 그대로 든 짧은 조각은 뺀다.
  *  · 같은 횟수면 긴 표현이 위로 온다 — 길수록 우연이 아니라 버릇이다.
  */
+/*
+ * 채팅 말 단서 고르기 전용 — 한국어 낱말 하나가 이름씨(찾을 만한 말)인가, 용언 활용형인가 (사전 없이).
+ * 회상의 낱말 축 · 벡터(verbStems · stemSet)는 건드리지 않는다. 조사는 받침과 맞을 때만 뗀다
+ * ("바다 · 지도 · 사과 · 가을"의 끝 글자는 조사가 아니다 — 받침 없는 말 뒤의 '을 · 이 · 과'는 없는 꼴이다).
+ */
+const KO_CASE_MULTI = [
+    ['에게서', 0], ['한테서', 0], ['으로부터', 1], ['이라고', 1], ['에서는', 0], ['에서도', 0], ['에게는', 0],
+    ['까지는', 0], ['부터는', 0], ['에서', 0], ['에게', 0], ['한테', 0], ['께서', 0], ['으로', 3],
+    ['에게도', 0], ['한테는', 0], ['한테도', 0], ['으로는', 3], ['으로도', 3], ['보다는', 0], ['에는', 0], ['에도', 0], ['에만', 0], ['에선', 0],
+    ['와는', 2], ['과는', 1], ['와도', 2], ['과도', 1], ['로는', 2], ['로도', 2],
+    ['까지', 0], ['부터', 0], ['처럼', 0], ['보다', 0], ['라고', 2], ['이랑', 1], ['하고', 0], ['마다', 0], ['이나', 1], ['라도', 2],
+]; // 0 받침 무관 · 1 받침 있는 말 뒤 · 2 받침 없는 말 뒤 · 3 받침 있는 말 뒤(ㄹ 받침 제외)
+const KO_KEEP_I_NOUN = /(?:고양이|호랑이|부엉이|거북이|어린이|목걸이|귀걸이|손잡이|떡볶이|개구리|꾀꼬리)$/;
+const KO_TWO_I_NOUN = new Set(['종이', '길이', '높이', '깊이', '넓이', '놀이', '먹이', '벌이', '풀이', '살이', '맞이', '몰이']);
+const KO_VERB_END_LONG = /(?:면서|려고|으려고|도록|지만|는데|더니|니까|으니까|거든|잖아|구나|더라|던가|던지|는지|을까|을지|다면|다며|다고|다는|다가|느라|려다|자마자|더라도|려니|는걸|는구나|는군|는대|는래)$/;
+const KO_VERB_EU_END = /(?:으면|으니|으며|으나|으므로|을수록|으려)$/;
+// 겹받침 · 용언에 흔한 받침 (ㄲ ㄳ ㄵ ㄶ ㄷ ㄺ ㄻ ㄼ ㄽ ㄾ ㄿ ㅀ ㅄ ㅆ ㅈ ㅊ ㅋ ㅌ ㅍ ㅎ)
+const KO_JONG_VERB = new Set([2, 3, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 18, 20, 22, 23, 24, 25, 26, 27]);
+const KO_PASSIVE_JI = /(?:어|아|여|워|해|서|너|라|겨|혀|려|켜|꺼|써|떠|퍼|커|세|되)(?:진|질|져|졌|지는|지고|지면|지며|지게|지다|지니)$/;
+const KO_COMP_VERB = /(?:돌아|들어|올라|내려|지나|다가|따라|뛰어|걸어|달려|날아|찾아|받아|잡아|끌어|밀어|열어|닫아|집어|넘어|건너|바라|지켜|쳐다|빼앗|훔쳐|숨겨|감춰|빌려|건네|남겨|버려|찢어|깨뜨)(?:가|간|갈|갔|오|온|올|왔|보|본|볼|봤|주|준|줄|줬|두|둔|둘|뒀|놓|낸|낼|내|났|나|난|날|서|선|설|앉|들|든|지|진|질|버리|버린|버릴)(?:지|고|면|며|게|는|다|어|아|니|나|자)?$/;
+const KO_B_IRREG_WO = /(?:어|아|여|거|서|러|두|외|괴|고|반|즐|그|부|까|무|가|새|따|귀|우|미|려|마)(?:워|워서|워도|워요|워하)$/;
+const KO_B_IRREG_UN = /(?:거|서|러|두|외|괴|고|반|즐|그|까|새|려|마|가|다)(?:운|울)$/;
+const KO_WO_LOAN = /(?:샤워|타워|파워|플라워|^가운|목욕가운|실내가운|타운|카운트다운|록다운|셧다운)$/; // "가운"은 그 낱말일 때만 — "차가운"은 형용사
+const KO_HA_DO_END = /(?:하는|되는|하고|되고|하며|되며|하면|되면|하게|되게|하지|되지|된|될|스러운|스러워|스럽게|로운|로워|롭게|다운|다워|답게)$/;
+const KO_GE_NOUN = /(?:가게|무게|집게|꽃게|대게|참게|털게)$/;
+const KO_RIEUL_EO_NOUN = new Set(['활어', '발아']);
+// 뒤 낱말이 매인 이름씨 그 자체(+ 조사)일 때만 — "어릴 때 · 갈 수 · 먹을 것". "등불 때문에 · 은반지를 건넸다"는 아님
+const KO_ADNOM_NEXT = /^(?:때|적|것|거|걸|건|게|수|줄|듯|뿐|만큼|정도|뻔|채|리)(?:[은는이가을를도만에]|부터|까지|에도|에는|야|예요|이다|였다|이야|이었다|이지|처럼)?$/;
+const KO_NEUN_STEM = /(?:하|되|오|가|주|두|보|쓰|치|타|자|서|나|지|쉬|뛰|피|끼|드|부|사|파|흐르|부르|모르|오르|내리|기다리|만드|흔들리|울리|떨리|열리|닫히|잡히|먹히|보이|들리|쓰이|놓이|쌓이|바뀌|남기|숨기|맡기|지키|다치|들키|태우|키우|배우|던지|버리|살리|알리|올리|돌리|불리|흘리|말리|달리|밀리|끌리|풀리|잘리|깔리|뚫리|걸리|팔리)는$/;
+const koJong = (ch) => { const c = ch ? ch.charCodeAt(0) - 0xAC00 : -1; return c >= 0 && c < 11172 ? c % 28 : -1; };
+const koCondOk = (j, cond) => cond === 0 || (cond === 1 && j > 0) || (cond === 2 && j === 0) || (cond === 3 && j > 0 && j !== 8);
+/** 단서 고르기 전용: 한국어 낱말이 용언 활용형인가 (next: 바로 뒤 낱말 — "어릴 때") */
+export function isKoCueVerb(word, next = '') {
+    const w = String(word || '').toLowerCase();
+    if (!/^[가-힣]{2,}$/.test(w)) return false;
+    if (verbStems(w).length) return true;
+    const len = w.length;
+    if (KO_VERB_END_LONG.test(w)) return true;
+    if (len >= 3 && KO_VERB_EU_END.test(w)) { const tail = w.match(KO_VERB_EU_END)[0]; if (koJong(w[len - tail.length - 1]) > 0) return true; }
+    // 두 글자: 겹받침 · 용언에 흔한 받침 + 고/며/게/지/어/아 ("갖고 · 읽고 · 넓게 · 믿어" — "앞면 · 겉면"은 아님)
+    if (len === 2 && /[고며게지어아]$/.test(w) && KO_JONG_VERB.has(koJong(w[0]))) return true;
+    // ㄹ 받침 + 어/아 ("걸어 · 열어 · 울어 · 알아")
+    if (!KO_RIEUL_EO_NOUN.has(w) && /^[가-힣][어아](?:서|도|야|요)?$/.test(w) && koJong(w[0]) === 8) return true;
+    if (len >= 3 && KO_PASSIVE_JI.test(w)) return true; // 찢어진 · 부서진 · 사라진
+    if (len >= 3 && KO_COMP_VERB.test(w)) return true; // 돌아가지 · 바라보는 · 찾아낸
+    if (len >= 3 && !KO_WO_LOAN.test(w) && (KO_B_IRREG_WO.test(w) || KO_B_IRREG_UN.test(w))) return true; // 무서워 · 차가운
+    if (len >= 3 && KO_HA_DO_END.test(w)) return true; // 조용하게 · 오래된
+    if (len >= 3 && w.endsWith('게') && !KO_GE_NOUN.test(w)) return true; // 서툴게
+    if (len >= 3 && w.endsWith('히')) return true; // 조용히 · 꼼꼼히 · 천천히 (어찌씨)
+    // 받침 뒤 '-는'은 조사일 수 없다(조사는 '은') — 동사의 매김꼴 ("먹는 · 웃는")
+    if (w.endsWith('는') && koJong(w[len - 2]) > 0) return true;
+    if (len >= 3 && KO_NEUN_STEM.test(w)) return true; // 만드는 · 기다리는
+    if (next && koJong(w[len - 1]) === 8 && KO_ADNOM_NEXT.test(String(next))) return true; // 어릴 때 · 갈 수
+    return false;
+}
+/** 단서 고르기 전용: 받침에 맞는 조사만 떼고 이름씨다움 점수를 준다 — null이면 단서로 쓰지 않는다 */
+export function evalKoCue(word, next = '', { skipSet = null, softEnd = /(?:고|면|며|서|게|히|도록|지만|는데|려고)$/ } = {}) {
+    const w = String(word || '').toLowerCase();
+    if (!/^[가-힣]{2,}$/.test(w)) return null;
+    if (isStopWord(w) || skipSet?.has(w) || isKoCueVerb(w, next)) return null;
+    const len = w.length;
+    for (const [p, cond] of KO_CASE_MULTI) {
+        if (!w.endsWith(p)) continue;
+        const r = w.slice(0, -p.length);
+        if (!r || !koCondOk(koJong(r[r.length - 1]), cond)) continue;
+        if (r.length < 2) return null; // 한 글자 말 + 조사("문에서 · 손으로")는 단서로 약하다
+        if (isStopWord(r) || skipSet?.has(r) || isKoCueVerb(r, next)) return null;
+        return { key: r, score: 2 };
+    }
+    const last = w[len - 1], prevJ = koJong(w[len - 2]);
+    if (len >= 3) {
+        const r = w.slice(0, -1);
+        const isCase = ((last === '은' || last === '을' || last === '과') && prevJ > 0)
+            || (last === '이' && prevJ > 0 && !KO_KEEP_I_NOUN.test(w))
+            || ((last === '는' || last === '를' || last === '가' || last === '와' || last === '랑') && prevJ === 0)
+            || (last === '로' && (prevJ === 0 || prevJ === 8))
+            || last === '에' || last === '의' || last === '도' || last === '만';
+        if (isCase) {
+            if (isStopWord(r) || skipSet?.has(r) || isKoCueVerb(r, next)) return null;
+            return { key: r, score: 2 };
+        }
+    } else {
+        // 두 글자: 한 글자 말 + 조사("속에 · 손을 · 낡은 · 손이 · 실로")만 빼고, 두 글자 이름씨("지도 · 바다 · 사과 · 가을 · 종이")는 그대로
+        if (last === '에') return null;
+        if ((last === '은' || last === '을') && prevJ > 0) return null;
+        if ((last === '는' || last === '를') && prevJ === 0) return null;
+        if (last === '이' && prevJ > 0 && !KO_TWO_I_NOUN.has(w)) return null;
+        if (last === '로' && prevJ === 8 && w !== '철로') return null;
+    }
+    return { key: w, score: softEnd.test(w) ? -1 : 0 };
+}
+
 export function findRepeatedPhrases(replies, { minShare = 0.2, minReplies = 3, max = 24, names = [] } = {}) {
     const docs = (replies || []).map(r => String(r ?? '')).filter(r => r.trim());
     if (docs.length < minReplies) return [];
