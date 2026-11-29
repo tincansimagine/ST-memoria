@@ -1,3 +1,5 @@
+// Memoria — Copyright (c) 2026 tincansimagine. All rights reserved.
+// 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고.
 /**
  * 장면 정리 — 이야기 밖 대화, 서로 부르는 말과 누가 한 말인지, 작중 기한, 장면 인물의 지금 모습.
  * 모두 순수 함수 (화면·저장소에 의존하지 않고 모델도 부르지 않는다).

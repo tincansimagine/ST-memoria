@@ -1,3 +1,5 @@
+// Memoria — Copyright (c) 2026 tincansimagine. All rights reserved.
+// 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고.
 /**
  * Memoria 이야기 보기 — 서고를 그림으로 그린다. 문자열(HTML·SVG)만 만들고 화면은 건드리지 않는다.
  * 좁은 화면(휴대폰)을 기준으로 짠다: 모든 그림은 폭에 맞춰 줄어들고, 읽는 방향은 세로다.

@@ -1,8 +1,10 @@
+// Memoria — Copyright (c) 2026 tincansimagine. All rights reserved.
+// 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고.
 // 검사의 순수한 부분 — 모델을 부르지 않는다:
 // 어긋난 곳의 근거 확인, 「지금」 쪽 바로잡기 메모, 요약의 범위 · 날짜 · 이름 점검과 그 자리 고치기, 채점 · 수정 답 읽기.
 // 서고(store)와 채팅(chat)은 메모리아의 모양 그대로 받는다. 메시지 번호는 실리태번의 메시지 번호(#0부터)다.
 import { parseRecord } from './scene-engine.mjs';
-import { looksRefused } from './craft-engine.mjs';
+import { seemsRefusal } from './craft-engine.mjs';
 
 // ════════ 설정 읽기 ════════
 /** 어긋난 곳 검사 방식 — 답변마다(replyCheck)와 묶어서(batch)는 함께 켜지지 않는다: 옛 토글이 켜져 있으면 늘 답변마다 */
@@ -294,7 +296,7 @@ export function readRepair(reply, clean) {
 export function repairBad(before, after, weak = false) {
     const b = String(before || '').trim(), a = String(after || '').trim();
     if (!a) return 'empty';
-    if (looksRefused(a) && !/(?:^|\n)\s*(?:WHEN|PLOT|SHIFTS|OPEN)\s*[:：]/i.test(a)) return 'refused';
+    if (seemsRefusal(a) && !/(?:^|\n)\s*(?:WHEN|PLOT|SHIFTS|OPEN)\s*[:：]/i.test(a)) return 'refused';
     if (weak) return a.length >= Math.max(80, b.length) ? '' : 'shrunk';
     if (a.length < b.length * 0.7) return 'shrunk';
     const was = parseRecord(b), now = parseRecord(a);

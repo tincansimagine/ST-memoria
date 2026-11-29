@@ -1,3 +1,5 @@
+// Memoria — Copyright (c) 2026 tincansimagine. All rights reserved.
+// 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고.
 /**
  * Memoria 보조 엔진 — 화면·실리태번에 의존하지 않는 순수 함수.
  *
@@ -595,7 +597,7 @@ export function evalKoCue(word, next = '', { skipSet = null, softEnd = /(?:고|�
     return { key: w, score: softEnd.test(w) ? -1 : 0 };
 }
 
-export function findRepeatedPhrases(replies, { minShare = 0.2, minReplies = 3, max = 24, names = [] } = {}) {
+export function collectEchoPhrases(replies, { minShare = 0.2, minReplies = 3, max = 24, names = [] } = {}) {
     const docs = (replies || []).map(r => String(r ?? '')).filter(r => r.trim());
     if (docs.length < minReplies) return [];
     const need = Math.max(minReplies, Math.ceil(docs.length * minShare));
@@ -719,19 +721,19 @@ export const BUNDLE_EXCLUDED = Object.freeze([
 
 const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 
-export function bundleKeys(defaults) {
+export function bundleFieldKeys(defaults) {
     return Object.keys(defaults).filter(k => !BUNDLE_EXCLUDED.includes(k));
 }
 
 /** 지금 설정에서 세트에 들어갈 값만 뽑는다 */
 export function pickBundleValues(settings, defaults) {
     const out = {};
-    for (const k of bundleKeys(defaults)) if (settings[k] !== undefined) out[k] = clone(settings[k]);
+    for (const k of bundleFieldKeys(defaults)) if (settings[k] !== undefined) out[k] = clone(settings[k]);
     return out;
 }
 
 function applyValues(settings, values, defaults) {
-    for (const k of bundleKeys(defaults)) {
+    for (const k of bundleFieldKeys(defaults)) {
         if (values && values[k] !== undefined) settings[k] = clone(values[k]);
     }
 }
@@ -819,7 +821,7 @@ export function parseBundleFile(text, defaults) {
     try { data = JSON.parse(String(text ?? '').replace(/^﻿/, '')); } catch { return null; }
     if (!data || data.memoriaBundle !== 1 || !data.values || typeof data.values !== 'object') return null;
     const values = {};
-    for (const k of bundleKeys(defaults)) {
+    for (const k of bundleFieldKeys(defaults)) {
         const v = data.values[k];
         if (v === undefined) continue;
         const d = defaults[k];
@@ -967,7 +969,7 @@ export function splitClosedLine(raw) {
  * echoed: 최근 답변이 이미 이 기억을 써먹었다 — 한 번 더 깎는다 (또 꺼낼 이유가 없다).
  * 반환: 점수에 곱할 값 (0~1]
  */
-export function recallCooldown(history, id, { before = Infinity, direct = false, echoed = false, span = 3, step = 0.72 } = {}) {
+export function recallRest(history, id, { before = Infinity, direct = false, echoed = false, span = 3, step = 0.72 } = {}) {
     let runs = 0;
     for (const h of (history || []).filter(h => (h?.at ?? -1) < before).slice(-span)) {
         if ((h.ids || []).includes(id)) runs++;
@@ -1094,7 +1096,7 @@ export function roughTokens(text) {
 }
 
 /** usage: { day, tasks: { record: { calls, in, out }, ... } } — 날짜가 바뀌면 새로 센다. 반환: 갱신된 usage */
-export function noteUsage(usage, task, input, output, day) {
+export function tallyUsage(usage, task, input, output, day) {
     const next = usage && usage.day === day ? usage : { day, tasks: {} };
     const row = next.tasks[task] || (next.tasks[task] = { calls: 0, in: 0, out: 0 });
     row.calls += 1;
@@ -1334,7 +1336,7 @@ const REFUSAL_RE = new RegExp([
   "(?:抱歉|对不起|很遗憾)[^。\\n]{0,24}(?:无法|不能)",
   "我(?:无法|不能)(?:协助|帮助|继续|提供|完成|生成|总结)"
 ].join("|"), "i");
-function looksRefused(text, max = 1200) {
+function seemsRefusal(text, max = 1200) {
   const s = String(text ?? "").trim();
   return !!s && s.length <= max && REFUSAL_RE.test(s);
 }
@@ -1442,7 +1444,7 @@ export {
   crossScriptSame,
   ensembleLabel,
   looksBlocked,
-  looksRefused,
+  seemsRefusal,
   pickPledgesToCheck,
   pickTranscript,
   romanize,
@@ -1512,6 +1514,9 @@ export function splitPair(raw) {
     return p.length === 2 ? { from: p[0], to: p[1], both: false } : null;
 }
 
+// 파이썬처럼 쓴 참 · 거짓 · 없음 → JSON
+const PY_WORDS = { True: 'true', False: 'false', None: 'null' };
+
 /**
  * 어긋난 JSON을 손본 판들 — 원문 그대로 읽히지 않을 때만 차례로 써 본다 (앞의 것일수록 덜 건드린다).
  * 1) 끝에 남은 쉼표  2) 따옴표 없는 키 · 파이썬 값(True/False/None) · 객체 사이에 빠진 쉼표  3) 둥근 따옴표
@@ -1522,7 +1527,7 @@ export function jsonRepairVariants(text) {
     const noTrailing = t.replace(/,\s*([\]}])/g, '$1');
     const keyed = noTrailing
         .replace(/([{,]\s*)([A-Za-z_][A-Za-z0-9_]*)\s*:/g, '$1"$2":')
-        .replace(/:\s*True\b/g, ': true').replace(/:\s*False\b/g, ': false').replace(/:\s*None\b/g, ': null')
+        .replace(/:\s*(True|False|None)\b/g, (_, w) => `: ${PY_WORDS[w]}`)
         .replace(/}\s*\n\s*{/g, '},\n{');
     const straight = keyed.replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
     const out = [];
@@ -1599,7 +1604,7 @@ export function bondKindOf(text, given = '') {
  * 사이에 요약된 턴이 끼어 있으면 다른 구간으로 나눈다. voids(일부러 지운 구간)에 드는 턴은 manual로 따로 묶는다.
  * 반환: [{ fromTurn, toTurn, turns, manual }]
  */
-export function summaryGaps({ turnIndexes = [], spans = [], coveredTurn = 0, voids = [] } = {}) {
+export function summaryHoles({ turnIndexes = [], spans = [], coveredTurn = 0, voids = [] } = {}) {
     const end = Number(coveredTurn) || 0;
     if (end < 1) return [];
     const ranges = (spans || []).filter(s => s && Number(s.toTurn) >= Number(s.fromTurn)).map(s => [Number(s.fromTurn), Number(s.toTurn)]);
@@ -1797,7 +1802,7 @@ export function readTies(raw) {
  * 장면에 함께 있는 사람들끼리의 가장 최근 마음. 변화 기록(감정 · 관계) 가운데 그 둘 사이의 가장 늦은 것을 쓰고, 변화 기록이 없으면 사이 이름을 쓴다.
  * inScene: 그 이름이 지금 장면에 있는가. 늦게 적힌 것부터 max 줄
  */
-export function latestFeelings(shifts, bonds, inScene, key = tieNorm, max = 3) {
+export function recentHeartLines(shifts, bonds, inScene, key = tieNorm, max = 3) {
     const rows = new Map();
     for (const s of shifts || []) {
         if ((s.kind !== 'emotion' && s.kind !== 'relationship') || !s.toward || !s.to || !inScene(s.who) || !inScene(s.toward)) continue;

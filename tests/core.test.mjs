@@ -1,3 +1,5 @@
+// Memoria — Copyright (c) 2026 tincansimagine. All rights reserved.
+// 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runtime, memory } from './runtime.mjs';
@@ -270,7 +272,7 @@ test('the latest status bar is carried into Scene Now and stamps the turn; side 
     const packet = (await a.buildPacketWithinBudget('병동', null)).text;
     assert.match(packet, /## Scene Now — latest status bar: 오후 8:15 12월 9일 \(목\) · 호그와트 → 병동 · 눈발, -1°C/);
     assert.doesNotMatch(packet, /퀴즈쇼/);
-    assert.equal(a.run('statusHistory')().length, 1);
+    assert.equal(a.run('statusTrail')().length, 1);
     a.getSettings().statusMode = 'off';
     assert.doesNotMatch((await a.buildPacketWithinBudget('병동', null)).text, /latest status bar/);
 });
@@ -285,9 +287,9 @@ test('QR results are sorted into side pieces by the pause wording of their promp
         { is_user: true, mes: '<System>Pause the roleplay. Quiz time.</System>', name: '여행자' },
         { is_user: false, mes: '퀴즈! 등대는 몇 층일까요? 정답을 맞혀 보세요.', name: '아리아' },
     );
-    a.run('lastQuietPrompt = { text: "<System>STOP the role-play and write a horoscope</System>", at: Date.now() }');
+    a.run('quietAsk = { says: "<System>STOP the role-play and write a horoscope</System>", when: Date.now() }');
     assert.equal(tag(1, 'command'), true);
-    a.run('lastQuietPrompt = { text: "Skip three days ahead and continue the scene.", at: Date.now() }');
+    a.run('quietAsk = { says: "Skip three days ahead and continue the scene.", when: Date.now() }');
     assert.equal(tag(2, 'command'), false, 'a scene-skip QR is story');
     assert.equal(tag(4, 'normal'), true, 'the reply to a pause message is a side piece');
     assert.equal(a.context.chat[3].extra.memoria_side, true);

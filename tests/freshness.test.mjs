@@ -1,7 +1,9 @@
+// Memoria — Copyright (c) 2026 tincansimagine. All rights reserved.
+// 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runtime, memory } from './runtime.mjs';
-import { recallCooldown, pushRecallHistory, splitClosedLine, isEndedValue } from '../craft-engine.mjs';
+import { recallRest, pushRecallHistory, splitClosedLine, isEndedValue } from '../craft-engine.mjs';
 
 async function app() {
     const a = await runtime();
@@ -13,14 +15,14 @@ const withVec = (a, m) => ({ ...m, vec: a.encodeVec(a.embedText(a.memoryIndexTex
 
 test('recall cooldown: repeats sink, a direct mention does not, and a rewrite never counts itself', () => {
     const history = [{ at: 3, ids: ['a'] }, { at: 5, ids: ['a', 'b'] }, { at: 7, ids: ['a'] }];
-    assert.equal(recallCooldown([], 'a'), 1);
-    assert.equal(recallCooldown(history, 'c'), 1);
-    assert.ok(recallCooldown(history, 'a') < recallCooldown(history, 'b'));
-    assert.ok(recallCooldown(history, 'a') < 0.4);
-    assert.ok(recallCooldown(history, 'a', { echoed: true }) < recallCooldown(history, 'a'));
-    assert.equal(recallCooldown(history, 'a', { direct: true }), 0.9);
+    assert.equal(recallRest([], 'a'), 1);
+    assert.equal(recallRest(history, 'c'), 1);
+    assert.ok(recallRest(history, 'a') < recallRest(history, 'b'));
+    assert.ok(recallRest(history, 'a') < 0.4);
+    assert.ok(recallRest(history, 'a', { echoed: true }) < recallRest(history, 'a'));
+    assert.equal(recallRest(history, 'a', { direct: true }), 0.9);
     // 7번 답변을 다시 쓰는 중이면 7번에 실린 몫은 세지 않는다
-    assert.ok(recallCooldown(history, 'a', { before: 6 }) > recallCooldown(history, 'a'));
+    assert.ok(recallRest(history, 'a', { before: 6 }) > recallRest(history, 'a'));
 
     let h = pushRecallHistory([], 3, ['a', 'a']);
     h = pushRecallHistory(h, 5, ['b']);
@@ -60,7 +62,7 @@ test('a memory injected turn after turn steps back, and returns when the user ra
     assert.equal((await order('등대 문'))[0], 'ring', 'the repeated memory yields its place');
     assert.equal((await order('그날 문이 밤새 열려 있었지?'))[0], 'door', 'asking about it brings it straight back');
 
-    a.getSettings().recallCooldown = false;
+    a.getSettings().recallRest = false;
     assert.deepEqual(await order('등대 문'), base);
 });
 
@@ -305,11 +307,11 @@ test('a status value with an invented figure is not filed; the scene clock and g
 });
 
 test('usage is counted per task and resets with the day', async () => {
-    const { noteUsage, usageTotals, roughTokens } = await import('../craft-engine.mjs');
+    const { tallyUsage, usageTotals, roughTokens } = await import('../craft-engine.mjs');
     assert.equal(roughTokens('가나다 abcd'), 4);
-    let u = noteUsage(null, 'record', '가'.repeat(100), '나'.repeat(10), '2026-01-01');
-    u = noteUsage(u, 'light', 'abcd'.repeat(10), '', '2026-01-01');
+    let u = tallyUsage(null, 'record', '가'.repeat(100), '나'.repeat(10), '2026-01-01');
+    u = tallyUsage(u, 'light', 'abcd'.repeat(10), '', '2026-01-01');
     assert.deepEqual(usageTotals(u), { calls: 2, in: 110, out: 10 });
-    u = noteUsage(u, 'record', '가', '나', '2026-01-02');
+    u = tallyUsage(u, 'record', '가', '나', '2026-01-02');
     assert.deepEqual(usageTotals(u), { calls: 1, in: 1, out: 1 });
 });

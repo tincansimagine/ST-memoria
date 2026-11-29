@@ -1,4 +1,6 @@
 // @ts-nocheck
+// Memoria — Copyright (c) 2026 tincansimagine. All rights reserved.
+// 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고.
 /// <reference types="jquery" />
 /// <reference types="toastr" />
 
@@ -42,7 +44,7 @@ import { NARRATOR_PERSPECTIVE, isSharedPerspective, hasChatPerspective, resolveP
 import { showArchiveLibrary } from './library-ui.mjs';
 import * as Ties from './ties-engine.mjs';
 import { yeonHtml, yeonView, tiePickerHtml, typeChipsHtml, typeName, clampZoom } from './yeon-view.mjs';
-import { withDeadline, parsePhraseList, stripPhrases, hasPhrase, findRepeatedPhrases, wordStem, looseStem, pickBundleValues, resolveBundleName, switchBundle, saveBundle, deleteBundle, renameBundle, exportBundle, parseBundleFile, diffStableEntries, shouldRefreeze, createActivityLog, findRivalExtensions, splitClosedLine, sleepStaleThreads, pickPledges, stripOpenLines, THREAD_KINDS, recallCooldown, pushRecallHistory, isEndedValue, ungroundedFigures, roughTokens, noteUsage, usageTotals, groundedIn, soundsHedged, noteThreadSightings, threadTouched, rareQueryWords, findConflicts, looksRefused, looksBlocked, strayHidden, pickTranscript, transcriptTerms, crossScriptPairs, crossScriptSame, pickPledgesToCheck, ensembleLabel, firstOf, listOf, joinValue, clampScore, splitPair, jsonRepairVariants, normalizeRecordLabels, BOND_KINDS, bondKindOf, summaryGaps, spanWindows, TIC_TYPES, readTicPicks, keptMilestones, sameTrait, mergeTraits, startsWithFieldLabel, looksLikeAlias, looksLikeAge, storyOnly, endsMidSentence, mergeLoss, sameText, cardVoicesMany, contentWords, verbStems, conceptTags, wordsOf, jaStems, cjkStop, enStems, enStop, isNoSpaceCjk, toSimp, isStopWord, evalKoCue, setSimpMode, adnominalStems } from './craft-engine.mjs';
+import { withDeadline, parsePhraseList, stripPhrases, hasPhrase, collectEchoPhrases, wordStem, looseStem, pickBundleValues, resolveBundleName, switchBundle, saveBundle, deleteBundle, renameBundle, exportBundle, parseBundleFile, diffStableEntries, shouldRefreeze, createActivityLog, findRivalExtensions, splitClosedLine, sleepStaleThreads, pickPledges, stripOpenLines, THREAD_KINDS, recallRest, pushRecallHistory, isEndedValue, ungroundedFigures, roughTokens, tallyUsage, usageTotals, groundedIn, soundsHedged, noteThreadSightings, threadTouched, rareQueryWords, findConflicts, seemsRefusal, looksBlocked, strayHidden, pickTranscript, transcriptTerms, crossScriptPairs, crossScriptSame, pickPledgesToCheck, ensembleLabel, firstOf, listOf, joinValue, clampScore, splitPair, jsonRepairVariants, normalizeRecordLabels, BOND_KINDS, bondKindOf, summaryHoles, spanWindows, TIC_TYPES, readTicPicks, keptMilestones, sameTrait, mergeTraits, startsWithFieldLabel, looksLikeAlias, looksLikeAge, storyOnly, endsMidSentence, mergeLoss, sameText, cardVoicesMany, contentWords, verbStems, conceptTags, wordsOf, jaStems, cjkStop, enStems, enStop, isNoSpaceCjk, toSimp, isStopWord, evalKoCue, setSimpMode, adnominalStems } from './craft-engine.mjs';
 import { isOocText, looksOocReply, attributeQuote, addressTermsIn, tallyAddress, pickAddressLines, personNowLine } from './stage-engine.mjs';
 import { parseStoryDate, storyDatesOf, isIsoDate, trackerText, trackerLineOf, pickBeats, beatLines, veilLeaks } from './calendar-engine.mjs';
 import { peopleList, matchPerson, personPage, nameSuggestions, planMerge, pairKey, WIPE_KINDS, wipeCounts, NOW_ORDER, strayPeople, mentions } from './people-engine.mjs';
@@ -50,7 +52,7 @@ import { readerSystem, readerUser, readerKey, needsReading, packBatches, replyBu
 import { checkModeOf, checkEveryOf, gradeEveryOf, NOTE_REPLIES, auditHash, sumSecs, whenOf, evidenceRows, readFindings, liveFindings, repliesSince, driftNoteLines, sumChecks, applySumFix, excerptsFor, readGrade, readRepair, repairBad, turnSpans } from './audit-engine.mjs';
 import { FORGOT_CAUSE, FACT_KINDS, pickScenes, readFacts, readReplies, readJudgments, saidBlank, forgotCause } from './forgot-engine.mjs';
 import { KNOW_DIRECTIVE, LEARN_DIRECTIVE, BEATS_DIRECTIVE, FEELING_DIRECTIVE, WHEN_DIRECTIVE, EVIDENCE_DIRECTIVE, THREAD_KIND_NOTE, VOICE_LINES, PLAN_HEAD, VEIL_PROMPT } from './directives.mjs';
-import { findStatusBars, statusOneLine, isPauseDirective, isPauseMessage, buildTimelineRows, filterTimelineRows, timelineMarkdown, timelineCsv, layoutTimelineGraph, verifyIssues, applyVerdicts } from './scene-engine.mjs';
+import { readStatusBars, statusInline, isPauseDirective, isPauseMessage, buildTimelineRows, filterTimelineRows, timelineMarkdown, timelineCsv, layoutTimelineGraph, verifyIssues, applyVerdicts } from './scene-engine.mjs';
 import { heroHtml, pulseSvg, flowHtml, railHtml, tableHtml, bondMapSvg, bondCardsHtml, statusListHtml, bondLegendHtml, bondPeopleHtml, buildChanges, changesHtml } from './story-view.mjs';
 
 const MODULE_NAME = 'memoria';
@@ -361,7 +363,7 @@ const DEFAULT_SETTINGS = Object.freeze({
     stableRefreshTurns: 24,   // 고정 장부를 이 턴 수마다 새로 뜬다 (0 = 달라진 줄이 넘칠 때만)
     styleGuard: true,         // "기록은 사실만 — 문체는 지금 대화를 따른다" 지시
     uiPaper: 'auto',          // 서고 지면 — auto(실리태번 테마의 밝기를 따름) | light | dark
-    recallCooldown: true,     // 회상 쉬어가기 — 앞선 답변들에 연달아 실린 기억은 순서를 미룬다 (직접 꺼내면 그대로 나온다)
+    recallRest: true,     // 회상 쉬어가기 — 앞선 답변들에 연달아 실린 기억은 순서를 미룬다 (직접 꺼내면 그대로 나온다)
     recallQuotes: true,       // 회상에 옛 원문 대사 인용을 싣는다 (옛 말투가 돌아오면 끈다)
     readerLang: 'ko',         // 읽는 말로 보기의 말
     rawRecall: 'off',         // 원문 회상 — 옛일을 되짚는 말일 때만 숨긴 옛 대화에서 그 대목을 한 곳 찾아 싣는다 (모델 호출 없음. 'off' = 끔)
@@ -733,8 +735,9 @@ function isSideMessage(mes) {
     return mode === 'all' && (mes.extra?.type === 'narrator' || mes.extra?.model === 'slash command');
 }
 
-// 직전 조용한 생성(/gen)의 지시문 — 그 결과가 /sendas로 채팅에 들어올 때 막간인지 가린다
-let lastQuietPrompt = null;
+// 직전 조용한 생성(/gen)의 지시문 — 그 결과가 /sendas로 채팅에 들어올 때 막간인지 가린다 (30분 동안만 믿는다)
+let quietAsk = null;
+const QUIET_ASK_TTL = 30 * 60_000;
 
 /** 새로 들어온 메시지를 막간/이야기로 표시한다. 막간이면 true. */
 function tagSideMessage(id, type) {
@@ -743,7 +746,7 @@ function tagSideMessage(id, type) {
     if (typeof mes.extra !== 'object' || !mes.extra) mes.extra = {};
     // OOC 로 물은 말 바로 뒤의 이야기 밖 대답 — 기록하지 않게 표시한다 (모델 호출 없음)
     if (getSettings().skipOoc !== false && mes.extra.memoria_ooc === undefined) {
-        for (let i = id - 1; i >= 0 && i >= id - 3; i--) {
+        for (let i = id - 1; i >= Math.max(0, id - 3); i--) {
             const u = chat[i];
             if (!u || (u.is_system && !u.is_user)) continue;
             if (u.is_user && isOocText(u.mes) && (isOocText(mes.mes) || looksOocReply(mes.mes))) {
@@ -759,12 +762,12 @@ function tagSideMessage(id, type) {
     if (typeof mes.extra.memoria_side === 'boolean') return mes.extra.memoria_side;
     let side = null;
     if (mes.extra.model === 'slash command' && type === 'command') {
-        const recent = lastQuietPrompt && Date.now() - lastQuietPrompt.at < 30 * 60 * 1000 ? lastQuietPrompt : null;
-        if (recent) side = isPauseDirective(recent.text);
-        lastQuietPrompt = null;
+        const ask = quietAsk;
+        quietAsk = null;
+        if (ask && Date.now() - ask.when < QUIET_ASK_TTL) side = isPauseDirective(ask.says);
     } else {
         // "/send <System>롤플을 멈추고…</System> | /trigger": 바로 앞 사용자 메시지가 곧 지시문이다
-        for (let i = id - 1; i >= 0 && i >= id - 3; i--) {
+        for (let i = id - 1; i >= Math.max(0, id - 3); i--) {
             if (!chat[i]?.is_user) continue;
             if (isPauseMessage(chat[i].mes)) {
                 side = true;
@@ -784,14 +787,14 @@ function tagSideMessage(id, type) {
 const statusCache = new WeakMap();
 
 /** 한 메시지의 상태창들 (본문이 바뀌거나 설정이 바뀔 때만 다시 읽는다) */
-function messageStatusBars(mes) {
+function statusBarsOf(mes) {
     const settings = getSettings();
     if (!mes || mes.is_user || settings.statusMode === 'off' || isSideMessage(mes)) return [];
     const key = `${settings.statusMode}|${settings.statusPattern}`;
     let hit = statusCache.get(mes);
     if (!hit || hit.mes !== mes.mes || hit.key !== key) {
         let bars = [];
-        try { bars = findStatusBars(mes.mes, { mode: settings.statusMode, pattern: settings.statusPattern }); } catch (e) { console.debug(`[${MODULE_NAME}] 상태창 읽기 실패`, e); }
+        try { bars = readStatusBars(mes.mes, { mode: settings.statusMode, pattern: settings.statusPattern }); } catch (e) { console.debug(`[${MODULE_NAME}] 상태창 읽기 실패`, e); }
         hit = { mes: mes.mes, key, bars };
         statusCache.set(mes, hit);
     }
@@ -799,23 +802,24 @@ function messageStatusBars(mes) {
 }
 
 /** 채팅에서 가장 최근 상태창 (숨겨진 메시지도 본다). before: 이 번호 앞까지만 */
-function latestStatus(before = chat.length) {
-    if (getSettings().statusMode === 'off') return null;
-    const end = Math.min(chat.length, before) - 1;
-    for (let i = end; i >= 0 && i > end - 300; i--) {
-        const bars = messageStatusBars(chat[i]);
-        if (bars.length) return { mesId: i, ...bars[bars.length - 1] };
+function lastStatusBar(before = chat.length) {
+    if ((getSettings().statusMode || 'auto') === 'off') return null;
+    // 최근 300개 안에서 뒤에서부터 — 한 메시지에 여럿이면 마지막 것
+    const top = Math.min(chat.length, before) - 1, floor = Math.max(-1, top - 300);
+    for (let id = top; id > floor; id--) {
+        const found = statusBarsOf(chat[id]);
+        if (found.length) return { mesId: id, ...found.at(-1) };
     }
     return null;
 }
 
 /** 시간·장소·날씨가 바뀐 순서대로 — 최신이 위 */
-function statusHistory(limit = 200) {
+function statusTrail(limit = 200) {
     const out = [];
     let last = '';
     for (let i = 0; i < chat.length; i++) {
-        for (const bar of messageStatusBars(chat[i])) {
-            const line = statusOneLine(bar);
+        for (const bar of statusBarsOf(chat[i])) {
+            const line = statusInline(bar);
             if (!line || line === last) continue;
             last = line;
             out.push({ mesId: i, ...bar });
@@ -894,7 +898,7 @@ function decorateAllChecks() {
     $('#chat .mes').each(function () { decorateCheck(Number($(this).attr('mesid'))); });
 }
 
-async function showCheckIssues(mesId) {
+async function showAuditFindings(mesId) {
     const mes = chat[mesId];
     const c = checkOf(mes);
     if (!c) return;
@@ -2950,7 +2954,7 @@ function profileForTask(task) {
 const KEY_BINDING_RE = /stored key for this connection|select (a )?key again|not approved for this exact api root|select it again|remembered manual connection is unavailable|excludes its custom connection|eligible chat completion key|requires an explicit credential binding|keyless binding|credential binding|cannot carry a credential/i;
 const AUTH_ERROR_RE = /\b401\b|key is required|unauthori[sz]ed|no auth|not authenticated|authentication|invalid[^.]{0,24}(api[\s_-]?)?key|incorrect api key|api key not valid|missing[^.]{0,12}key|no api key|invalid (proxy )?password|wrong password|invalid token|x-api-key/i;
 // 실리태번이 프로필을 갈아 끼우는 동안 잠깐 나는 오류 — 조금 뒤면 사라진다
-const PROFILE_APPLYING_RE = /connection profile is still being applied/i;
+const PROFILE_BUSY_RX = /connection profile is still being applied/i;
 
 function errorText(e) {
     if (!e) return '';
@@ -3060,7 +3064,7 @@ async function callAuxLLMOnce(systemPrompt, userPrompt, opts = {}) {
 const RECORD_SHAPE_RX = /^(?:WHEN|PLOT|SHIFTS|OPEN)\s*:/m;
 function refusedReply(text) {
     const s = String(text ?? '');
-    return looksRefused(s) && !s.includes('{') && !RECORD_SHAPE_RX.test(s);
+    return seemsRefusal(s) && !s.includes('{') && !RECORD_SHAPE_RX.test(s);
 }
 
 /** 막혔을 때 대신 쓸 연결 프로필 — 고르지 않았거나, 지워졌거나, 이 작업이 원래 쓰는 연결과 같으면 '' */
@@ -3082,7 +3086,7 @@ function loadUsage() {
 }
 function recordUsage(task, input, output) {
     const day = new Date().toLocaleDateString('sv-SE'); // YYYY-MM-DD (현지 날짜)
-    usageToday = noteUsage(loadUsage(), task, input, output, day);
+    usageToday = tallyUsage(loadUsage(), task, input, output, day);
     try { globalThis.localStorage?.setItem(USAGE_KEY, JSON.stringify(usageToday)); } catch { /* 저장 못 해도 세는 데는 지장 없다 */ }
 }
 const koCount = (n) => (n >= 10000 ? `${(n / 10000).toFixed(1)}만` : n.toLocaleString());
@@ -3129,7 +3133,7 @@ async function callAuxLLMRaw(systemPrompt, userPrompt, { maxTokens, task = 'reco
                 } catch (e) {
                     const detail = errorText(e);
                     // 프로필을 갈아 끼우는 중: 잠깐 기다렸다 같은 요청을 한 번 더 보낸다
-                    if (PROFILE_APPLYING_RE.test(detail) && !waited) {
+                    if (PROFILE_BUSY_RX.test(detail) && !waited) {
                         waited = true;
                         await new Promise(r => setTimeout(r, 2500));
                         continue;
@@ -3985,7 +3989,7 @@ function findPrecedingUserMessage(mesId) {
 const HISTORY_MAX = 12;
 
 /** 바뀌기 직전 값을 쌓는다 (가장 오래된 것부터 버린다) */
-function pushHistory(row, entry) {
+function appendHistory(row, entry) {
     row.hist = [...(row.hist || []), entry].slice(-HISTORY_MAX);
 }
 
@@ -4157,7 +4161,7 @@ function upsertWorldRule(store, rule, turnIndex) {
         return;
     }
     const next = { ...cur, ...rule, id: cur.id, turnIndex, valueTurn: turnIndex, createdTurn, prev: cur.value, prevTurn: cur.valueTurn ?? cur.turnIndex };
-    pushHistory(next, { value: cur.value, turn: cur.valueTurn ?? cur.turnIndex });
+    appendHistory(next, { value: cur.value, turn: cur.valueTurn ?? cur.turnIndex });
     store.worldRules[idx] = next;
 }
 
@@ -4317,7 +4321,7 @@ function upsertEntityState(store, state, turnIndex) {
     }
     const next = { ...cur, ...state, id: cur.id, turnIndex, valueTurn: turnIndex, createdTurn, prev: cur.value, prevTurn: cur.valueTurn ?? cur.turnIndex };
     delete next.expired;
-    pushHistory(next, { value: cur.value, claim: cur.claim, turn: cur.valueTurn ?? cur.turnIndex });
+    appendHistory(next, { value: cur.value, claim: cur.claim, turn: cur.valueTurn ?? cur.turnIndex });
     store.entityStates[idx] = next;
 }
 
@@ -4430,7 +4434,7 @@ function upsertCharacter(store, c, turnIndex) {
             };
             const at = existing.profileTurn ?? existing.prevTurn ?? existing.firstTurn ?? 0;
             if (at !== turnIndex) {
-                pushHistory(existing, { fields: snapshot, turn: at });
+                appendHistory(existing, { fields: snapshot, turn: at });
                 existing.prev = snapshot;
                 existing.prevTurn = existing.updatedTurn;
             }
@@ -4921,7 +4925,7 @@ function upsertItem(store, it, turnIndex) {
     if (after.meaning !== before.meaning || after.holder !== before.holder || after.status !== before.status) {
         // 누가 들고 있는지·어떤 상태인지가 바뀌면 그 전 모습을 쌓는다 — 되감기 때 그때의 모습으로 돌아간다
         const at = existing.valueTurn ?? existing.updatedTurn ?? existing.firstTurn ?? 0;
-        if (at !== turnIndex) pushHistory(existing, { ...before, turn: at });
+        if (at !== turnIndex) appendHistory(existing, { ...before, turn: at });
         Object.assign(existing, after);
         existing.valueTurn = turnIndex;
     } else if (existing.valueTurn == null) {
@@ -5393,7 +5397,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1 } =
             visibility: 'public', owner: null, _episode: true,
         }, ...mine.map(m => ({ ...m, unit: u })));
         // 이 턴 시점의 작중 시간·장소 — 답변에 상태창이 있으면 그대로 (없으면 아래에서 묶음 끝의 장면으로 채운다)
-        const ownBar = messageStatusBars(u.mes).slice(-1)[0];
+        const ownBar = statusBarsOf(u.mes).slice(-1)[0];
         u.turn.when = ownBar?.when || null;
         u.turn.where = ownBar?.place || null;
     });
@@ -5852,7 +5856,7 @@ function summaryCoveredTurn(store) {
 
 /** 요약이 빈 구간 — 요약이 지나간 범위 안에서 턴 기록만 있고 덮는 요약이 없는 곳 */
 function findSummaryGaps(store = getStore()) {
-    return summaryGaps({
+    return summaryHoles({
         turnIndexes: store.turns.filter(t => t.summary && t.turnIndex > 0).map(t => t.turnIndex),
         spans: [...store.chunkSummaries.filter(c => !c.carried), ...store.arcSummaries.filter(a => !a.carried)],
         coveredTurn: summaryCoveredTurn(store),
@@ -7360,7 +7364,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
     const storyAges = settings.storyClock ? buildStoryAgeMap(store) : null;
 
     // 회상 쉬어가기: 앞선 답변들에 연달아 실렸던 기억은 점수를 깎는다 (지금 다시 쓰는 답변의 몫은 세지 않는다)
-    const coolHistory = settings.recallCooldown !== false ? recallHistoryFor(getCurrentChatId()) : [];
+    const coolHistory = settings.recallRest !== false ? recallHistoryFor(getCurrentChatId()) : [];
     const entityKeyMemo = new Map();
     const keyOfEntity = (e) => { const r = String(e); if (!entityKeyMemo.has(r)) entityKeyMemo.set(r, entityKey(canonEntityName(store, r))); return entityKeyMemo.get(r); };
     const knownNames = [name1, name2, ...(store.characters || []).flatMap(c => [c.name, ...(c.aliases || [])])]
@@ -7591,7 +7595,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
         const recency = pastQuery ? 0.55 : rareStrong ? Math.max(0.55, Math.exp(-age / 18) * fossil) : Math.exp(-age / 18) * fossil;
         // 그 기억에만 있는 낱말로 직접 물었으면 연달아 실렸어도 미루지 않는다
         const cool = coolHistory.length && !rareStrong
-            ? recallCooldown(coolHistory, m.id, { before: coolBefore, direct: direct || pastQuery, echoed: (m.echoes || 0) > 0 && !(m.coldRun > 0) })
+            ? recallRest(coolHistory, m.id, { before: coolBefore, direct: direct || pastQuery, echoed: (m.echoes || 0) > 0 && !(m.coldRun > 0) })
             : 1;
         // 그때의 일(회상 · 꿈 · 들은 말)은 지금 형편을 물을 때 덜 앞세운다. 꿈은 따로 꺼내지 않으면 조금 뒤로. 자세한 사실을 물으면 원문 인용이 있는 기억을 조금 앞세운다
         const era = m.when ? (intent === 'current' ? 0.85 : m.when === 'dream' && intent !== 'history' && !direct ? 0.92 : 1) : 1;
@@ -8322,7 +8326,7 @@ async function buildPacketSections(query, supervisorPlan) {
     // 다시 생성하는 중이면 지금 다시 쓰는 답변의 상태창은 빼고 그 앞의 것을 알려준다.
     if (settings.statusInject !== false) {
         const rewriting = chatGenerating && ['regenerate', 'swipe'].includes(lastGenerationType);
-        scene.status = latestStatus(rewriting ? chat.length - 1 : chat.length);
+        scene.status = lastStatusBar(rewriting ? chat.length - 1 : chat.length);
         if (scene.status) scene.any = true;
     }
     // 장면 한 줄에 이미 담긴 scene 슬롯은 상태 보드 목록에서 제외 (중복 방지)
@@ -8852,7 +8856,7 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
         const bits = [];
         const bar = parts.scene.status;
         // 채팅 속 상태창은 장부의 시간·장소보다 새롭고 정확하다 — 있으면 그것을 기준으로 삼는다
-        if (bar) bits.push(`latest status bar: ${statusOneLine(bar)} (carry the in-story time, date and place on from here; move them forward only as the story does)`);
+        if (bar) bits.push(`latest status bar: ${statusInline(bar)} (carry the in-story time, date and place on from here; move them forward only as the story does)`);
         if (parts.scene.location && !bar?.place) bits.push(`place: ${parts.scene.location}`);
         if (parts.scene.date && !bar?.when) bits.push(`date: ${parts.scene.date}`);
         if (parts.scene.time && !bar?.when) bits.push(`time: ${parts.scene.time}`);
@@ -9602,12 +9606,12 @@ function repairStatusStamps(store) {
         let was = null;
         let now = null;
         try {
-            was = findStatusBars(mes.mes, { loose: true }).slice(-1)[0] || null;
-            now = findStatusBars(mes.mes).slice(-1)[0] || null;
+            was = readStatusBars(mes.mes, { loose: true }).slice(-1)[0] || null;
+            now = readStatusBars(mes.mes).slice(-1)[0] || null;
         } catch { continue; }
         if (!was || t.when !== was.when) continue;                              // 사서가 적은 장면이거나 직접 정한 모양으로 읽은 값
         if (now && now.when === was.when && now.place === was.place) continue;  // 진짜 상태창
-        const bar = messageStatusBars(mes).slice(-1)[0] || null;
+        const bar = statusBarsOf(mes).slice(-1)[0] || null;
         t.when = bar?.when || null;
         if ((t.where || '') === (was.place || '')) t.where = bar?.place || null;
         if (readDates) {
@@ -11462,7 +11466,7 @@ function renderSummariesPanel() {
     const local = [...store.arcSummaries.filter(s => !s.carried).map(s => ({ ...s, level: 'arc' })), ...store.chunkSummaries.map(s => ({ ...s, level: 'chunk' }))];
     const turns = store.turns.filter(t => t.turnIndex > 0);
     const scene = getSceneSnapshot(store);
-    const bar = latestStatus();
+    const bar = lastStatusBar();
     const days = store.turns.reduce((a, t) => a + (t.elapsedDays || 0), 0);
     const openThreads = store.locks.filter(l => l.status === 'active' && THREAD_KINDS.includes(normLockKind(l.kind))).length;
     $('#memoria_story_hero').html(heroHtml({
@@ -11530,7 +11534,7 @@ function renderStoryView(resultsOnly = false) {
     } else if (v.tab === 'changes') {
         html = changesHtml(changeRows(store), { kind: v.changeKind, who: v.changeWho });
     } else {
-        const history = statusHistory();
+        const history = statusTrail();
         results = `${tableHtml(filterTimelineRows(rows, v), v)}${history.length ? `<details class="memoria__details"><summary>상태창 기록 ${history.length}</summary>${statusListHtml(history)}</details>` : ''}`;
         html = `${tools()}<div class="mmv-results">${results}</div>`;
     }
@@ -11738,7 +11742,7 @@ function renderSettingsPanel() {
     $('#memoria_embed_center').prop('checked', s.embedCenter !== false);
     $('#memoria_tie_notes').prop('checked', s.tieNotes !== false);
     $('#memoria_recall_voice').val(s.recallVoice || 'natural');
-    $('#memoria_recall_cooldown').prop('checked', s.recallCooldown !== false);
+    $('#memoria_recall_cooldown').prop('checked', s.recallRest !== false);
     $('#memoria_ban_in_chat').prop('checked', s.banInChat === true);
     $('#memoria_ban_tell').prop('checked', s.banTell === true);
     $('#memoria_status_mode').val(s.statusMode || 'auto');
@@ -11912,7 +11916,7 @@ const PANEL_RENDER = {
     yeon: () => renderYeonPanel(),
     world: () => { renderStatePanel(); renderTrackersPanel(); },
     summaries: () => renderSummariesPanel(),
-    config: () => { renderSettingsPanel(); renderPromptsPanel(); renderBundleBar(); },
+    config: () => { renderSettingsPanel(); renderPromptsPanel(); drawBundleStrip(); },
     audit: () => renderAuditPanel(),
     tools: () => { renderCheckpoints(); renderActivityLog(); },
 };
@@ -11972,7 +11976,7 @@ function bundleOwner() {
 }
 
 /** 지금 채팅에 맞는 세트로 설정을 갈아 끼운다. 바뀌었으면 true. */
-function applyBundleForChat() {
+function loadChatBundle() {
     const settings = getSettings();
     const name = getCurrentChatId()
         ? resolveBundleName(settings, { chatBundle: String(chat_metadata[BUNDLE_META_KEY] || ''), ownerKey: bundleOwner().key })
@@ -11985,7 +11989,7 @@ function applyBundleForChat() {
     return true;
 }
 
-function renderBundleBar() {
+function drawBundleStrip() {
     const $bar = $('#memoria_bundle_bar');
     if (!$bar.length) return;
     const settings = getSettings();
@@ -12005,9 +12009,9 @@ async function openBundleManager() {
     const settings = getSettings();
     const $dlg = $('<div class="memoria__bundle-dialog"></div>');
     const refreshAll = () => {
-        applyBundleForChat();
+        loadChatBundle();
         renderSettingsPanel();
-        renderBundleBar();
+        drawBundleStrip();
         updateInjection({ quiet: true });
         draw();
     };
@@ -12130,7 +12134,7 @@ Return one JSON object and nothing else:
 "why" is one short clause in Korean. Pick nothing rather than pad the list.`;
 
 /** 최근 AI 답변 40개에서 여러 답변에 되풀이된 표현을 찾아, 고른 것을 삼갈 표현에 넣는다 */
-async function openRepeatFinder() {
+async function openEchoFinder() {
     const ctx = getContext();
     const replies = [];
     for (let i = chat.length - 1; i >= 0 && replies.length < 40; i--) {
@@ -12143,7 +12147,7 @@ async function openRepeatFinder() {
     const store = getStore();
     const names = [name1, name2, ...store.characters.flatMap(c => [c.name, ...(c.aliases || [])])].filter(Boolean);
     const already = new Set(bannedPhrases().map(p => p.toLowerCase()));
-    const found = findRepeatedPhrases(replies, { names }).filter(f => !already.has(f.phrase.toLowerCase()));
+    const found = collectEchoPhrases(replies, { names }).filter(f => !already.has(f.phrase.toLowerCase()));
     if (!found.length) return toastr.info(`최근 답변 ${replies.length}개에서 되풀이된 표현을 찾지 못했습니다.`, 'Memoria');
     const rowHtml = (f, i) => `
             <label class="memoria__row" data-i="${i}"><input type="checkbox" data-i="${i}"><span class="memoria__row-text">${escapeHtml(f.phrase)}${f.forms?.length > 1
@@ -12207,7 +12211,7 @@ async function openRepeatFinder() {
  * 모델은 자기 최근 답변을 보고 같은 말을 또 쓴다 — 장부에서만 빼서는 그 고리가 끊기지 않는다.
  * 이어쓰기일 때 이어 쓰는 마지막 답변은 건드리지 않는다 (글이 끊긴다).
  */
-function maskBannedInPrompt(data) {
+function hideBannedPhrases(data) {
     const settings = getSettings();
     if (!settings.enabled || !settings.banInChat || data?.dryRun || !Array.isArray(data?.chat)) return;
     const banned = bannedPhrases();
@@ -12280,7 +12284,7 @@ function bindFoldableSections() {
     });
 }
 
-function bindSettingsSearch() {
+function wireSettingsFilter() {
     const $input = $('#memoria_settings_search');
     if (!$input.length) return;
     const $panel = $('#memoria_settings .memoria__panel[data-panel="config"]');
@@ -13435,7 +13439,7 @@ function bindUI() {
         updateInjection({ quiet: true });
     });
     $('#memoria_recall_voice').on('change', function () { getSettings().recallVoice = String(this.value || 'natural'); saveSettingsDebounced(); updateInjection({ quiet: true }); });
-    flagBind('#memoria_recall_cooldown', 'recallCooldown');
+    flagBind('#memoria_recall_cooldown', 'recallRest');
     bindFoldableSections();
     applyPaper();
     $('#memoria_ui_paper').val(getSettings().uiPaper || 'auto').on('change', function () {
@@ -13452,10 +13456,10 @@ function bindUI() {
         saveSettingsDebounced();
         reinjectNow();
     });
-    $('#memoria_find_repeats').on('click', () => openRepeatFinder().catch(e => toastr.error(e.message, 'Memoria')));
+    $('#memoria_find_repeats').on('click', () => openEchoFinder().catch(e => toastr.error(e.message, 'Memoria')));
     $('#memoria_bundle_manage').on('click', () => openBundleManager().catch(e => toastr.error(e.message, 'Memoria')));
     $('#memoria_activity_clear').on('click', () => { activityLog.clear(); renderActivityLog(); });
-    bindSettingsSearch();
+    wireSettingsFilter();
     flagBind('#memoria_status_inject', 'statusInject');
     flagBind('#memoria_reply_check', 'replyCheck', { reinject: false });
     $('#memoria_status_mode').on('change', function () {
@@ -13491,7 +13495,7 @@ function bindUI() {
     // 카드 머리의 버튼을 눌러도 카드가 접히지 않게
     $('#memoria_settings').on('click', '.mmv-card > summary .memoria__mem-actions', (e) => e.preventDefault());
     $(document).on('click', '.memoria-check-badge', function () {
-        showCheckIssues(Number($(this).closest('.mes').attr('mesid'))).catch(e => toastr.error(e.message, 'Memoria'));
+        showAuditFindings(Number($(this).closest('.mes').attr('mesid'))).catch(e => toastr.error(e.message, 'Memoria'));
     });
 
     // ── 관계선
@@ -14610,7 +14614,7 @@ function decorateMessageButtons($mes, mesId) {
     if (!mes.is_user && !$extra.find('.memoria-mes-star').length) $extra.prepend('<div class="mes_button memoria-mes-star fa-solid fa-star" title="중요 장면 표시 — 요약이 빠뜨리지 않고 정리에서 지킵니다 (Memoria)"></div>');
     $extra.find('.memoria-mes-star').toggleClass('is-on', !!mes.extra?.memoria_star);
 }
-async function toggleStar(mesId) {
+async function flipStar(mesId) {
     const mes = chat[mesId];
     if (!mes || mes.is_user) return;
     if (typeof mes.extra !== 'object' || !mes.extra) mes.extra = {};
@@ -14703,7 +14707,7 @@ function bindExtraUI() {
         if (next) m.when = next; else delete m.when;
         persistStore(); renderMemoriesPanel(); updateInjection({ quiet: true });
     });
-    $(document).on('click', '.memoria-mes-star', function () { toggleStar(Number($(this).closest('.mes').attr('mesid'))); });
+    $(document).on('click', '.memoria-mes-star', function () { flipStar(Number($(this).closest('.mes').attr('mesid'))); });
     $(document).on('click', '.memoria-mes-of', function () { showMessageMemories(Number($(this).closest('.mes').attr('mesid'))); });
     $(document).on('click', '.memoria-mes-shown', function () { showShownMemories(Number($(this).closest('.mes').attr('mesid'))).catch(e => toastr.error(e.message, 'Memoria')); });
 }
@@ -14781,7 +14785,7 @@ function bindEvents() {
     });
 
     on(event_types.GENERATION_STARTED, async (type, params, dryRun) => {
-        if (type === 'quiet' && params?.quiet_prompt) lastQuietPrompt = { text: String(params.quiet_prompt), at: Date.now() };
+        if (type === 'quiet' && params?.quiet_prompt) quietAsk = { says: String(params.quiet_prompt), when: Date.now() };
         if (dryRun || type === 'quiet' || type === 'impersonate') return;
         setChatGenerating(true, type); // 답변 생성이 먼저다 — 사서·요약은 끝날 때까지 새로 시작하지 않는다
         const settings = getSettings();
@@ -14791,7 +14795,7 @@ function bindEvents() {
     on(event_types.GENERATION_ENDED, () => setChatGenerating(false));
     on(event_types.GENERATION_STOPPED, () => setChatGenerating(false));
 
-    on(event_types.CHAT_COMPLETION_PROMPT_READY, (data) => maskBannedInPrompt(data));
+    on(event_types.CHAT_COMPLETION_PROMPT_READY, (data) => hideBannedPhrases(data));
 
     on(event_types.MESSAGE_SWIPED, (mesId) => {
         if (!getSettings().enabled) return;
@@ -14861,7 +14865,7 @@ function bindEvents() {
         if (getCurrentChatId()) { try { syncSimpMode(getStore()); } catch (e) { console.warn('[Memoria] 번체 맞추기 판정 실패', e); } }
         resetEditorChat();
         $('#memoria_editor_log').empty();
-        applyBundleForChat(); // 이 채팅·캐릭터에 붙은 설정 세트로 갈아 끼운다
+        loadChatBundle(); // 이 채팅·캐릭터에 붙은 설정 세트로 갈아 끼운다
         getStore();
         reconcileWithChat();
         // 분기한 방·밖에서 메시지가 지워진 방: 요약이 걷혔는데 숨김만 남은 원문을 되돌린다 (끝의 4개는 어떤 경우에도 숨겨 두지 않는다)
@@ -14893,7 +14897,7 @@ jQuery(async () => {
         // 입력 칸에 글을 쓰는 중인지 — 요약·서고 정리를 곧 올 답변과 겹치지 않게 미룬다
         $(document).on('input', '#send_textarea', function () { noteTyping(!!String($(this).val() || '').trim()); });
         registerCommands();
-        applyBundleForChat();
+        loadChatBundle();
         renderAllPanels();
         await updateInjection({ quiet: true });
         setTimeout(warnAboutRivals, 4000);

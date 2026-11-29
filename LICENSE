@@ -1,0 +1,156 @@
+Memoria — 장기기억 서고 (SillyTavern 확장)
+Copyright (c) 2026 tincansimagine. All rights reserved.
+
+이 저작물의 저작권과 그 밖의 모든 권리는 저작자 tincansimagine에게 있습니다.
+이 문서가 분명하게 허락하지 않은 이용은 모두 금지됩니다.
+
+이 문서에서 "이 소프트웨어"는 이 저장소에 있는 소스 코드, 스타일, 화면 구성과 문구,
+사서 프롬프트, 설명서(README), 시험 자료, 그리고 지난 판과 앞으로 나올 모든 판을 말합니다.
+
+
+제1조 (허락하는 것)
+
+아래 조건을 모두 지키는 동안에만, 개인에게 비독점적이고 양도할 수 없으며
+언제든 거둘 수 있는 이용 허락을 줍니다.
+
+  1. 공식 저장소(https://github.com/tincansimagine/ST-memoria)에서 직접 받아
+     자기 SillyTavern에 설치해 쓰는 것.
+  2. 설치 · 업데이트 · 자기 백업에 꼭 필요한 만큼만 복제하는 것.
+  3. 확장 화면이 제공하는 기능으로 설정과 사서 프롬프트를 바꿔 쓰는 것.
+     단, 바꾼 프롬프트를 포함해 그 결과물을 배포하지 않을 것.
+  4. 사용 후기, 스크린샷, 사용법 안내를 쓰는 것.
+     단, 소스 코드나 프롬프트 전문을 옮겨 싣지 않고 공식 저장소 주소를 함께 적을 것.
+  5. 버그 신고와 기능 제안.
+
+
+제2조 (금지하는 것)
+
+다음은 목적, 대가, 범위, 분량과 관계없이 금지됩니다.
+
+  1. 수정, 개작, 번역, 편집, 그 밖에 이 소프트웨어를 바탕으로 한 2차적저작물 작성.
+     일부만 쓰는 것과 이름이나 모양을 바꾸는 것도 포함합니다.
+  2. 배포, 재업로드, 미러링, 공유, 전송, 공중송신.
+     원본이든 수정본이든, 유료든 무료든, 전체든 일부든 마찬가지입니다.
+  3. 다른 확장, 프로그램, 묶음(모드팩, 설치 꾸러미, 프리셋 묶음 등)에 넣거나 함께 배포하는 것.
+  4. 판매, 대여, 재허락(서브라이선스), 상업적 이용, 유료 서비스나 호스팅에 쓰는 것.
+  5. 소스 코드, 프롬프트, 화면 구성, 문구를 옮겨 다른 확장이나 프로그램을 만드는 것.
+  6. 인공지능 모델의 학습, 미세조정, 평가 자료로 쓰거나 그런 목적으로 모으고 가공하는 것.
+  7. 저작권 표시, 이 라이선스, 저작자 이름을 지우거나 가리거나 바꾸는 것.
+  8. 위의 금지를 피하려고 남에게 시키거나 돕는 것.
+
+
+제3조 (GitHub에서 보기와 포크)
+
+이 저장소는 GitHub에 공개되어 있으므로, GitHub 이용약관이 정한 범위에서는 GitHub 안에서
+보고 포크할 수 있습니다. 포크는 그 밖의 권리를 주지 않습니다. 포크한 저장소에서 고치는 것,
+그것을 배포하거나 설치 주소로 퍼뜨리는 것은 제2조에 따라 금지됩니다.
+
+
+제4조 (기여)
+
+이슈, 풀 리퀘스트, 댓글 등으로 보낸 코드, 글, 아이디어(이하 "기여물")에 대해, 기여자는
+저작자에게 기여물을 이용 · 수정 · 배포 · 재허락할 수 있는 영구적이고 전 세계적이며
+무상이고 취소할 수 없는 권리를 줍니다. 기여자는 기여물이 자기 것이거나 그렇게 줄 권리가
+있음을 보증합니다. 기여했다고 해서 이 소프트웨어에 대한 권리가 생기지는 않습니다.
+
+
+제5조 (허락의 끝)
+
+이 라이선스를 어기면 이용 허락은 통지 없이 바로 끝나고, 가진 사본을 모두 지워야 합니다.
+저작자는 앞으로 나올 판의 조건을 바꿀 수 있습니다.
+
+
+제6조 (보증 없음, 책임 제한)
+
+이 소프트웨어는 "있는 그대로" 제공됩니다. 저작자는 상품성, 특정 목적 적합성, 권리 비침해를
+포함한 어떤 보증도 하지 않으며, 법이 허용하는 한 이 소프트웨어를 써서 생긴 어떤 손해
+(채팅이나 데이터 손실 포함)에도 책임지지 않습니다.
+
+
+제7조 (권리 행사)
+
+이 라이선스를 벗어난 이용은 저작권 침해입니다. 저작자는 게시 중단 요청(대한민국 저작권법
+제103조, 미국 DMCA 등), 침해의 정지 · 예방 청구, 손해배상 청구, 형사 고소를 포함해
+법이 허락하는 모든 조치를 할 수 있습니다.
+
+
+제8조 (준거법, 언어)
+
+이 라이선스는 대한민국 법을 따릅니다. 한국어 본문이 기준이며 아래 영어 번역은 참고용입니다.
+일부 조항이 무효가 되더라도 나머지 조항은 효력을 가집니다.
+
+허락되지 않은 이용에 관한 문의: https://github.com/tincansimagine
+
+
+──────────────────────────────────────────────────────────────────────────────
+
+English translation (for reference only — the Korean text above governs)
+
+Memoria — long-term memory archive (SillyTavern extension)
+Copyright (c) 2026 tincansimagine. All rights reserved.
+
+All copyright and other rights in this work belong to the author, tincansimagine.
+Any use not expressly permitted by this document is prohibited.
+
+"The Software" means the source code, styles, interface layout and wording, librarian prompts,
+documentation (README), test material in this repository, and every past and future version.
+
+1. Permitted use
+   While you comply with every condition below, you receive a personal, non-exclusive,
+   non-transferable, revocable permission to:
+   (1) download the Software directly from the official repository
+       (https://github.com/tincansimagine/ST-memoria) and install it in your own SillyTavern;
+   (2) make only the copies strictly needed to install, update and back up your own installation;
+   (3) change settings and librarian prompts through the features the extension's interface
+       provides, without distributing the result, including any changed prompt;
+   (4) write reviews, screenshots and usage guides, without reproducing source code or full
+       prompts, and with a link to the official repository;
+   (5) report bugs and suggest features.
+
+2. Prohibited use (regardless of purpose, payment, scope or amount)
+   (1) modifying, adapting, translating, editing, or creating derivative works of the Software,
+       including partial use and renaming or reskinning;
+   (2) distributing, re-uploading, mirroring, sharing, transmitting or making it available to the
+       public, whether original or modified, paid or free, whole or in part;
+   (3) including it in, or distributing it with, other extensions, programs or bundles
+       (mod packs, installers, preset bundles, etc.);
+   (4) selling, renting, sublicensing, commercial use, or use in paid services or hosting;
+   (5) copying its source code, prompts, interface layout or wording to build another extension
+       or program;
+   (6) using it to train, fine-tune or evaluate artificial-intelligence models, or collecting or
+       processing it for that purpose;
+   (7) removing, obscuring or altering copyright notices, this license, or the author's name;
+   (8) having or helping others do any of the above to get around these restrictions.
+
+3. Viewing and forking on GitHub
+   Because the repository is public on GitHub, you may view and fork it within GitHub to the
+   extent the GitHub Terms of Service provide. A fork grants no further rights: modifying the
+   Software in a fork, or distributing a fork or spreading it as an install address, is
+   prohibited under section 2.
+
+4. Contributions
+   For any code, text or ideas you submit through issues, pull requests, comments or otherwise,
+   you grant the author a perpetual, worldwide, royalty-free, irrevocable right to use, modify,
+   distribute and sublicense them, and you warrant that you own them or have the right to grant
+   this. Contributing gives you no rights in the Software.
+
+5. Termination
+   Any breach ends your permission immediately without notice, and you must delete all copies.
+   The author may change the terms for future versions.
+
+6. No warranty; limitation of liability
+   The Software is provided "as is", without warranty of any kind, including merchantability,
+   fitness for a particular purpose and non-infringement. To the extent permitted by law, the
+   author is not liable for any damage arising from its use, including loss of chats or data.
+
+7. Enforcement
+   Any use outside this license is copyright infringement. The author may take any action the
+   law allows, including takedown notices (Article 103 of the Korean Copyright Act, the US DMCA,
+   etc.), injunctions, claims for damages and criminal complaints.
+
+8. Governing law and language
+   This license is governed by the laws of the Republic of Korea. The Korean text governs; this
+   English translation is for reference. If any provision is held invalid, the rest remains in
+   effect.
+
+Inquiries about uses not permitted here: https://github.com/tincansimagine

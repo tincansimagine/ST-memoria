@@ -1,3 +1,5 @@
+// Memoria — Copyright (c) 2026 tincansimagine. All rights reserved.
+// 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runtime } from './runtime.mjs';
@@ -28,7 +30,7 @@ test('a text-message card in the reply is not taken for the status bar: the turn
     assert.equal(first.where, '편의점 앞');
     assert.doesNotMatch(`${second.when} ${second.where}`, /prop:sms|휘낭시에|목요일/);
 
-    const now = a.run('latestStatus')();
+    const now = a.run('lastStatusBar')();
     assert.equal(now.mesId, 1, 'the newest status bar is the one in the earlier reply');
     assert.equal(now.place, '편의점 앞');
     const packet = (await a.buildPacketWithinBudget('문자', null)).text;

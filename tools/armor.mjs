@@ -1,3 +1,5 @@
+// Memoria — Copyright (c) 2026 tincansimagine. All rights reserved.
+// 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고.
 // 서고의 단추 · 고르기 · 입력칸 갑옷 — style.css 끝에 붙는 한 덩어리를 다시 짓는다.
 //
 // 실리태번 테마 가운데 button · .menu_button · select · input 에 !important 로 바탕 · 테두리 · 둥근 모서리 · 그림자를 입히는 것이 있다.

@@ -1,3 +1,5 @@
+// Memoria — Copyright (c) 2026 tincansimagine. All rights reserved.
+// 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고.
 /**
  * 작중 달력 · 날 세기 · 장면 카드 · 작가 계획의 누설 검사 — 순수 함수 (모델을 부르지 않는다).
  */

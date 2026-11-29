@@ -1,3 +1,5 @@
+// Memoria — Copyright (c) 2026 tincansimagine. All rights reserved.
+// 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고.
 // Browser fixture only. All content is fictional; no model requests or user data.
 import { libraryCharacters, libraryGroups, largeLibraryCharacters, largeLibrarySnapshot } from './library-fixture.mjs';
 const largeLibrary = new URLSearchParams(location.search).get('library') === 'large';

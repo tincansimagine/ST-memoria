@@ -1,3 +1,5 @@
+// Memoria — Copyright (c) 2026 tincansimagine. All rights reserved.
+// 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고.
 // Memoria's deterministic archive helpers. No host APIs or model calls.
 const normalize = value => String(value ?? '').normalize('NFKC').trim().toLowerCase();
 const lists = ['turns', 'memories', 'worldRules', 'entityStates', 'locks', 'chunkSummaries', 'arcSummaries', 'characters', 'milestones', 'items', 'dossier', 'bonds'];

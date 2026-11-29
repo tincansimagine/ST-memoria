@@ -1,3 +1,5 @@
+// Memoria — Copyright (c) 2026 tincansimagine. All rights reserved.
+// 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고.
 // 회상 시험 — 내장 해시 임베딩만으로(임베딩 API 없이) 물음마다 맞는 기억이 몇 등에 오는지 본다. 모델 호출 없음.
 //   node tools/recall-bench.mjs            이 저장소
 //   node tools/recall-bench.mjs <다른 폴더>  다른 판(예: git worktree)과 견줄 때

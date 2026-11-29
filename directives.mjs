@@ -1,3 +1,5 @@
+// Memoria — Copyright (c) 2026 tincansimagine. All rights reserved.
+// 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고.
 /**
  * 사서 · 요약 · 장부에 덧붙이는 지시문 (모델에게 가는 글이라 영어). 기본 지시문을 고쳐 둔 사람에게도 그대로 붙는다.
  */

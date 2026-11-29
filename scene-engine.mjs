@@ -1,3 +1,5 @@
+// Memoria — Copyright (c) 2026 tincansimagine. All rights reserved.
+// 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고.
 /**
  * Memoria 장면 엔진 — 모델을 부르지 않고 본문에서 직접 읽어 내는 것들. 순수 함수만 둔다.
  *
@@ -68,8 +70,8 @@ function fieldsFrom(parts) {
     }
     // 화살표가 없어도 상태창은 대개 장소를 적는다 — 숫자 없는 첫 짧은 칸
     if (!place) {
-        const i = rest.findIndex(p => p.length <= 40 && !/\d/.test(p));
-        if (i >= 0) place = rest.splice(i, 1)[0];
+        const at = rest.findIndex(cell => cell.length <= 40 && !/[0-9]/.test(cell));
+        if (at >= 0) place = rest.splice(at, 1)[0];
     }
     return {
         when: when.join(' ').slice(0, 80),
@@ -78,10 +80,12 @@ function fieldsFrom(parts) {
     };
 }
 
+const BAR_MIN = 8, BAR_MAX = 320; // 상태창 한 줄의 길이
+
 /** loose: 꼬리표·문장 칸을 가리지 않던 예전 판정 — 그때 잘못 찍힌 시간·장소를 찾아 지울 때만 쓴다 */
 function barFromLine(line, loose = false) {
     const t = line.trim().replace(/^(?:>\s*)+/, '').replace(/^[*_`#\s]+|[*_`\s]+$/g, '');
-    if (t.length < 8 || t.length > 320) return null;
+    if (t.length < BAR_MIN || t.length > BAR_MAX) return null;
     if (/^["“”'‘’]/.test(t)) return null; // 대사
     if (!loose) {
         const head = t.match(TAG_HEAD_RX);
@@ -96,8 +100,9 @@ function barFromLine(line, loose = false) {
     const cells = loose ? parts : parts.filter(p => !isSentence(p));
     if (cells.length < 2) return null;
     const has = { clock: cells.some(p => CLOCK_RX.test(p)), date: cells.some(p => DATE_RX.test(p)), weather: cells.some(p => WEATHER_RX.test(p)), place: cells.some(p => PLACE_RX.test(p)) };
-    const score = Object.values(has).filter(Boolean).length;
-    if (!has.clock && !has.date) return null;
+    let score = 0;
+    for (const hit of Object.values(has)) if (hit) score++;
+    if (!(has.clock || has.date)) return null;
     // 괄호로 감싼 줄은 두 가지, 맨 줄은 세 가지 이상 맞아야 상태창이다 (가운뎃점이 든 서술문과 구분)
     if (!(wrap ? score >= 2 : score >= 3 && cells.length >= 3)) return null;
     if (parts.some(p => p.length > 60) || (!wrap && /[.!?。]\s*$/.test(inner))) return null;
@@ -108,15 +113,17 @@ function barFromLabels(lines, start) {
     const run = [];
     const kinds = new Set();
     let i = start;
-    for (; i < lines.length && run.length < 12; i++) {
+    while (i < lines.length && run.length < 12) {
         const l = lines[i].trim();
         const m = l && l.match(LABEL_RX);
         if (!m || m[2].length > 120) break;
         run.push(l);
         const kind = labelKind(m[1]);
         if (kind) kinds.add(kind);
+        i++;
     }
-    if (kinds.size < 2 || !(kinds.has('date') || kinds.has('time'))) return null;
+    const timed = kinds.has('date') || kinds.has('time');
+    if (!timed || kinds.size < 2) return null;
     return { end: i, bar: { raw: run.join('\n'), ...fieldsFrom(run.map(l => clean(l).replace(/^[>*_\-•·|\s]+/, ''))) } };
 }
 
@@ -135,7 +142,8 @@ export function plainLines(text) {
  * mode: 'auto' | 'custom'(pattern 정규식 — 괄호로 묶은 부분을 내용으로 읽는다) | 'off'
  * loose: 예전 판정 그대로 (잘못 찍힌 기록을 찾을 때만)
  */
-export function findStatusBars(text, { mode = 'auto', pattern = '', loose = false } = {}) {
+const MAX_BARS = 6;
+export function readStatusBars(text, { mode = 'auto', pattern = '', loose = false } = {}) {
     if (mode === 'off' || !text) return [];
     if (mode === 'custom') {
         let rx;
@@ -155,19 +163,23 @@ export function findStatusBars(text, { mode = 'auto', pattern = '', loose = fals
     }
     const lines = plainLines(loose ? text : String(text).replace(TAG_SPAN_RX, ' '));
     const out = [];
-    for (let i = 0; i < lines.length && out.length < 6; i++) {
+    for (let i = 0; i < lines.length; i++) {
+        if (out.length >= MAX_BARS) break;
         if (!lines[i]) continue;
         const bar = barFromLine(lines[i], loose);
         if (bar) { out.push(bar); continue; }
         if (LABEL_RX.test(lines[i])) {
-            const hit = barFromLabels(lines, i);
-            if (hit) { out.push(hit.bar); i = hit.end - 1; }
+            const block = barFromLabels(lines, i);
+            if (block) {
+                out.push(block.bar);
+                i = block.end - 1; // 꼬리표 줄 묶음은 한 상태창으로 — 묶음 끝 다음 줄부터 다시 본다
+            }
         }
     }
     return out;
 }
 
-export function statusOneLine(bar) {
+export function statusInline(bar) {
     return [bar?.when, bar?.place, bar?.weather].filter(Boolean).join(' · ');
 }
 

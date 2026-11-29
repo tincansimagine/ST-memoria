@@ -1,7 +1,9 @@
+// Memoria — Copyright (c) 2026 tincansimagine. All rights reserved.
+// 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runtime } from './runtime.mjs';
-import { readTies, latestFeelings, cleanTieName, cleanShift, sameText } from '../craft-engine.mjs';
+import { readTies, recentHeartLines, cleanTieName, cleanShift, sameText } from '../craft-engine.mjs';
 import { buildChanges } from '../story-view.mjs';
 
 test('tie names are stated flatly; hedged or empty names are refused', () => {
@@ -23,7 +25,7 @@ test('the latest feeling between two people in the scene wins; a tie name fills 
     ];
     const bonds = [{ from: '시온', to: '도겸', name: '기대는 사랑', nameTurn: 8 }];
     const here = new Set(['도겸', '시온']);
-    const rows = latestFeelings(shifts, bonds, n => here.has(n));
+    const rows = recentHeartLines(shifts, bonds, n => here.has(n));
     assert.deepEqual(rows.map(r => [r.from, r.to, r.now]), [['도겸', '시온', '깊은 신뢰'], ['시온', '도겸', '기대는 사랑']]);
     assert.equal(rows[0].was, '경계');
 });

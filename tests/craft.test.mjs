@@ -1,6 +1,8 @@
+// Memoria — Copyright (c) 2026 tincansimagine. All rights reserved.
+// 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { keptMilestones, sameTrait, mergeTraits, startsWithFieldLabel, looksLikeAlias, looksLikeAge, storyOnly, endsMidSentence, mergeLoss, withDeadline, parsePhraseList, stripPhrases, hasPhrase, findRepeatedPhrases, bundleKeys, pickBundleValues,
+import { keptMilestones, sameTrait, mergeTraits, startsWithFieldLabel, looksLikeAlias, looksLikeAge, storyOnly, endsMidSentence, mergeLoss, withDeadline, parsePhraseList, stripPhrases, hasPhrase, collectEchoPhrases, bundleFieldKeys, pickBundleValues,
     resolveBundleName, switchBundle, saveBundle, deleteBundle, renameBundle, exportBundle, parseBundleFile,
     diffStableEntries, shouldRefreeze, createActivityLog, findRivalExtensions } from '../craft-engine.mjs';
 
@@ -33,17 +35,17 @@ test('stripPhrases removes phrases case-insensitively and tidies the gap', () =>
     assert.equal(stripPhrases('a+b (c) 그대로', parsePhraseList('a+b (c)')), '그대로');
 });
 
-test('findRepeatedPhrases counts by reply, prefers the longer phrase and skips names', () => {
+test('collectEchoPhrases counts by reply, prefers the longer phrase and skips names', () => {
     const base = ['아리아는 창밖을 보았다.', '비가 내리고 있었다.', '그녀는 찻잔을 들었다.', '문이 열렸다.', '바람이 불었다.', '시계가 울렸다.'];
     const replies = base.map((b, i) => i < 4 ? `${b} 아리아는 입꼬리가 미세하게 ${i < 2 ? '올라갔다' : '떨렸다'}. ${["또", "문득", "곧", "이내"][i]} 입꼬리가 미세하게 움직였다${i}.` : `${b} 아리아는 조용히 앉았다.`);
-    const found = findRepeatedPhrases(replies, { names: ['아리아'] });
+    const found = collectEchoPhrases(replies, { names: ['아리아'] });
     const top = found[0];
     assert.equal(top.phrase, '입꼬리가 미세하게');
     assert.equal(top.count, 4);
     assert.equal(top.total, 6);
     assert.ok(!found.some(f => f.phrase === '입꼬리가'), 'sub-phrase is subsumed');
     assert.ok(!found.some(f => /^아리아는?$/.test(f.phrase)), 'names are skipped');
-    assert.deepEqual(findRepeatedPhrases(['하나', '둘']), []);
+    assert.deepEqual(collectEchoPhrases(['하나', '둘']), []);
 });
 
 const DEFAULTS = { enabled: true, tokenBudget: 8000, topK: 10, autoHide: false, preserveRecent: 6, profileId: '',
@@ -56,7 +58,7 @@ test('bundles never carry switches, secrets, embeddings or prompts', () => {
     const values = pickBundleValues(s, DEFAULTS);
     assert.deepEqual(Object.keys(values).sort(), ['autoHide', 'preserveRecent', 'profileId', 'tokenBudget', 'topK']);
     assert.ok(!JSON.stringify(values).includes('sk-secret'));
-    assert.ok(!bundleKeys(DEFAULTS).includes('enabled'));
+    assert.ok(!bundleFieldKeys(DEFAULTS).includes('enabled'));
 });
 
 test('switching bundles swaps live values, keeps base settings intact and saves edits into the active bundle', () => {

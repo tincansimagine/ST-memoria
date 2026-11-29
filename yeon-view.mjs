@@ -1,3 +1,5 @@
+// Memoria — Copyright (c) 2026 tincansimagine. All rights reserved.
+// 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고.
 // 인연 탭 — 관계선 위에 얹은 갈래(세 개까지) · 한마디를 관계도와 인연 카드로 보고, 사람마다의 마음 · 전환점을 한 탭에 (글을 짓기만 한다: 화면 · 저장소에 손대지 않는다)
 // 인연 읽기와 전환점은 턴을 기록할 때 함께 받는다 (호출은 늘지 않는다). 「지난 기록 되짚기」만 따로 모델을 부른다 (요약 글만 읽는다)
 import { GROUPS, TIE_GROUPS, TYPES_MAX, HEARTFELT, WAYS, layoutTies, rankPeople, mainGroup, sameType, cleanWord, OWN_TYPE_UNITS } from './ties-engine.mjs';

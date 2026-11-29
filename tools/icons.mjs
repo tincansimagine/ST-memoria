@@ -1,3 +1,5 @@
+// Memoria — Copyright (c) 2026 tincansimagine. All rights reserved.
+// 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고.
 // 서고의 아이콘을 가는 선 그림으로 — Font Awesome 의 굵은 글꼴 아이콘(<i class="fa-solid fa-…">) 자리에 같은 뜻의 선 그림을 가면(mask)으로 씌운다.
 // 마크업과 이벤트는 그대로 두고 그림만 바꾼다. style.css 끝의 ⟦icons⟧ 덩어리를 다시 짓는다:  node tools/icons.mjs
 import { readFileSync, writeFileSync } from 'node:fs';

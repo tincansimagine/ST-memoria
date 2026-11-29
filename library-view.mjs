@@ -1,3 +1,5 @@
+// Memoria — Copyright (c) 2026 tincansimagine. All rights reserved.
+// 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고.
 import { filterLibrary, ownerKey } from './library-engine.mjs';
 
 const names = new Intl.Collator('ko', { numeric: true, sensitivity: 'base' });

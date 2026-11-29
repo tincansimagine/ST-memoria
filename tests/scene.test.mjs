@@ -1,32 +1,34 @@
+// Memoria — Copyright (c) 2026 tincansimagine. All rights reserved.
+// 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findStatusBars, statusOneLine, isPauseDirective, isPauseMessage, parseRecord, buildTimelineRows, filterTimelineRows,
+import { readStatusBars, statusInline, isPauseDirective, isPauseMessage, parseRecord, buildTimelineRows, filterTimelineRows,
     timelineMarkdown, timelineCsv, layoutTimelineGraph, verifyIssues } from '../scene-engine.mjs';
 
 test('one-line status bars are read; prose and dialogue are not', () => {
-    const [bar] = findStatusBars('[ 🌙 오후 8:15 · 1943년 12월 9일 (목) · 호그와트 → 병동 · ❄️ 눈발, -1°C ]\n\n병동 창문에 눈송이가 부딪혔다.');
+    const [bar] = readStatusBars('[ 🌙 오후 8:15 · 1943년 12월 9일 (목) · 호그와트 → 병동 · ❄️ 눈발, -1°C ]\n\n병동 창문에 눈송이가 부딪혔다.');
     assert.equal(bar.when, '오후 8:15 1943년 12월 9일 (목)');
     assert.equal(bar.place, '호그와트 → 병동');
     assert.equal(bar.weather, '눈발, -1°C');
-    assert.equal(statusOneLine(bar), '오후 8:15 1943년 12월 9일 (목) · 호그와트 → 병동 · 눈발, -1°C');
-    assert.deepEqual(findStatusBars('그는 오후 3시에 왔다 · 그리고 떠났다.'), []);
-    assert.deepEqual(findStatusBars('"오후 8:15 · 12월 9일 · 병동"'), []);
-    assert.deepEqual(findStatusBars('[HP 30 · MP 12 · 호감도 55]'), [], 'a stat block without time is not a status bar');
+    assert.equal(statusInline(bar), '오후 8:15 1943년 12월 9일 (목) · 호그와트 → 병동 · 눈발, -1°C');
+    assert.deepEqual(readStatusBars('그는 오후 3시에 왔다 · 그리고 떠났다.'), []);
+    assert.deepEqual(readStatusBars('"오후 8:15 · 12월 9일 · 병동"'), []);
+    assert.deepEqual(readStatusBars('[HP 30 · MP 12 · 호감도 55]'), [], 'a stat block without time is not a status bar');
 });
 
 test('labelled and HTML status bars are read; custom pattern and off mode are honoured', () => {
-    const [bar] = findStatusBars('<div class="st">📅 날짜: 3일째<br>⏰ 시간: 저녁 7시<br>📍 장소: 항구 창고<br>🌡 날씨: 흐림</div>본문');
+    const [bar] = readStatusBars('<div class="st">📅 날짜: 3일째<br>⏰ 시간: 저녁 7시<br>📍 장소: 항구 창고<br>🌡 날씨: 흐림</div>본문');
     assert.equal(bar.when, '3일째 저녁 7시');
     assert.equal(bar.place, '항구 창고');
     assert.equal(bar.weather, '흐림');
-    const custom = findStatusBars('본문\n<<12월 10일 | 아침 7:30 | 대연회장>>', { mode: 'custom', pattern: '<<(.+?)>>' });
+    const custom = readStatusBars('본문\n<<12월 10일 | 아침 7:30 | 대연회장>>', { mode: 'custom', pattern: '<<(.+?)>>' });
     assert.equal(custom[0].place, '대연회장');
-    assert.deepEqual(findStatusBars('[ 오후 8:15 · 12월 9일 · 병동 ]', { mode: 'off' }), []);
-    assert.deepEqual(findStatusBars('x', { mode: 'custom', pattern: '(' }), []);
+    assert.deepEqual(readStatusBars('[ 오후 8:15 · 12월 9일 · 병동 ]', { mode: 'off' }), []);
+    assert.deepEqual(readStatusBars('x', { mode: 'custom', pattern: '(' }), []);
 });
 
 test('prop tags and the text of a message are not status bars, even when they mention a time and a place', () => {
-    const none = (text) => assert.deepEqual(findStatusBars(text), [], text);
+    const none = (text) => assert.deepEqual(readStatusBars(text), [], text);
     // 화면에서 문자 카드로 그려지는 표식 — 내용에 "목요일 저녁 일곱 시", "학교 앞"이 있다
     none('편의점 앞에서 헤어졌다.\n\n[[prop:sms|차유원 선배|휘낭시에는 내일 아침에 우유랑 같이 먹고. 목요일 저녁 일곱 시, 학교 앞 괜찮지?]]');
     none('[[prop:sms|차유원 선배|목요일 저녁 7시 학교 앞]]');
@@ -40,15 +42,15 @@ test('prop tags and the text of a message are not status bars, even when they me
     none('[차유원 선배 | 목요일 저녁 7시 괜찮아? | 학교 앞에서 봐]');
 
     // 진짜 상태창은 그대로 읽힌다 — 표식과 한 답변에 있어도, 속마음 칸이 붙어도, 두 겹 괄호여도
-    const mixed = findStatusBars('[ 3월 5일 화요일 | 오후 9:10 | 편의점 앞 | 맑음 ]\n\n폰이 울렸다.\n\n[[prop:sms|차유원 선배|목요일 저녁 일곱 시, 학교 앞 괜찮지?]]');
-    assert.deepEqual(mixed.map(statusOneLine), ['3월 5일 화요일 오후 9:10 · 편의점 앞 · 맑음']);
-    const [thought] = findStatusBars('[ 3월 5일 | 21:10 | 편의점 앞 | 속마음: 저녁엔 뭐 먹지? ]');
+    const mixed = readStatusBars('[ 3월 5일 화요일 | 오후 9:10 | 편의점 앞 | 맑음 ]\n\n폰이 울렸다.\n\n[[prop:sms|차유원 선배|목요일 저녁 일곱 시, 학교 앞 괜찮지?]]');
+    assert.deepEqual(mixed.map(statusInline), ['3월 5일 화요일 오후 9:10 · 편의점 앞 · 맑음']);
+    const [thought] = readStatusBars('[ 3월 5일 | 21:10 | 편의점 앞 | 속마음: 저녁엔 뭐 먹지? ]');
     assert.equal(thought.when, '3월 5일 21:10', 'a sentence cell does not leak into the time');
     assert.equal(thought.place, '편의점 앞');
-    assert.equal(findStatusBars('[[ 3월 5일 | 오후 9:10 | 편의점 앞 ]]')[0].place, '편의점 앞');
-    assert.equal(findStatusBars('[time:21:10|date:3월 5일|place:편의점 앞]')[0].place, '편의점 앞', 'labelled cells are a status bar, not a tag');
-    assert.equal(findStatusBars('[ Mar 5 | 9:10 PM | Cafe → Home | Sunny ]')[0].place, 'Cafe → Home');
-    assert.equal(findStatusBars('[ 3월 5일 | 날씨: 맑음! ]')[0].weather, '맑음!');
+    assert.equal(readStatusBars('[[ 3월 5일 | 오후 9:10 | 편의점 앞 ]]')[0].place, '편의점 앞');
+    assert.equal(readStatusBars('[time:21:10|date:3월 5일|place:편의점 앞]')[0].place, '편의점 앞', 'labelled cells are a status bar, not a tag');
+    assert.equal(readStatusBars('[ Mar 5 | 9:10 PM | Cafe → Home | Sunny ]')[0].place, 'Cafe → Home');
+    assert.equal(readStatusBars('[ 3월 5일 | 날씨: 맑음! ]')[0].weather, '맑음!');
 });
 
 test('pause directives mark side pieces; story-continuing prompts do not', () => {

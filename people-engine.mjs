@@ -1,3 +1,5 @@
+// Memoria — Copyright (c) 2026 tincansimagine. All rights reserved.
+// 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고.
 /**
  * 인물 보기 · 이름 정리 · 골라서 지우기의 집계 — 화면이 읽는 순수 함수.
  */

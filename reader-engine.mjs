@@ -1,3 +1,5 @@
+// Memoria — Copyright (c) 2026 tincansimagine. All rights reserved.
+// 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고.
 /**
  * 「읽는 말로 보기」 — 서고 글을 읽는 말로 옮길 때 고르고 묶고 답을 읽는 순수 함수. 호출·저장은 index.js 가 한다.
  */

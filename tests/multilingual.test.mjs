@@ -1,7 +1,9 @@
+// Memoria — Copyright (c) 2026 tincansimagine. All rights reserved.
+// 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runtime, memory } from './runtime.mjs';
-import { wordsOf, jaStems, enStems, contentWords, soundsHedged, ungroundedFigures, findRepeatedPhrases, verbStems } from '../craft-engine.mjs';
+import { wordsOf, jaStems, enStems, contentWords, soundsHedged, ungroundedFigures, collectEchoPhrases, verbStems } from '../craft-engine.mjs';
 
 async function app() {
     const a = await runtime();
@@ -94,8 +96,8 @@ test('checking helpers read Japanese, Chinese and full-width text', async () => 
     assert.deepEqual(ungroundedFigures('金貨３０枚と三十枚、十分だった', '金貨30枚'), []);
     assert.deepEqual(ungroundedFigures('金貨５０枚', '金貨30枚'), ['50']);
     assert.deepEqual(ungroundedFigures('欠了一万两千', '欠了12000'), []);
-    assert.deepEqual(findRepeatedPhrases(['彼女は小さく息を呑んだ。そして笑った。', '彼は小さく息を呑んだ。窓の外を見た。', '美奈は小さく息を呑んだ。', 'アリアは小さく息を呑んだ。']).map(r => r.phrase), ['小さく息を呑んだ']);
-    assert.deepEqual(findRepeatedPhrases(['他轻轻叹了一口气，看向窗外。', '她轻轻叹了一口气，没有说话。', '李明轻轻叹了一口气。']).map(r => r.phrase), ['轻轻叹了一口气']);
+    assert.deepEqual(collectEchoPhrases(['彼女は小さく息を呑んだ。そして笑った。', '彼は小さく息を呑んだ。窓の外を見た。', '美奈は小さく息を呑んだ。', 'アリアは小さく息を呑んだ。']).map(r => r.phrase), ['小さく息を呑んだ']);
+    assert.deepEqual(collectEchoPhrases(['他轻轻叹了一口气，看向窗外。', '她轻轻叹了一口气，没有说话。', '李明轻轻叹了一口气。']).map(r => r.phrase), ['轻轻叹了一口气']);
     assert.equal(a.run('firstSentence')('アリアは笑った。そして窓を開けた。'), 'アリアは笑った。');
 });
 
@@ -161,7 +163,7 @@ test('a few stray foreign words do not switch a Korean or English text to Japane
     assert.equal(isNoSpaceCjk('Elenaは古い懐中時計を隠した'), true);
     assert.equal(isNoSpaceCjk('うん'), true);
     // 영어 글에 한자가 한 글자 튀어도 반복 표현은 띄어쓰기를 지킨 채 찾는다
-    assert.deepEqual(findRepeatedPhrases(['She let out a breath she did not know she was holding 息.', 'He let out a breath he did not know he was holding.', 'Aria let out a breath 美 she did not know she was holding.']).map(r => r.phrase), ['let out a breath']);
+    assert.deepEqual(collectEchoPhrases(['She let out a breath she did not know she was holding 息.', 'He let out a breath he did not know he was holding.', 'Aria let out a breath 美 she did not know she was holding.']).map(r => r.phrase), ['let out a breath']);
     const a = await app();
     assert.match(a.run('LANG_DIRECTIVES').auto, /stray words/);
 });
@@ -269,7 +271,7 @@ test('numbers keep their Korean unit, English -e stems, more Traditional charact
     const a = await app();
     assert.equal(a.run('textOverlap')('李明在灯塔里收到了戒指', '李明在燈塔裡收到了戒指'), 1);
     // 한국어 문장 속 긴 일본어 인용 — 한국어 쪽 반복 표현은 띄어 쓴 대로 찾는다
-    assert.deepEqual(findRepeatedPhrases(['아리아가 「ありがとうございます本当に」라고 했다. 그녀는 조용히 숨을 고르며 창밖을 보았다.', '여행자가 웃자 그녀는 조용히 숨을 고르며 고개를 끄덕였다.', '바람이 불었다. 그녀는 조용히 숨을 고르며 문을 닫았다.']).map(r => r.phrase), ['조용히 숨을 고르며']);
+    assert.deepEqual(collectEchoPhrases(['아리아가 「ありがとうございます本当に」라고 했다. 그녀는 조용히 숨을 고르며 창밖을 보았다.', '여행자가 웃자 그녀는 조용히 숨을 고르며 고개를 끄덕였다.', '바람이 불었다. 그녀는 조용히 숨을 고르며 문을 닫았다.']).map(r => r.phrase), ['조용히 숨을 고르며']);
 });
 
 test('with a summary in another language, a reply that uses the memory\'s chat-language cues counts as using it, and a memory without cues is not cooled down', async () => {

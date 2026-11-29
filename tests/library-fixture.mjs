@@ -1,3 +1,5 @@
+// Memoria — Copyright (c) 2026 tincansimagine. All rights reserved.
+// 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고.
 // Fictional data shared by the local preview and library integration tests.
 import { catalogEntry } from '../library-engine.mjs';
 export const libraryCharacters = [
