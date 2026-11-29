@@ -565,6 +565,27 @@ test('auto-hide keeps the latest replies in view and hides older ones in blocks,
     assert.equal(chat[50].is_system, true, 'one the user hid stays hidden');
 });
 
+test('auto-hide leaves replies the archive never recorded in view, and they are counted as unrecorded', async () => {
+    const a = await runtime();
+    const store = a.getStore();
+    const s = a.getSettings();
+    s.autoHide = true; s.preserveRecent = 6;
+    const chat = a.context.chat;
+    a.run('hideChatMessageRange = async (from, to, unhide) => { for (let i = from; i <= to; i++) chat[i].is_system = !unhide; };');
+    chat.length = 0;
+    chat.push({ is_user: false, mes: '그리팅', name: '아리아', extra: {} });
+    for (let i = 1; i < 130; i++) chat.push({ is_user: i % 2 === 1, mes: `${i}`, name: i % 2 ? '나' : '아리아', extra: {} });
+    // 이 확장을 #23 뒤에 켰다 — #24부터의 답만 기록됨
+    store.turns = [];
+    for (let i = 24, t = 1; i < chat.length; i += 2, t++) store.turns.push({ id: `t${t}`, mesId: i, turnIndex: t, summary: `${i}` });
+    store.turnCounter = store.turns.length;
+    store.chunkSummaries = [{ id: 'c', fromTurn: 1, toTurn: store.turnCounter - 4, text: '요약' }];
+    await a.run('applyAutoHide')();
+    assert.ok(chat.slice(0, 23).every(m => !m.is_system), 'nothing the archive lacks is hidden');
+    assert.ok(chat.slice(23, 39).every(m => m.is_system), 'recorded and summarized turns are hidden, with the message that called them');
+    assert.equal(a.run('unrecordedReplyCount')(store), 12);
+});
+
 test('stored cards lose folded traits and shifted fields once, locked cards stay as written', async () => {
     const rt = await runtime();
     const store = rt.getStore();

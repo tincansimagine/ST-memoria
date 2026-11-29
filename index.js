@@ -7070,17 +7070,64 @@ async function applyAutoHide() {
         }
         for (const i of back) delete chat[i].extra.memoria_hidden;
         if (hideEnd < 0) return;
+        // 기록되고 요약이 덮은 것만 숨긴다. 기록이 없는 답(이 확장을 켜기 전의 메시지 · 기록 실패)은 요약에도 없으니 원문을 그대로 둔다.
         // 이 확장이 숨긴 것에만 표시를 남긴다 — 나중에 요약이 걷히면 이것만 되돌린다 (직접 숨긴 메시지는 건드리지 않는다)
-        for (let i = 0; i <= hideEnd; i++) {
+        const hide = autoHideIndexes(store, hideEnd);
+        for (const i of hide) {
             const m = chat[i];
-            if (!m || m.is_system) continue;
             if (typeof m.extra !== 'object' || !m.extra) m.extra = {};
             m.extra.memoria_hidden = true;
         }
-        await setHiddenRange(0, hideEnd, false);
+        for (let k = 0; k < hide.length;) {
+            let j = k;
+            while (j + 1 < hide.length && hide[j + 1] === hide[j] + 1) j++;
+            await setHiddenRange(hide[k], hide[j], false);
+            k = j + 1;
+        }
     } catch (e) {
         console.error(`[${MODULE_NAME}] 자동 숨김 실패:`, e);
     }
+}
+
+/**
+ * 자동 숨김으로 가릴 메시지 (hideEnd까지). 기록되고 요약이 지나간 답, 막간 · 이야기 밖 대답, 그리고 그 답을 부른 내 말만 —
+ * 기록이 없는 답과 그 앞의 내 말은 서고 어디에도 없으니 가리지 않는다. 이미 숨은 것은 다시 세지 않는다.
+ */
+function autoHideIndexes(store, hideEnd) {
+    const coveredTurn = Math.max(0, ...store.chunkSummaries.map(c => c.toTurn), ...store.arcSummaries.filter(a => !a.carried).map(a => a.toTurn));
+    const filed = new Set(store.turns.filter(t => !t.failed && t.turnIndex > 0 && t.turnIndex <= coveredTurn).map(t => t.mesId));
+    const out = [];
+    let answerOk = false; // 뒤에서부터 보며, 이 내 말에 이어지는 답을 가려도 되는가
+    for (let i = Math.min(hideEnd, chat.length - 1); i >= 0; i--) {
+        const m = chat[i];
+        if (!m) continue;
+        if (m.is_user) { if (!m.is_system && answerOk) out.push(i); continue; }
+        if (m.is_system && !m.extra?.memoria_hidden) continue; // 시스템 메모 · 직접 숨긴 답은 건너뛴다
+        answerOk = filed.has(i) || isSideMessage(m) || Boolean(m.is_system);
+        if (answerOk && !m.is_system) out.push(i);
+    }
+    return out.reverse();
+}
+
+/**
+ * 아직 기록되지 않은 확정된 답 수 (실패한 턴은 따로 센다). 이 확장을 켜기 전에 쌓인 메시지는 자동 기록이 거슬러 올라가지 않으니,
+ * 숫자 띠에 보여서 도구 탭 색인으로 적게 한다. 뒤에서부터 한 번 훑는다.
+ */
+function unrecordedReplyCount(store = getStore()) {
+    const seen = new Set(store.turns.map(t => t.mesId));
+    const fu = firstUserMesIndex(), delay = recordDelayTurns();
+    let users = 0, replies = 0, n = 0;
+    for (let i = chat.length - 1; i >= 0; i--) {
+        const m = chat[i];
+        if (!m) continue;
+        if (!m.is_user && !m.is_system && !isSideMessage(m) && !seen.has(i)) {
+            const need = fu < 0 || i < fu ? Math.max(1, delay) : delay;
+            if (Math.max(users, replies) >= need) n++;
+        }
+        if (m.is_user) users++;
+        else replies++;
+    }
+    return n;
 }
 
 /** 요약이 덮은 마지막 메시지 번호 (-1 = 덮은 것 없음) */
@@ -10855,16 +10902,18 @@ function updateStatusUI(activity) {
     $('#memoria_wait_stop').prop('hidden', !(waiting && waited >= WAIT_OFFER_MS));
     $('#memoria_lamp').toggleClass('is-off', !settings.enabled || !chatOpen).toggleClass('is-busy', Boolean(activity) || llmBusy || pendingCommits > 0);
     const failed = store.turns.filter(t => t.failed).length;
+    const missing = chatOpen && settings.enabled ? unrecordedReplyCount(store) : 0;
     refreshStatusCounts(store, chatOpen, failed);
     // 숫자 띠 — 누르면 그 탭으로 간다
     const tiles = chatOpen ? [
         [store.turns.length, '턴', 'summaries'], [store.memories.length, '기억', 'memories'], [store.characters.length, '인물', 'world'],
         [store.locks.filter(l => l.status === 'active').length, '서약', 'world'], [store.chunkSummaries.length + store.arcSummaries.length, '요약', 'summaries'],
         ...(failed ? [[failed, '실패', 'tools', 'is-bad']] : []),
+        ...(missing ? [[missing, '미기록', 'tools', 'is-bad', `아직 기록되지 않은 답 ${missing}개 — 요약 · 회상에 들어가지 않아요. 도구 탭의 과거 채팅 색인으로 적을 수 있어요`]] : []),
         ...((n) => (n ? [[n, '어긋남', 'world', 'is-bad']] : []))(currentConflicts(store).length),
     ] : [];
-    $('#memoria_stats').prop('hidden', !tiles.length).html(tiles.map(([n, label, tab, cls]) =>
-        `<button type="button" data-go="${tab}"${cls ? ` class="${cls}"` : ''}><b>${Number(n).toLocaleString()}</b><span>${label}</span></button>`).join(''));
+    $('#memoria_stats').prop('hidden', !tiles.length).html(tiles.map(([n, label, tab, cls, tip]) =>
+        `<button type="button" data-go="${tab}"${cls ? ` class="${cls}"` : ''}${tip ? ` title="${escapeHtml(tip)}"` : ''}><b>${Number(n).toLocaleString()}</b><span>${label}</span></button>`).join(''));
 }
 
 /** 상태 줄 아랫줄 (기록 실패 · 지난 주입 크기) — 회상마다 고친다. 숫자 띠 · 어긋남 검사는 다시 하지 않는다 */
