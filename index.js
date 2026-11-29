@@ -13722,7 +13722,7 @@ function bindUI() {
         saveSettingsDebounced();
         updateInjection();
     });
-    numBind('#memoria_budget', 'tokenBudget', 200, 24000);
+    numBind('#memoria_budget', 'tokenBudget', 200, 40000);
     numBind('#memoria_topk', 'topK', 1, 30);
     numBind('#memoria_chunk_turns', 'chunkTurns', 3, 40);
     numBind('#memoria_max_memories', 'maxMemories', 50, 2000);
