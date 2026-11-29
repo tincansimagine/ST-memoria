@@ -5018,7 +5018,7 @@ function commitTurn(mesId, opts) {
  * 기록 구조는 그대로다: 턴마다 요약 한 줄과 원문 증거가 남고, 기억은 나온 턴에 매달린다.
  * 상태·캐논·서약·인물·관계선은 묶음의 끝 시점 값으로 한 번만 적어 마지막 턴에 매단다.
  */
-async function commitTurns(mesIds, { silent = true, force = false, retry = 1 } = {}) {
+async function commitTurns(mesIds, { silent = true, force = false, retry = 1, deferGapFill = false } = {}) {
     const settings = getSettings();
     // 답변을 생성하는 중이면 끝날 때까지 기다린다 — 기다리는 사이 채팅이 바뀌었으면 이 기록은 버린다
     const queuedChat = getCurrentChatId();
@@ -5307,8 +5307,8 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1 } =
         const ids = units.map(u => u.mesId);
         const mid = Math.ceil(ids.length / 2);
         logActivity('defer', `#${ids[0]}~#${mesId} 묶음의 응답을 읽지 못해 반으로 나눠 다시 기록해요`);
-        const first = await commitTurns(ids.slice(0, mid), { silent, force, retry });
-        const second = await commitTurns(ids.slice(mid), { silent, force, retry });
+        const first = await commitTurns(ids.slice(0, mid), { silent, force, retry, deferGapFill });
+        const second = await commitTurns(ids.slice(mid), { silent, force, retry, deferGapFill });
         return first || second;
     }
 
@@ -5661,7 +5661,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1 } =
     await waitForChatIdle('요약·서고 정리');
     if (getStore() !== store) return true; // 기다리는 사이 채팅이 바뀌었다 — 남은 정리는 다음 기록 때
     const chunksBefore = store.chunkSummaries.length + store.arcSummaries.length;
-    await maybeSummarizeChunk(store);
+    await maybeSummarizeChunk(store, deferGapFill ? { gapLimit: 0 } : {});
     await maybeConsolidate(store);
     await maybeConsolidateArcs(store);
     await maybeFoldEras(store);
@@ -6439,7 +6439,7 @@ function digestTag(t) {
     return bits.join(' · ');
 }
 
-async function maybeSummarizeChunk(store, { flushAll = false, onProgress = null, shouldStop = null, strict = false } = {}) {
+async function maybeSummarizeChunk(store, { flushAll = false, onProgress = null, shouldStop = null, strict = false, gapLimit = null } = {}) {
     const settings = getSettings();
     const n = Math.max(3, settings.chunkTurns);
     // 미요약 범위가 크게 밀렸어도(일괄 색인·기록 실패 구간) 한 덩이(t1–tNNN)로
@@ -6447,8 +6447,9 @@ async function maybeSummarizeChunk(store, { flushAll = false, onProgress = null,
     // 요약을 건너뛴 창도 "지나갔다"고 기억해 통짜 재시도를 막는다.
     // 가운데 빈 구간부터 메운다 (요약을 걷어 낸 삭제·분기 뒤). 아래 루프는 맨 끝에서만 이어 가므로 여기서 안 하면 영영 비어 있다
     let made = 0;
-    if (store === getStore()) { // 평소에는 한 번에 한 묶음, "지금 요약"은 빈 곳을 모두 (전체 다시 만들기는 초안에서 처음부터 만드니 해당 없음)
-        made += await fillSummaryGaps(store, { limit: flushAll ? 50 : 1 });
+    const maxGaps = gapLimit ?? (flushAll ? 50 : 1);
+    if (store === getStore() && maxGaps > 0) { // 평소에는 한 번에 한 묶음, "지금 요약"·일괄 색인 마무리는 빈 곳을 모두 (전체 다시 만들기는 초안에서 처음부터 만드니 해당 없음)
+        made += await fillSummaryGaps(store, { limit: maxGaps });
         if (getStore() !== store) return made;
     }
     let lastCovered = summaryCoveredTurn(store);
@@ -7089,53 +7090,90 @@ async function applyAutoHide() {
     }
 }
 
+/** 이 채팅의 비인계 요약(챕터 · 연대기) 범위 목록 */
+function summarySpansOf(store) {
+    return [
+        ...store.chunkSummaries.filter(c => !c.carried && Number(c.toTurn) >= Number(c.fromTurn)),
+        ...store.arcSummaries.filter(a => !a.carried && Number(a.toTurn) >= Number(a.fromTurn)),
+    ];
+}
+
+/** 사서가 실제로 기록할 본문이 있는 응답인지 (빈 글 · OOC만 있는 글은 기록 대상이 아니다) */
+function hasRecordableProse(mes) {
+    if (!mes) return false;
+    const t = visibleProse(mes.mes);
+    return Boolean((getSettings().skipOoc !== false ? storyOnly(t, false) : t).trim());
+}
+
 /**
- * 자동 숨김으로 가릴 메시지 (hideEnd까지). 기록되고 요약이 지나간 답, 막간 · 이야기 밖 대답, 그리고 그 답을 부른 내 말만 —
- * 기록이 없는 답과 그 앞의 내 말은 서고 어디에도 없으니 가리지 않는다. 이미 숨은 것은 다시 세지 않는다.
+ * 자동 숨김으로 가릴 메시지 (hideEnd까지). 실제로 요약 구간이 덮은 기록된 답과 그 답을 부른 내 말만 —
+ * 기록이 없는 답, 요약이 비어 있는 구간, 그리고 그 앞의 일반 내 말은 서고에 요약이 없으니 가리지 않는다.
+ * 막간 · 이야기 밖(OOC) 대답은 이미 가려지는 구간 안에 있을 때만 함께 가리고, 앞의 일반 내 말까지 가리게 만들지는 않는다.
+ * 이미 숨은 것은 다시 세지 않는다.
  */
 function autoHideIndexes(store, hideEnd) {
-    const coveredTurn = Math.max(0, ...store.chunkSummaries.map(c => c.toTurn), ...store.arcSummaries.filter(a => !a.carried).map(a => a.toTurn));
-    const filed = new Set(store.turns.filter(t => !t.failed && t.turnIndex > 0 && t.turnIndex <= coveredTurn).map(t => t.mesId));
+    const spans = summarySpansOf(store);
+    const covered = (n) => spans.some(s => n >= s.fromTurn && n <= s.toTurn);
+    const filed = new Set(store.turns.filter(t => !t.failed && t.summary && t.turnIndex > 0 && covered(t.turnIndex)).map(t => t.mesId));
     const out = [];
-    let answerOk = false; // 뒤에서부터 보며, 이 내 말에 이어지는 답을 가려도 되는가
+    let answerOk = false; // 뒤에서부터 보며, 이 내 말에 이어지는 이야기 답을 가려도 되는가
+    let sideOk = false;   // 뒤에서부터 보며, 이 OOC/막간 내 말에 이어지는 막간 답을 가려도 되는가
     for (let i = Math.min(hideEnd, chat.length - 1); i >= 0; i--) {
         const m = chat[i];
         if (!m) continue;
-        if (m.is_user) { if (!m.is_system && answerOk) out.push(i); continue; }
+        if (m.is_user) {
+            if (!m.is_system && (isSideMessage(m) ? (sideOk || answerOk) : answerOk)) out.push(i);
+            continue;
+        }
         if (m.is_system && !m.extra?.memoria_hidden) continue; // 시스템 메모 · 직접 숨긴 답은 건너뛴다
-        answerOk = filed.has(i) || isSideMessage(m) || Boolean(m.is_system);
+        if (isSideMessage(m)) {
+            sideOk = answerOk || Boolean(m.is_system);
+            if (sideOk && !m.is_system) out.push(i);
+            continue;
+        }
+        answerOk = filed.has(i) || Boolean(m.is_system);
+        sideOk = false;
         if (answerOk && !m.is_system) out.push(i);
     }
     return out.reverse();
 }
 
 /**
- * 아직 기록되지 않은 확정된 답 수 (실패한 턴은 따로 센다). 이 확장을 켜기 전에 쌓인 메시지는 자동 기록이 거슬러 올라가지 않으니,
- * 숫자 띠에 보여서 도구 탭 색인으로 적게 한다. 뒤에서부터 한 번 훑는다.
+ * 아직 기록되지 않아 색인이 필요한 확정된 답 수 (실패한 턴은 따로 센다).
+ * - 이미 기록된 턴보다 앞에 갇힌 미기록 답은 자동 기록이 거슬러 올라가지 않으므로 전부 센다.
+ * - 채팅 끝(꼬리)의 미기록 답은 자동 기록 중 묶어 기록 대기분(recordBatch 미만, 또는 지금 기록 대기 중)을 빼고 센다.
  */
 function unrecordedReplyCount(store = getStore()) {
+    const settings = getSettings();
     const seen = new Set(store.turns.map(t => t.mesId));
+    const lastRecorded = store.turns.reduce((mx, t) => Math.max(mx, t.mesId ?? -1), -1);
     const fu = firstUserMesIndex(), delay = recordDelayTurns();
-    let users = 0, replies = 0, n = 0;
+    let users = 0, replies = 0, behind = 0, tail = 0;
     for (let i = chat.length - 1; i >= 0; i--) {
         const m = chat[i];
         if (!m) continue;
-        if (!m.is_user && !m.is_system && !isSideMessage(m) && !seen.has(i)) {
+        if (!m.is_user && !m.is_system && !isSideMessage(m) && !isPartialReply(m) && !seen.has(i) && hasRecordableProse(m)) {
             const need = fu < 0 || i < fu ? Math.max(1, delay) : delay;
-            if (Math.max(users, replies) >= need) n++;
+            if (Math.max(users, replies) >= need) {
+                if (i < lastRecorded) behind++;
+                else tail++;
+            }
         }
         if (m.is_user) users++;
         else replies++;
     }
-    return n;
+    const batch = recordBatchSize();
+    const tailWaiting = settings.autoRecord && (tail < batch || (pendingCommits > 0 && tail <= batch));
+    return behind + (tailWaiting ? 0 : tail);
 }
 
 /** 요약이 덮은 마지막 메시지 번호 (-1 = 덮은 것 없음) */
 function summaryCoveredMesId(store) {
-    const coveredTurn = Math.max(0, ...store.chunkSummaries.map(c => c.toTurn), ...store.arcSummaries.filter(a => !a.carried).map(a => a.toTurn));
-    if (!coveredTurn) return -1;
+    const spans = summarySpansOf(store);
+    if (!spans.length) return -1;
+    const covered = (n) => spans.some(s => n >= s.fromTurn && n <= s.toTurn);
     let last = -1;
-    for (const t of store.turns) if (t.turnIndex <= coveredTurn && t.mesId > last) last = t.mesId;
+    for (const t of store.turns) if (!t.failed && t.summary && t.turnIndex > 0 && covered(t.turnIndex) && t.mesId > last) last = t.mesId;
     return last;
 }
 
@@ -9917,12 +9955,13 @@ async function bulkIndexChat({ from = 0, to = Infinity, includeHidden = false } 
         return;
     }
     const store = getStore();
+    const chatId = getCurrentChatId();
     const targets = [];
     let hiddenSkipped = 0;
     for (let i = 0; i < chat.length; i++) {
         if (i < from || i > to) continue;
         const m = chat[i];
-        if (!m || m.is_user) continue;
+        if (!m || m.is_user || isSideMessage(m) || isPartialReply(m) || !hasRecordableProse(m)) continue;
         const existing = store.turns.find(t => t.mesId === i);
         const alreadyDone = existing && existing.mesHash === mesHashOf(m) && !existing.failed;
         if (m.is_system && !includeHidden) {
@@ -9964,14 +10003,25 @@ async function bulkIndexChat({ from = 0, to = Infinity, includeHidden = false } 
     let done = 0;
 
     // 색인도 묶어서: 이어진 턴을 묶음 크기만큼 한 번에 기록한다 (긴 채팅을 처음 색인할 때 호출 수가 그만큼 준다)
+    // 앞부분을 뒤늦게 색인할 때 묶음마다 빈 요약 구간을 조각내지 않도록, 빈 구간 채우기는 색인 루프가 끝난 뒤 한 번에 한다
     const size = recordBatchSize();
     for (let i = 0; i < targets.length; i += size) {
-        if (bulkIndexAbort) break;
+        if (bulkIndexAbort || getCurrentChatId() !== chatId) break;
         const group = targets.slice(i, i + size);
         $('#memoria_bulk_progress').text(`색인 중… ${Math.min(done + group.length, total)}/${total}`);
         // 기록 큐를 통해 실행 — 색인 중 도착하는 자동 기록과 직렬화되어 store·API 경합이 없다
-        await queueBatch(group, { silent: true, force: true });
+        await queueBatch(group, { silent: true, force: true, deferGapFill: true });
         done += group.length;
+    }
+
+    if (!bulkIndexAbort && getCurrentChatId() === chatId && getStore() === store && findSummaryGaps(store).some(g => !g.manual)) {
+        $('#memoria_bulk_progress').text('빈 요약 구간 채우는 중…');
+        const filled = await maybeSummarizeChunk(store, { gapLimit: 50 });
+        if (filled && getStore() === store) {
+            persistStore();
+            renderSummariesPanel();
+            updateStatusUI();
+        }
     }
 
     $('#memoria_bulk_index').prop('disabled', false);
@@ -13205,7 +13255,7 @@ function bindUI() {
     });
     $('#memoria_summarize_now').on('click', async function () {
         const store = getStore();
-        if (store.turnCounter <= summaryCoveredTurn(store)) return toastr.info('요약할 새 턴이 없습니다.', 'Memoria');
+        if (store.turnCounter <= summaryCoveredTurn(store) && !findSummaryGaps(store).some(g => !g.manual)) return toastr.info('요약할 새 턴이 없습니다.', 'Memoria');
         const work = workToast('요약을 만드는 중이에요… (끝나면 알려 드려요)');
         // 예전에는 요약 주기를 잠깐 1로 바꿨지만 내부 하한(3턴)에 걸려, 밀린 턴이 3개 미만이면
         // 아무것도 만들지 않고 "생성되었습니다"만 떴다. 이제 주기를 다 못 채운 자투리까지 요약한다.

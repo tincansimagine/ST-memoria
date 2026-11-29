@@ -586,6 +586,85 @@ test('auto-hide leaves replies the archive never recorded in view, and they are 
     assert.equal(a.run('unrecordedReplyCount')(store), 12);
 });
 
+test('auto-hide leaves summary gaps in view, and a side message never hides a story prompt for an unrecorded reply', async () => {
+    const a = await runtime();
+    const store = a.getStore();
+    const s = a.getSettings();
+    s.autoHide = true; s.preserveRecent = 6;
+    const chat = a.context.chat;
+    a.run('hideChatMessageRange = async (from, to, unhide) => { for (let i = from; i <= to; i++) chat[i].is_system = !unhide; };');
+    chat.length = 0;
+    chat.push({ is_user: false, mes: '그리팅', name: '아리아', extra: {} });
+    for (let i = 1; i < 130; i++) chat.push({ is_user: i % 2 === 1, mes: `${i}`, name: i % 2 ? '나' : '아리아', extra: {} });
+    // #3(내 말)과 #4(미기록 이야기 답) 사이에 QR 막간을 하나 끼워 넣는다
+    chat.splice(4, 0, { is_user: false, mes: '상태 메모', name: '아리아', extra: { memoria_side: true } });
+    // #0~#5는 미기록, #6~#20(t1~t8)은 기록됐지만 요약 빠짐(gap), #22부터(t9~)만 요약 덮임
+    store.turns = [];
+    for (let i = 7, t = 1; i < chat.length; i += 2, t++) store.turns.push({ id: `t${t}`, mesId: i, turnIndex: t, summary: `${i}` });
+    store.turnCounter = store.turns.length;
+    store.chunkSummaries = [{ id: 'c', fromTurn: 9, toTurn: store.turnCounter - 4, text: '요약' }];
+    await a.run('applyAutoHide')();
+    assert.ok(chat.slice(0, 6).every(m => !m.is_system), 'unrecorded opening and its user prompt with a side note stay visible');
+    assert.ok(chat.slice(6, 22).every(m => !m.is_system), 'recorded turns inside a summary gap stay visible');
+    assert.ok(chat.slice(22, 40).every(m => m.is_system), 'only recorded turns actually inside a summary span are hidden');
+});
+
+test('unrecordedReplyCount ignores normal batch-waiting tail and unrecordable replies, but counts stranded front replies', async () => {
+    const a = await runtime();
+    const store = a.getStore();
+    const s = a.getSettings();
+    s.autoRecord = true; s.recordBatch = 4; s.recordDelay = 0;
+    const chat = a.context.chat;
+    chat.length = 0;
+    // 새 채팅에서 3턴(묶음 4 미만) 대기 중 — 정상 대기라 미기록 경고 0
+    chat.push(
+        { is_user: false, mes: '그리팅', name: '아리아', extra: {} },
+        { is_user: true, mes: '안녕', name: '나', extra: {} },
+        { is_user: false, mes: '반가워', name: '아리아', extra: {} },
+        { is_user: true, mes: '가자', name: '나', extra: {} },
+        { is_user: false, mes: '응', name: '아리아', extra: {} },
+        { is_user: false, mes: '(OOC: 메모)', name: '아리아', extra: {} },
+        { is_user: false, mes: '반쪽', name: '아리아', extra: { bg_reply: true } },
+    );
+    assert.equal(a.run('unrecordedReplyCount')(store), 0, 'under recordBatch at the tail is normal waiting, not missing');
+    // 꼬리에 묶음 크기(4) 이상 쌓였으면 색인 대상으로 센다 (OOC-only · 반쪽 답은 제외)
+    chat.push({ is_user: true, mes: '더', name: '나', extra: {} }, { is_user: false, mes: '넷째 답', name: '아리아', extra: {} });
+    assert.equal(a.run('unrecordedReplyCount')(store), 4);
+    // 뒤쪽 턴 하나가 이미 기록돼 있으면, 그 앞의 미기록 답은 개수와 무관하게 갇힌 미기록으로 센다 (꼬리 대기분 1개는 제외)
+    store.turns = [{ id: 't1', mesId: 4, turnIndex: 1, summary: '응' }];
+    assert.equal(a.run('unrecordedReplyCount')(store), 2, 'only #0 and #2 stranded before #4 are counted; tail #8 waits for batch');
+});
+
+test('bulk indexing unrecorded front turns defers gap filling until the loop ends so summaries stay chunk-sized', async () => {
+    const a = await app();
+    const store = a.getStore();
+    const s = a.getSettings();
+    s.recordBatch = 1; s.chunkTurns = 8; s.storyClock = false; s.consolidateEvery = 0; s.arcConsolidateEvery = 0;
+    const chat = a.context.chat;
+    chat.length = 0;
+    for (let i = 0; i < 20; i++) chat.push({ is_user: i % 2 === 1, mes: `장면 ${i}`, name: i % 2 ? '나' : '아리아', extra: {} });
+    // 뒤쪽 4개 답(#12, #14, #16, #18)은 이미 기록·요약됨; 앞쪽 6개 답(#0, #2, #4, #6, #8, #10)은 미기록
+    store.turns = [12, 14, 16, 18].map((mesId, k) => ({ id: `t${k + 1}`, mesId, mesHash: a.run('mesHashOf')(chat[mesId]), turnIndex: k + 1, summary: `기록 ${mesId}` }));
+    store.turnCounter = 4;
+    store.chunkSummaries = [{ id: 'tail', fromTurn: 1, toTurn: 4, text: '뒤쪽 요약' }];
+    store.summaryCursor = 4;
+
+    let summaryCalls = 0;
+    a.context.generateRaw = async ({ prompt }) => {
+        const text = Array.isArray(prompt) ? prompt.map(p => p.content).join('\n') : String(prompt || '');
+        if (text.includes('Turn digests to weave:')) {
+            summaryCalls++;
+            return 'WHEN: 초반\nPLOT:\n- 앞부분 사건을 한 번에 묶어 요약함';
+        }
+        return JSON.stringify({ digest: '앞부분 장면 기록', weight: 0.5, memories: [], worldRules: [], entityStates: [], locks: [] });
+    };
+
+    await a.run('bulkIndexChat')();
+    assert.equal(store.turns.length, 10, 'all 6 front replies indexed alongside the 4 existing ones');
+    assert.equal(summaryCalls, 1, 'front gap t1–t6 is woven once at the end, not once per turn');
+    assert.deepEqual(store.chunkSummaries.map(c => [c.fromTurn, c.toTurn]), [[1, 6], [7, 10]]);
+});
+
 test('stored cards lose folded traits and shifted fields once, locked cards stay as written', async () => {
     const rt = await runtime();
     const store = rt.getStore();
