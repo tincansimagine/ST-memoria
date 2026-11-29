@@ -633,6 +633,14 @@ test('unrecordedReplyCount ignores normal batch-waiting tail and unrecordable re
     // 뒤쪽 턴 하나가 이미 기록돼 있으면, 그 앞의 미기록 답은 개수와 무관하게 갇힌 미기록으로 센다 (꼬리 대기분 1개는 제외)
     store.turns = [{ id: 't1', mesId: 4, turnIndex: 1, summary: '응' }];
     assert.equal(a.run('unrecordedReplyCount')(store), 2, 'only #0 and #2 stranded before #4 are counted; tail #8 waits for batch');
+    // 캐시 무효화: OOC만 있던 답의 본문이 이야기로 바뀌거나 skipOoc를 끄면 즉시 다시 판정한다
+    chat[5].mes = '이야기 본문으로 수정됨';
+    assert.equal(a.run('unrecordedReplyCount')(store), 2, 'edited tail reply #5 still waits inside batch (< 4)');
+    chat[5].mes = '(OOC: 메모)';
+    s.skipOoc = false;
+    assert.equal(a.run('hasRecordableProse')(chat[5]), true, 'cache invalidates when skipOoc toggles');
+    s.skipOoc = true;
+    assert.equal(a.run('hasRecordableProse')(chat[5]), false);
 });
 
 test('bulk indexing unrecorded front turns defers gap filling until the loop ends so summaries stay chunk-sized', async () => {

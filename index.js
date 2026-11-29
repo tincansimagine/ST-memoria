@@ -7098,11 +7098,19 @@ function summarySpansOf(store) {
     ];
 }
 
-/** 사서가 실제로 기록할 본문이 있는 응답인지 (빈 글 · OOC만 있는 글은 기록 대상이 아니다) */
+const recordableProseCache = new WeakMap();
+
+/** 사서가 실제로 기록할 본문이 있는 응답인지 (빈 글 · OOC만 있는 글은 기록 대상이 아니다). 긴 채팅에서 상태 줄이 매번 정규식을 다시 돌리지 않게 캐시한다. */
 function hasRecordableProse(mes) {
     if (!mes) return false;
-    const t = visibleProse(mes.mes);
-    return Boolean((getSettings().skipOoc !== false ? storyOnly(t, false) : t).trim());
+    const raw = mes.mes;
+    const skipOoc = getSettings().skipOoc !== false;
+    const hit = recordableProseCache.get(mes);
+    if (hit && hit.raw === raw && hit.skipOoc === skipOoc) return hit.ok;
+    const t = visibleProse(raw);
+    const ok = Boolean((skipOoc ? storyOnly(t, false) : t).trim());
+    recordableProseCache.set(mes, { raw, skipOoc, ok });
+    return ok;
 }
 
 /**
