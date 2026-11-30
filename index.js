@@ -4155,12 +4155,18 @@ function removeDerivedForTurn(store, turnIndex) {
         if (l.turnIndex !== turnIndex) return [l];
         if (l.prev) {
             // 이 턴에서 문구/우선순위/상태가 재발행된 서약 → 그 이전 값으로 되돌린다
-            return [{
+            const older = (l.hist || []).at(-1) || null;
+            const back = {
                 ...l,
                 summary: l.prev.summary, status: l.prev.status, priority: l.prev.priority, owner: l.prev.owner,
                 turnIndex: l.prevTurn ?? l.createdTurn ?? 0,
-                prev: null, prevTurn: null,
-            }];
+                prev: older ? { summary: older.summary, status: older.status, priority: older.priority, owner: older.owner ?? null } : null,
+                prevTurn: older ? older.turn ?? null : null,
+                hist: (l.hist || []).slice(0, -1),
+            };
+            // 단서는 물린 문구에 맞춘 것이라 버린다 — 다음 기록 때 다시 맞춘다
+            delete back.cues; delete back.cueSum;
+            return [back];
         }
         // 이 턴엔 "재확인"만 됨(내용 변화 없음) — 재확인 이전 시점으로만 되돌린다
         return [{ ...l, turnIndex: l.createdTurn ?? 0 }];
@@ -4229,8 +4235,6 @@ function removeDerivedForTurn(store, turnIndex) {
         store.bonds = store.bonds.filter(b => b.log.length);
     }
     dropTies(store, turnIndex); // 이 턴이 적은 인연 읽기 · 전환점
-    if (Array.isArray(store.bonds)) {
-    }
     for (const l of store.locks) {
         if (l.resolution && l.status !== 'resolved') l.resolution = null;
     }
@@ -4466,6 +4470,8 @@ function upsertLock(store, input, turnIndex) {
         // 내용이 실제로 바뀐 재발행 — 이전 값을 남겨둬야 이 턴이 삭제될 때 되돌릴 수 있다
         prev: { summary: cur.summary, status: cur.status, priority: cur.priority, owner: cur.owner ?? null },
         prevTurn: cur.turnIndex,
+        // 그보다 앞선 문구들 — 여러 턴에 걸쳐 고쳐 쓴 서약도 분기 · 되감기 때 그 시점의 문구로 돌아가게
+        hist: [...(cur.hist || []), ...(cur.prev ? [{ ...cur.prev, turn: cur.prevTurn ?? null }] : [])].slice(-8),
     });
 }
 
@@ -4661,7 +4667,9 @@ function upsertBond(store, b, turnIndex, { manual = false } = {}) {
     else if (last && !manual && !last.manual && !last.backstory && sameBondStep(last, entry)) {
         // 같은 단계를 다듬어 적은 것 — 계단을 새로 놓지 않고 그 칸의 글만 고친다.
         // 고치기 전 글은 was에 맡아 뒀다가, 이 턴이 지워지면 되돌린다.
-        const { was, ...before } = last;
+        // 여러 턴에 걸쳐 거듭 다듬었으면 그 앞 글들도 줄줄이 맡아 둔다 (여섯 번까지) — 분기 · 되감기가 어느 턴으로 가도 그때의 글이 남게
+        let before = { ...last }, depth = 1;
+        for (let w = before; w.was; w = w.was) { w.was = { ...w.was }; if (++depth >= 6) { delete w.was.was; break; } }
         row.log[row.log.length - 1] = { ...entry, was: before };
     }
     else row.log.push(entry);
@@ -5792,10 +5800,13 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
         : `#${mesId} 턴 기록 — 기억 ${rows.length}개`);
     // 요약·정리는 급하지 않다 — 그사이 새 답변을 생성하기 시작했으면 끝난 뒤에 한다
     persistStore();
+    const recordHome = currentLibraryTarget();
     await waitForChatIdle('요약·서고 정리');
-    if (getStore() !== store) return true; // 기다리는 사이 채팅이 바뀌었다 — 남은 정리는 다음 기록 때
+    // 기다리는 사이 채팅이 바뀌었으면 요약만 마저 하고 그 채팅 파일에 적는다 — 서고 정리는 다음 기록 때
+    if (getStore() !== store) { if (recordHome) await maybeSummarizeChunk(store, { gapLimit: 0, home: recordHome }); return true; }
     const chunksBefore = store.chunkSummaries.length + store.arcSummaries.length;
     await maybeSummarizeChunk(store, deferGapFill ? { gapLimit: 0 } : {});
+    if (getStore() !== store) return true;
     await maybeConsolidate(store);
     await maybeConsolidateArcs(store);
     await maybeFoldEras(store);
@@ -6573,8 +6584,58 @@ function digestTag(t) {
     return bits.join(' · ');
 }
 
-async function maybeSummarizeChunk(store, { flushAll = false, onProgress = null, shouldStop = null, strict = false, gapLimit = null } = {}) {
+// 요약하는 도중 다른 채팅으로 옮겨도 끊지 않는다 — 끝난 요약은 원래 채팅 파일에 적어 둔다
+const summaryRunning = new Set();
+const libraryKey = (t) => `${t.kind}:${t.ownerId}:${t.chatId}`;
+
+/** 지금 열려 있지 않은 채팅의 서고를 그 채팅 파일에 적는다. 그사이 그 채팅으로 돌아와 있으면 새로 만든 요약만 열린 서고에 옮긴다 */
+async function saveStoreAway(target, store, fresh) {
+    const backHome = () => { const here = currentLibraryTarget(); return here && libraryKey(here) === libraryKey(target); };
+    const mergeHome = async () => {
+        const live = getStore();
+        if (live !== store) {
+            for (const c of fresh) {
+                if (live.chunkSummaries.some(x => x.fromTurn <= c.toTurn && x.toTurn >= c.fromTurn) || summaryCoveredTurn(live) >= c.toTurn) continue;
+                live.chunkSummaries.push(c);
+                live.summaryCursor = Math.max(live.summaryCursor || 0, c.toTurn);
+            }
+            live.chunkSummaries.sort((a, b) => a.fromTurn - b.fromTurn);
+        }
+        persistStore();
+        await applyAutoHide();
+        renderAllPanels();
+        updateInjection({ quiet: true });
+    };
+    if (backHome()) return mergeHome();
+    const group = target.kind === 'group';
+    const post = async (url, body) => {
+        const res = await fetch(url, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
+        if (!res.ok) throw new Error(`${url} ${res.status}`);
+        return res.json();
+    };
+    const data = await post(group ? '/api/chats/group/get' : '/api/chats/get',
+        group ? { id: target.chatId } : { ch_name: target.ownerName, file_name: target.chatId, avatar_url: target.ownerId });
+    if (!Array.isArray(data) || !data.length || !data[0] || typeof data[0].chat_metadata !== 'object' || !data[0].chat_metadata) throw new Error('채팅 파일에 서고 자리가 없어요');
+    if (backHome()) return mergeHome();
+    data[0].chat_metadata[MODULE_NAME] = store;
+    await post(group ? '/api/chats/group/save' : '/api/chats/save',
+        group ? { id: target.chatId, chat: data, force: true } : { ch_name: target.ownerName, file_name: target.chatId, chat: data, avatar_url: target.ownerId, force: true });
+}
+
+async function maybeSummarizeChunk(store, opts = {}) {
+    // 열린 채팅의 서고로 시작한 일만 채팅을 옮겨도 이어 간다 (초안으로 돌리는 전체 다시 만들기는 해당 없음)
+    const home = store === getStore() ? currentLibraryTarget() : opts.home || null;
+    const key = home ? libraryKey(home) : '';
+    if (key && summaryRunning.has(key)) return 0;
+    if (key) summaryRunning.add(key);
+    try { return await summarizeChunks(store, { ...opts, home }); } finally { if (key) summaryRunning.delete(key); }
+}
+
+async function summarizeChunks(store, { flushAll = false, onProgress = null, shouldStop = null, strict = false, gapLimit = null, home = null } = {}) {
     const settings = getSettings();
+    const away = () => Boolean(home) && getStore() !== store;
+    const fresh = [];
+    let pinned = null; // 첫 요약 때의 참고 글 · 지시문 — 도중에 채팅을 옮겨도 원래 채팅의 것으로 쓴다
     const n = Math.max(3, settings.chunkTurns);
     // 미요약 범위가 크게 밀렸어도(일괄 색인·기록 실패 구간) 한 덩이(t1–tNNN)로
     // 삼키지 않고 n턴 창 단위로 나눠 요약한다. summaryCursor는 다이제스트가 없어
@@ -6584,7 +6645,6 @@ async function maybeSummarizeChunk(store, { flushAll = false, onProgress = null,
     const maxGaps = gapLimit ?? (flushAll ? 50 : 1);
     if (store === getStore() && maxGaps > 0) { // 평소에는 한 번에 한 묶음, "지금 요약"·일괄 색인 마무리는 빈 곳을 모두 (전체 다시 만들기는 초안에서 처음부터 만드니 해당 없음)
         made += await fillSummaryGaps(store, { limit: maxGaps });
-        if (getStore() !== store) return made;
     }
     let lastCovered = summaryCoveredTurn(store);
     const pending = store.turnCounter - lastCovered;
@@ -6642,10 +6702,12 @@ async function maybeSummarizeChunk(store, { flushAll = false, onProgress = null,
             ? '\n\nSTALE CHECK: the file also lists standing records tagged like [s1], [i2], [m3] — a status value, an item, a remembered fact — all written before these turns. After the record, add ONE final line "STALE: s1, m3" naming every listed record that these turns show is no longer true or no longer matters: healed, left behind, used up, handed over, overturned, carried out. Not being mentioned is NOT a reason — name a record only when the turns show the change. Write "STALE: none" when nothing changed. This line is filing metadata, not part of the record.'
             : '';
         try {
-            const refBlock = await buildReferenceBlock({ lean: true });
+            if (!pinned) pinned = away() ? { ref: '', tail: languageTail(), dir: languageDirective(), chunk: settings.prompts.chunk }
+                : { ref: await buildReferenceBlock({ lean: true }), tail: languageTail(), dir: languageDirective(), chunk: settings.prompts.chunk };
+            const refBlock = pinned.ref;
             const userPrompt = [refBlock, previousSummariesForContext(store), threadBlock, staleBlock, keyFactsBlock(store, fromTurn, toTurn, parts.join(' ')), `Turn digests to weave:\n${parts.join('\n')}`]
-                .filter(Boolean).join('\n') + languageTail();
-            const sysPrompt = `${settings.prompts.chunk}${threadDirective}${staleDirective}\n\n${languageDirective()}`;
+                .filter(Boolean).join('\n') + pinned.tail;
+            const sysPrompt = `${pinned.chunk}${threadDirective}${staleDirective}\n\n${pinned.dir}`;
             let reply = splitClosedLine(await callAuxLLM(sysPrompt, userPrompt, { task: 'summary', maxTokens: auxTokens(4000) }));
             text = cleanMultiline(sanitizeRecordOutput(reply.text), 2000);
             // 기록 대신 거절·사과문이 돌아왔으면 요약으로 받지 않는다 — 받으면 그 글이 "지금까지의 이야기"로 매 턴 실린다
@@ -6726,7 +6788,9 @@ async function maybeSummarizeChunk(store, { flushAll = false, onProgress = null,
             text = cleanStr(parts.join(' / '), 2000);
         }
 
-        store.chunkSummaries.push({ id: uuidv4(), fromTurn, toTurn, text, ...(unverified.length ? { unverified: unverified.slice(0, 12) } : {}) });
+        const entry = { id: uuidv4(), fromTurn, toTurn, text, ...(unverified.length ? { unverified: unverified.slice(0, 12) } : {}) };
+        store.chunkSummaries.push(entry);
+        fresh.push(entry);
         store.summaryCursor = toTurn;
         made++;
         onProgress?.(++done, total);
@@ -6736,6 +6800,19 @@ async function maybeSummarizeChunk(store, { flushAll = false, onProgress = null,
     // 새 청크가 생겼을 때만 본다 — 사서가 "전부 따로 둔다"고 답하면 개수가 줄지 않아,
     // 예전에는 이후 매 턴마다 재그룹핑 호출이 반복됐다. 그래서 재그룹핑으로도 상한 아래로
     // 내려가지 않으면 가장 오래된 네 개를 연대기로 접는 옛 방식으로 마무리한다.
+    if (away()) {
+        if (made) {
+            try {
+                await saveStoreAway(home, store, fresh);
+                logActivity('summary', `다른 채팅(${home.ownerName})의 요약 ${made}개를 마저 만들어 그 채팅에 적어 뒀어요`);
+                toastr.info(`${home.ownerName} 채팅의 요약 ${made}개를 마저 끝냈어요.`, 'Memoria');
+            } catch (e) {
+                console.warn(`[${MODULE_NAME}] 옮겨 간 채팅의 요약 저장 실패`, e);
+                logActivity('error', `다른 채팅(${home.ownerName})의 요약을 그 채팅에 적지 못했어요 — 그 채팅에서 다음 기록 때 다시 만들어요`);
+            }
+        }
+        return made;
+    }
     const cap = Math.max(3, settings.arcMergeAt);
     if (made && store.chunkSummaries.length > cap) {
         try { await regroupChunksIntoArcs(store); } catch (e) { console.warn(`[${MODULE_NAME}] 안전 상한 재그룹핑 실패`, e); }
@@ -10194,6 +10271,11 @@ function reconcileWithChat({ keepFutureMes = false } = {}) {
         store.castRev = 2;
         changed = true;
         if (cleaned) logActivity('update', `인물 카드 ${cleaned}장에서 겹친 특성 · 밀려 적힌 칸을 정리했어요`);
+    }
+    // 채팅 끝보다 뒤의 답을 읽어 둔 사서의 답은 다시 쓸 일이 없다 (분기 · 되감기로 잘린 뒤)
+    if (!keepFutureMes && Array.isArray(store.recCache) && store.recCache.length) {
+        const kept = store.recCache.filter(c => c && String(c.k).split(':')[0].split(',').every(id => Number(id) < chat.length));
+        if (kept.length !== store.recCache.length) { store.recCache = kept; changed = true; }
     }
     const foldedOnLoad = foldEntityAliases(store);
     if (foldedOnLoad.states || foldedOnLoad.memories) {
@@ -13717,6 +13799,7 @@ function bindUI() {
         // 아무것도 만들지 않고 "생성되었습니다"만 떴다. 이제 주기를 다 못 채운 자투리까지 요약한다.
         let made = 0;
         try { made = await maybeSummarizeChunk(store, { flushAll: true }); } catch (e) { work.done('error', `요약을 만들지 못했어요: ${e?.message || e}`); return; }
+        if (getStore() !== store) { work.done(made ? 'success' : 'info', made ? `요약 ${made}개를 만들어 원래 채팅에 적어 뒀어요.` : '새로 요약할 턴 기록이 없어요.'); return; }
         persistStore(); renderSummariesPanel(); updateInjection();
         if (made) work.done('success', `요약 ${made}개를 만들었어요.`);
         else work.done('info', '새로 요약할 턴 기록이 없어요. (기록이 비어 있는 구간은 건너뛰어요)');
