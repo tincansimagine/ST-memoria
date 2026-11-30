@@ -1787,6 +1787,7 @@ body[data-memoria-paper="dark"] :is(#memoria_settings.memoria, .memoria-library,
 .memoria-pop__entry p { white-space: pre-wrap; }
 .memoria__mem-who { font-size: .8em; opacity: .7; }
 .memoria-mes-star.is-on { color: #e0b44a; opacity: 1; }
+.memoria-mes-passage.is-on { color: #d98a9e; opacity: 1; }
 
 /* 긴 글이 카드 밖으로 나가지 않게 — 표식과 칩은 길면 줄을 바꾼다 (한 줄 고집은 짧은 종류 딱지에만 어울린다) */
 #memoria_settings .memoria__badge, #memoria_settings .memoria__chip, #memoria_settings .mmv-chip, #memoria_settings .mmv-tag {

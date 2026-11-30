@@ -50,6 +50,7 @@ import { parseStoryDate, storyDatesOf, isIsoDate, trackerText, trackerLineOf, pi
 import { peopleList, matchPerson, personPage, nameSuggestions, planMerge, pairKey, WIPE_KINDS, wipeCounts, NOW_ORDER, strayPeople, mentions } from './people-engine.mjs';
 import { readerSystem, readerUser, readerKey, needsReading, packBatches, replyBudget, readReply, trimItems, READER_LANGS } from './reader-engine.mjs';
 import { checkModeOf, checkEveryOf, gradeEveryOf, NOTE_REPLIES, auditHash, sumSecs, whenOf, evidenceRows, readFindings, liveFindings, repliesSince, driftNoteLines, sumChecks, applySumFix, excerptsFor, readGrade, readRepair, repairBad, turnSpans } from './audit-engine.mjs';
+import { PASSAGE_MAX_MESSAGES, passageRange, passageScript, liftedLines, echoedLines, dropLifted, readPassage } from './passage-engine.mjs';
 import { FORGOT_CAUSE, FACT_KINDS, pickScenes, readFacts, readReplies, readJudgments, saidBlank, forgotCause } from './forgot-engine.mjs';
 import { KNOW_DIRECTIVE, LEARN_DIRECTIVE, BEATS_DIRECTIVE, FEELING_DIRECTIVE, WHEN_DIRECTIVE, EVIDENCE_DIRECTIVE, MISBELIEF_DIRECTIVE, PACE_LINES, THREAD_KIND_NOTE, VOICE_LINES, PLAN_HEAD, VEIL_PROMPT } from './directives.mjs';
 import { readStatusBars, statusInline, isPauseDirective, isPauseMessage, buildTimelineRows, filterTimelineRows, timelineMarkdown, timelineCsv, layoutTimelineGraph, verifyIssues, applyVerdicts } from './scene-engine.mjs';
@@ -11476,7 +11477,7 @@ async function importCarryOver(file) {
             if (!m?.summary || !(m.pinned || m.manual)) continue; // 고정/수동 기억만 인계
             store.memories.push({
                 ...m,
-                id: uuidv4(), turnIndex: 0, mesId: -1, manual: true, sources: [],
+                id: uuidv4(), turnIndex: 0, mesId: -1, manual: true, sources: [], span: undefined,
                 kind: normKind(m.kind), visibility: normVisibility(m.visibility),
                 tags: [...new Set([...(m.tags || []), 'carried'])],
                 vec: m.vec || encodeVec(embedText(m.summary)),
@@ -15719,6 +15720,129 @@ function starTurn(store, mesId, on) {
     }
     return true;
 }
+/* ---------- 대목 적기: 채팅의 한 대목을 골라 기억 한 장으로 ---------- */
+
+const PASSAGE_PROMPT = `You are the archivist of a long roleplay. The reader picked one stretch of the story and wants it kept as a single memory.
+
+Write what HAPPENED in that stretch, from its first message to its last, as one compact record: who did what, in order, how it ended, and what is different afterwards (a decision, a debt, a promise, something learned, a change between two people).
+
+Rules:
+- Events only. Leave out mood, atmosphere, facial expressions, tone of voice and scenery — the events carry those on their own.
+- No quoted speech. Report what was said as an act, in indirect form ("she refused", "he apologised and promised to come back"). Never copy a line of dialogue, and put nothing in quotation marks.
+- Call each person by their proper name, never "the user" or "the character". Resolve pronouns.
+- Keep the concrete anchors the text gives: names, places, objects, numbers, dates. Add nothing the text does not show.
+- Intimate or violent passages: say plainly and briefly what took place, without detail.
+- 2 to 5 sentences, about 450 characters at most.
+
+Reply with ONE minified JSON object and nothing else:
+{"title":"a short plain label for this stretch, four words or fewer","record":"the record","people":["names of those involved"],"recall":["up to 5 short words or phrases someone might later use to bring this up, in the language the chat is written in"]}`;
+
+let passageMark = null; // { chatId, mesId } — 먼저 찍은 쪽
+let passageBusy = false;
+
+/** 대목에 실을 수 있는 메시지인가 — 본문이 있고, 막간 · 이야기 밖 대답이 아닌 것 (숨겨 둔 옛 메시지도 이야기다) */
+function passageUsable(i) {
+    const m = chat[i];
+    return Boolean(m) && !isSideMessage(m) && hasRecordableProse(m);
+}
+
+function paintPassageMark() {
+    $('#chat .memoria-mes-passage').removeClass('is-on');
+    if (passageMark && passageMark.chatId === getCurrentChatId()) $(`#chat .mes[mesid="${passageMark.mesId}"] .memoria-mes-passage`).addClass('is-on');
+}
+
+/** 메시지의 「대목」 단추 — 첫 번째는 한쪽 끝을 찍고, 두 번째는 다른 끝을 찍어 적는다. 같은 메시지를 다시 누르면 취소 */
+async function markPassage(mesId) {
+    if (!getSettings().enabled || !getCurrentChatId() || !chat[mesId]) return;
+    if (passageBusy) return toastr.info('대목을 적는 중이에요.', 'Memoria');
+    if (!passageMark || passageMark.chatId !== getCurrentChatId() || !chat[passageMark.mesId]) {
+        passageMark = { chatId: getCurrentChatId(), mesId };
+        paintPassageMark();
+        return toastr.info(`#${mesId}을 한쪽 끝으로 잡았어요. 다른 쪽 끝 메시지에서 한 번 더 누르면 그 사이를 기억 한 장으로 적어요.`, 'Memoria', { timeOut: 5000 });
+    }
+    if (passageMark.mesId === mesId) {
+        passageMark = null;
+        paintPassageMark();
+        return toastr.info('대목 고르기를 그만뒀어요.', 'Memoria', { timeOut: 1500 });
+    }
+    const range = passageRange(passageMark.mesId, mesId, passageUsable);
+    if (!range) return toastr.warning('그 사이에 적을 이야기가 없어요.', 'Memoria');
+    if (range.ids.length > PASSAGE_MAX_MESSAGES) return toastr.warning(`한 번에 메시지 ${PASSAGE_MAX_MESSAGES}개까지 적을 수 있어요 (지금 ${range.ids.length}개). 더 짧게 골라 주세요.`, 'Memoria');
+    const store = getStore();
+    const old = store.memories.find(m => m.span && m.span.from === range.from && m.span.to === range.to);
+    const ctx = getContext();
+    const ok = await scrollingPopup(ctx, `<div class="memoria-pop"><h3>대목 적기</h3><p>#${range.from} ~ #${range.to} (메시지 ${range.ids.length}개)에서 있었던 일을 기억 한 장으로 적어요.</p><p class="memoria-pop__meta">사건만 적고 대사는 옮기지 않아요 · 사서 호출 1회${old ? ' · 같은 대목의 기억을 새로 고쳐 써요' : ''}</p></div>`, ctx.POPUP_TYPE.CONFIRM, '', { okButton: '적기', cancelButton: '취소' });
+    if (!ok) return;
+    passageMark = null;
+    paintPassageMark();
+    passageBusy = true;
+    const work = workToast(`#${range.from} ~ #${range.to} 대목을 적는 중이에요…`);
+    try {
+        const m = await filePassage(store, range, old);
+        work.done('success', `대목을 적었어요${m.label ? ` — ${m.label}` : ''}. 기억 탭에서 고칠 수 있어요.`);
+    } catch (e) {
+        work.done(e?.cancelled ? 'info' : 'error', e?.cancelled ? '대목 적기를 그만뒀어요.' : `대목을 적지 못했어요: ${e?.message || e}`);
+    } finally {
+        passageBusy = false;
+    }
+}
+
+/** 고른 대목을 기억 한 장으로 적는다. old: 같은 대목의 예전 기억 (있으면 그 자리에 고쳐 쓴다). 반환: 그 기억 */
+async function filePassage(store, range, old = null) {
+    const skipOoc = getSettings().skipOoc !== false;
+    const { script, clipped } = passageScript(range.ids.map(i => {
+        const t = visibleProse(chat[i].mes);
+        return { id: i, name: chat[i].name, text: skipOoc ? storyOnly(t, false) : t };
+    }));
+    const names = [...new Set(range.ids.map(i => chat[i].name).filter(Boolean))];
+    const user = `People speaking in this stretch: ${names.join(', ') || '(unnamed)'}\n\n<stretch>\n${script}\n</stretch>${languageTail()}`;
+    const sys = `${PASSAGE_PROMPT}\n\n${languageDirective()}`;
+    const ask = async (extra = '') => {
+        const raw = await callAuxLLM(sys, user + extra, { task: 'summary', maxTokens: auxTokens(900) });
+        if (refusedReply(String(raw ?? ''))) return null;
+        return readPassage(parseJsonLoose(raw));
+    };
+    let got = await ask();
+    if (getStore() !== store) throw new Error('채팅이 바뀌었어요');
+    if (!got) throw new Error('사서의 답을 읽지 못했어요');
+    // 대사를 그대로 옮겼으면 한 번 다시 쓰게 하고, 그래도 남으면 그 대사만 걷어 낸다 — 옮긴 대사는 나중 장면에서 그대로 되풀이된다
+    let lifted = liftedLines(got.text, script), echoed = echoedLines(got.text, script);
+    if (lifted.length || echoed.length) {
+        const shown = [...lifted, ...echoed.map(x => `"${x}"`)].slice(0, 4).join(' / ');
+        const again = await ask(`\n\n(Your previous record copied dialogue word for word: ${shown}. Write it again with no quoted speech and none of those wordings — say what each person did by speaking, in indirect form and in your own words.)`);
+        if (getStore() !== store) throw new Error('채팅이 바뀌었어요');
+        if (again) {
+            const l2 = liftedLines(again.text, script), e2 = echoedLines(again.text, script);
+            if (l2.length + e2.length < lifted.length + echoed.length) { got = again; lifted = l2; echoed = e2; }
+        }
+        if (lifted.length) got.text = dropLifted(got.text, lifted);
+        echoed = echoedLines(got.text, script);
+    }
+    if (got.text.length < 12) throw new Error('적을 내용이 남지 않았어요');
+    const last = store.turns.filter(t => t.mesId <= range.to && t.turnIndex > 0).reduce((mx, t) => Math.max(mx, t.turnIndex), 0);
+    const hay = `${got.people.join(' ')} ${got.text}`;
+    const m = old || { id: uuidv4() };
+    Object.assign(m, {
+        turnIndex: last || store.turnCounter, mesId: range.to,
+        kind: 'event', summary: got.title ? `${got.title} — ${got.text}` : got.text, excerpt: null, importance: 0.8,
+        entities: store.characters.filter(c => [c.name, ...(c.aliases || [])].some(n => n && String(n).length >= 2 && hay.includes(n))).map(c => c.name).slice(0, 6),
+        tags: ['manual', 'passage'], hints: got.cues, visibility: 'public', owner: null,
+        pinned: Boolean(old?.pinned), disabled: false, manual: true, trigger: '',
+        span: { from: range.from, to: range.to }, label: got.title,
+    });
+    m.vec = encodeVec(embedText(memoryIndexText(m)));
+    m.cvec = memoryCueText(m).length >= 4 ? encodeVec(embedText(memoryCueText(m))) : '';
+    m.avec = null;
+    if (!old) store.memories.push(m);
+    await attachApiEmbeddings([m]);
+    persistStore();
+    logActivity('record', `#${range.from} ~ #${range.to} 대목을 기억 한 장으로 적었어요${clipped ? ' (길어서 메시지마다 줄여 읽었어요)' : ''}${lifted.length ? ' · 옮겨 적힌 대사는 걷어 냈어요' : ''}${echoed.length ? ' · 원문 대사와 겹치는 말이 남았어요 (기억 탭에서 고쳐 주세요)' : ''}`);
+    renderMemoriesPanel();
+    updateStatusUI();
+    updateInjection({ quiet: true });
+    return m;
+}
+
 function decorateMessageButtons($mes, mesId) {
     const $extra = $mes.find('.extraMesButtons');
     if (!$extra.length || !getSettings().enabled) return;
@@ -15726,6 +15850,8 @@ function decorateMessageButtons($mes, mesId) {
     if (!mes || mes.is_system) return;
     if (!$extra.find('.memoria-mes-of').length) $extra.prepend('<div class="mes_button memoria-mes-of fa-solid fa-book-bookmark" title="이 메시지의 기억 (Memoria)"></div>');
     if (!mes.is_user && !$extra.find('.memoria-mes-shown').length) $extra.prepend('<div class="mes_button memoria-mes-shown fa-solid fa-eye" title="이 답에 실린 기억 — 실린 것과 아깝게 빠진 것, 그 자리에서 고정 (Memoria)"></div>');
+    if (!$extra.find('.memoria-mes-passage').length) $extra.prepend('<div class="mes_button memoria-mes-passage fa-solid fa-bookmark" title="대목 적기 — 여기와 다른 메시지를 한 번씩 누르면 그 사이를 기억 한 장으로 적어요 (Memoria)"></div>');
+    $extra.find('.memoria-mes-passage').toggleClass('is-on', Boolean(passageMark && passageMark.chatId === getCurrentChatId() && passageMark.mesId === mesId));
     if (!mes.is_user && !$extra.find('.memoria-mes-star').length) $extra.prepend('<div class="mes_button memoria-mes-star fa-solid fa-star" title="중요 장면 표시 — 요약이 빠뜨리지 않고 정리에서 지킵니다 (Memoria)"></div>');
     $extra.find('.memoria-mes-star').toggleClass('is-on', !!mes.extra?.memoria_star);
 }
@@ -15928,6 +16054,7 @@ async function executeRewindAfter(n, { label = '' } = {}) {
     rewindLegacyTo(store, plan.lastKeptTurn);
     const desc = [...plan.cutTurns].sort((a, b) => b.turnIndex - a.turnIndex);
     for (const t of desc) removeDerivedForTurn(store, t.turnIndex);
+    store.memories = store.memories.filter(m => !(m.span && m.span.to >= n)); // 잘린 메시지에 걸친 대목 — 직접 적은 기억이지만 그 일이 없던 일이 됐다
     const dead = new Set(plan.cutTurns);
     store.turns = store.turns.filter(t => !dead.has(t));
     dropAffectedSummaries(store, desc.map(t => t.turnIndex));
@@ -16092,6 +16219,7 @@ function bindExtraUI() {
         if (next) m.when = next; else delete m.when;
         persistStore(); renderMemoriesPanel(); updateInjection({ quiet: true });
     });
+    $(document).on('click', '.memoria-mes-passage', function () { markPassage(Number($(this).closest('.mes').attr('mesid'))).catch(e => toastr.error(e.message, 'Memoria')); });
     $(document).on('click', '.memoria-mes-star', function () { flipStar(Number($(this).closest('.mes').attr('mesid'))); });
     $(document).on('click', '.memoria-mes-of', function () { showMessageMemories(Number($(this).closest('.mes').attr('mesid'))); });
     $(document).on('click', '.memoria-mes-shown', function () { showShownMemories(Number($(this).closest('.mes').attr('mesid'))).catch(e => toastr.error(e.message, 'Memoria')); });
