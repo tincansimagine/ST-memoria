@@ -7920,7 +7920,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
     const auxVecs = auxTexts.map(t => embedQuery(t, lexW));
     // 장면 연속 보정: 유저 입력이 짧아도 직전 본문이 담고 있는 장면으로 회상을 이어간다
     // (장면 글은 흐름을 잇는 몫이라 무게를 매기지 않는다 — 늘 나오는 이름 · 말까지 빠지면 입력 없이 이어 받을 때 회상이 비었다)
-    const sceneVec = String(sceneText || '').trim() ? embedText(String(sceneText).slice(0, 2400)) : null;
+    const sceneVec = String(sceneText || '').trim() ? embedText(String(sceneText).slice(-2400)) : null;
     const queryTokens = new Set(wordsOf(lexQueryText));
     const queryGrams = toCharGrams(lexQueryText);
     const queryLower = String(queryText).toLowerCase();
@@ -7969,7 +7969,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
     // 장면 축도 의미 임베딩을 타야 한다. 롤플레잉 입력은 "응", "그래서?", 짧은 대사가 대부분이라
     // 질의 자체에는 신호가 거의 없고 직전 장면이 실질적인 질의 노릇을 한다 — 여기서 빠지면
     // 임베딩을 켜도 가장 중요한 축만 내장 해시로 남아, "서고에 물으면 아는데 채팅에선 모른다"가 된다.
-    const sceneQuery = sceneVec ? String(sceneText).slice(0, 2400) : '';
+    const sceneQuery = sceneVec ? String(sceneText).slice(-2400) : '';
     const apiFloor = apiCosFloor();
 
     // 임베딩 API가 켜져 있으면 질의도 API로 임베딩 (실패 시 해시만 사용)
@@ -8614,7 +8614,7 @@ async function pickRecalledChapter(store, query, sceneText, shown = null) {
     const q = String(query || '').trim();
     if (!old.length || q.length < 4) return null;
     const qv = embedText(q);
-    const sv = String(sceneText || '').trim() ? embedText(String(sceneText).slice(0, 2400)) : null;
+    const sv = String(sceneText || '').trim() ? embedText(String(sceneText).slice(-2400)) : null;
     const qTokens = new Set(wordsOf(q));
     const qGrams = toCharGrams(q);
     const pastQ = PAST_QUERY_RE.test(q.toLowerCase());
@@ -8625,7 +8625,7 @@ async function pickRecalledChapter(store, query, sceneText, shown = null) {
     let apiSv = null;
     const apiFloor = apiCosFloor();
     if (getSettings().embedApi.mode === 'api') {
-        const sceneQ = sv ? String(sceneText).slice(0, 2400) : '';
+        const sceneQ = sv ? String(sceneText).slice(-2400) : '';
         const qvecs = await withinRecallWait(() => embedQueriesViaApi([q, ...(sceneQ ? [sceneQ] : [])]));
         apiQ = qvecs?.[0] || null;
         apiSv = (qvecs && sceneQ) ? (qvecs[1] || null) : null;
@@ -9202,7 +9202,9 @@ async function buildPacketSections(query, supervisorPlan) {
     }
 
     // 오래된 사용자 입력을 보조 질의로 계속 반복하지 않는다. 새 사용자 입력은 주 질의에 반영된다.
-    const recallContext = narratorMode ? [] : recentUserTexts.slice(1);
+    // 입력 없이 이어 받는 중이면 내 지난 입력은 몇 턴 전 것이다 — 그걸 보조 질의로 쓰면 그때의 장면이 다시 떠오른다
+    const lastTold = [...chat].reverse().find(m => m && !m.is_system && !isSideMessage(m));
+    const recallContext = narratorMode || (lastTold && !lastTold.is_user) ? [] : recentUserTexts.slice(1);
     const { selected, hiddenProtected, pinned, triggered, trace = new Map(), intent: recallIntent = "", shortQ: recallShort = false, centered: recallCentered = false } = await retrieveMemories(query, recallContext, lastAssistantText);
     const recallCandidates = [...pinned, ...triggered, ...selected];
 
@@ -10295,7 +10297,8 @@ function ledgerDepth() {
         if (!m.is_user) break;
         trailingUser++;
     }
-    return trailingUser ? Math.max(base, trailingUser + 1) : base;
+    // 입력 없이 이어 받을 때 깊이 0이면 장부가 마지막 답 뒤(맨 끝)에 놓여, 기록이 몇 턴 늦은 장부를 지금 장면으로 읽는다 — 적어도 마지막 답 앞에 둔다
+    return trailingUser ? Math.max(base, trailingUser + 1) : Math.max(base, 1);
 }
 
 function applyLedger(main, stable = '') {
