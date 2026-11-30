@@ -1788,6 +1788,11 @@ body[data-memoria-paper="dark"] :is(#memoria_settings.memoria, .memoria-library,
 .memoria__mem-who { font-size: .8em; opacity: .7; }
 .memoria-mes-star.is-on { color: #e0b44a; opacity: 1; }
 .memoria-mes-passage.is-on { color: #d98a9e; opacity: 1; }
+.memoria-psg__row { display: flex; align-items: center; gap: 10px; margin: 10px 0 0; text-align: left; }
+.memoria-psg__row > span { flex: none; width: 5em; font-weight: 600; }
+.memoria-psg__row > input { flex: 1 1 auto; min-width: 0; margin: 0; }
+.memoria-psg__peek { margin: 4px 0 0; padding: 6px 10px; border-left: 2px solid #d98a9e; text-align: left; font-size: 0.9em; opacity: 0.85; overflow-wrap: anywhere; }
+.memoria-psg__note { margin: 12px 0 0; text-align: left; font-size: 0.9em; opacity: 0.8; }
 
 /* 긴 글이 카드 밖으로 나가지 않게 — 표식과 칩은 길면 줄을 바꾼다 (한 줄 고집은 짧은 종류 딱지에만 어울린다) */
 #memoria_settings .memoria__badge, #memoria_settings .memoria__chip, #memoria_settings .mmv-chip, #memoria_settings .mmv-tag {

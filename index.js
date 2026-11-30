@@ -15731,7 +15731,7 @@ Rules:
 - No quoted speech. Report what was said as an act, in indirect form ("she refused", "he apologised and promised to come back"). Never copy a line of dialogue, and put nothing in quotation marks.
 - Call each person by their proper name, never "the user" or "the character". Resolve pronouns.
 - Keep the concrete anchors the text gives: names, places, objects, numbers, dates. Add nothing the text does not show.
-- Intimate or violent passages: say plainly and briefly what took place, without detail.
+- Sexual, violent or otherwise explicit passages are recorded exactly as they happened, in plain direct words: what was done, by whom, to whom. Never soften, skip, fade out, or replace an act with a euphemism or a vaguer word — a softened record makes later scenes misremember what took place.
 - 2 to 5 sentences, about 450 characters at most.
 
 Reply with ONE minified JSON object and nothing else:
@@ -15773,6 +15773,14 @@ async function markPassage(mesId) {
     const ctx = getContext();
     const ok = await scrollingPopup(ctx, `<div class="memoria-pop"><h3>대목 적기</h3><p>#${range.from} ~ #${range.to} (메시지 ${range.ids.length}개)에서 있었던 일을 기억 한 장으로 적어요.</p><p class="memoria-pop__meta">사건만 적고 대사는 옮기지 않아요 · 사서 호출 1회${old ? ' · 같은 대목의 기억을 새로 고쳐 써요' : ''}</p></div>`, ctx.POPUP_TYPE.CONFIRM, '', { okButton: '적기', cancelButton: '취소' });
     if (!ok) return;
+    await writePassage(range);
+}
+
+/** 정해진 범위를 적는다 (알림 · 겹쳐 누르기 막기 포함) */
+async function writePassage(range) {
+    if (passageBusy) return toastr.info('대목을 적는 중이에요.', 'Memoria');
+    const store = getStore();
+    const old = store.memories.find(m => m.span && m.span.from === range.from && m.span.to === range.to);
     passageMark = null;
     paintPassageMark();
     passageBusy = true;
@@ -15785,6 +15793,52 @@ async function markPassage(mesId) {
     } finally {
         passageBusy = false;
     }
+}
+
+/** 메시지 한 줄 미리보기 — 번호로 고를 때 그 메시지가 무엇이었는지 보여 준다 */
+function passagePeek(i) {
+    const m = chat[i];
+    if (!Number.isInteger(i) || i < 0 || !m) return '없는 번호예요';
+    const text = visibleProse(m.mes).replace(/\s+/g, ' ').trim();
+    if (!text) return `${m.name || ''}: (본문 없음)`;
+    return `${m.name || ''}: ${text.slice(0, 110)}${text.length > 110 ? '…' : ''}`;
+}
+
+/** 기억 탭의 「대목」 — 채팅을 오르내리지 않고 메시지 번호로 범위를 정해 적는다 */
+async function openPassageDialog() {
+    if (!getSettings().enabled || !getCurrentChatId() || !chat.length) return toastr.info('채팅을 열어 주세요.', 'Memoria');
+    const last = chat.length - 1;
+    let from = passageMark && passageMark.chatId === getCurrentChatId() && chat[passageMark.mesId] ? passageMark.mesId : Math.max(0, last - 19);
+    let to = last;
+    const $dlg = $(`<div class="memoria-pop memoria-psg">
+        <h3>대목 적기</h3>
+        <p class="memoria-pop__meta">메시지 번호로 범위를 정하면 그 사이에 있었던 일을 기억 한 장으로 적어요. 지금 채팅은 #0 ~ #${last}이에요.</p>
+        <label class="memoria-psg__row"><span>여기부터</span><input type="number" class="text_pole memoria-psg__from" min="0" max="${last}" step="1" value="${from}" inputmode="numeric"></label>
+        <p class="memoria-psg__peek" data-for="from"></p>
+        <label class="memoria-psg__row"><span>여기까지</span><input type="number" class="text_pole memoria-psg__to" min="0" max="${last}" step="1" value="${to}" inputmode="numeric"></label>
+        <p class="memoria-psg__peek" data-for="to"></p>
+        <p class="memoria-psg__note"></p>
+    </div>`);
+    const read = () => {
+        const a = Math.round(Number($dlg.find('.memoria-psg__from').val())), b = Math.round(Number($dlg.find('.memoria-psg__to').val()));
+        from = Number.isFinite(a) ? a : -1; to = Number.isFinite(b) ? b : -1;
+        $dlg.find('.memoria-psg__peek[data-for="from"]').text(`#${from} ${passagePeek(from)}`);
+        $dlg.find('.memoria-psg__peek[data-for="to"]').text(`#${to} ${passagePeek(to)}`);
+        const range = chat[from] && chat[to] ? passageRange(from, to, passageUsable) : null;
+        $dlg.find('.memoria-psg__note').text(!range ? '이 범위에는 적을 이야기가 없어요.'
+            : range.ids.length > PASSAGE_MAX_MESSAGES ? `메시지 ${range.ids.length}개 — 한 번에 ${PASSAGE_MAX_MESSAGES}개까지 적을 수 있어요. 더 짧게 정해 주세요.`
+            : `메시지 ${range.ids.length}개를 적어요 · 사서 호출 1회`);
+        return range;
+    };
+    $dlg.on('input', 'input', read);
+    read();
+    const ctx = getContext();
+    const ok = await scrollingPopup(ctx, $dlg, ctx.POPUP_TYPE.CONFIRM, '', { okButton: '적기', cancelButton: '취소' });
+    if (!ok) return;
+    const range = chat[from] && chat[to] ? passageRange(from, to, passageUsable) : null;
+    if (!range) return toastr.warning('그 범위에는 적을 이야기가 없어요.', 'Memoria');
+    if (range.ids.length > PASSAGE_MAX_MESSAGES) return toastr.warning(`한 번에 메시지 ${PASSAGE_MAX_MESSAGES}개까지 적을 수 있어요 (지금 ${range.ids.length}개).`, 'Memoria');
+    await writePassage(range);
 }
 
 /** 고른 대목을 기억 한 장으로 적는다. old: 같은 대목의 예전 기억 (있으면 그 자리에 고쳐 쓴다). 반환: 그 기억 */
@@ -16219,6 +16273,7 @@ function bindExtraUI() {
         if (next) m.when = next; else delete m.when;
         persistStore(); renderMemoriesPanel(); updateInjection({ quiet: true });
     });
+    $('#memoria_passage_open').on('click', () => { openPassageDialog().catch(e => toastr.error(e.message, 'Memoria')); });
     $(document).on('click', '.memoria-mes-passage', function () { markPassage(Number($(this).closest('.mes').attr('mesid'))).catch(e => toastr.error(e.message, 'Memoria')); });
     $(document).on('click', '.memoria-mes-star', function () { flipStar(Number($(this).closest('.mes').attr('mesid'))); });
     $(document).on('click', '.memoria-mes-of', function () { showMessageMemories(Number($(this).closest('.mes').attr('mesid'))); });
