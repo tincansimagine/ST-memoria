@@ -8001,7 +8001,8 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
         const wordHits = docWords && topicByWord.length >= 3 && !noSpaceQuery ? topicByWord.reduce((n, forms) => n + (forms.some(f => docWords.has(f)) ? 1 : 0), 0) : 99;
         const namedHere = docWords && queryNames.some(n => docWords.has(n)); // 물음에 나온 이름이 이 기억에 있으면 사람으로 이어진 것이다
         // 단서 하나만 맞았으면: 이 기억에만(많아야 둘) 달린 단서거나, 물음이 짧을 때만 믿는다
-        const hintSure = hintHit && (wordHits >= 2 || (m.hints || []).some(h => { const hl = String(h).toLowerCase().trim(); return hl.length >= 2 && (hintDf.get(hl) || 0) <= 2 && queryLower.includes(hl); }));
+        const ownCue = hintHit && (m.hints || []).some(h => { const hl = String(h).toLowerCase().trim(); return hl.length >= 2 && (hintDf.get(hl) || 0) <= 2 && queryLower.includes(hl); });
+        const hintSure = hintHit && (wordHits >= 2 || ownCue);
         const hasSignal = (lex >= 0.035 && (namedHere || (wordHits >= 2 && lexContentHit(lexW, m.id, qLex)))) || entityHit || hintSure || rareHits.length > 0 || conceptHits.length > 0;
         if (!hasSignal && !(presenceHit && cos >= settings.minCosine * 0.5)) {
             if (!hasSemantic && !tLex) continue;
@@ -8049,7 +8050,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
         // 물린 옛 사실은 평소엔 뒤로, "처음엔 · 예전엔"을 물으면 오히려 그것이 답이다
         const retiredMult = m.retired ? (earlyQuery ? 1.1 : latestQuery ? 0.6 : 0.7) : 1;
         const score = (W.c * Math.max(0, cos) + W.lex * lex + W.imp * m.importance + W.rec * recency
-            + (entityHit ? 0.08 : 0) + (indirectEntityHit ? 0.04 : 0) + (hintHit ? 0.07 : 0) + (presenceHit ? 0.05 : 0) + rareBoost + quoteBonus + temporalBias) * cool * era * settled * retiredMult;
+            + (entityHit ? 0.08 : 0) + (indirectEntityHit ? 0.04 : 0) + (hintHit ? (ownCue ? (entityHit ? 0.2 : 0.13) : 0.07) : 0) + (presenceHit ? 0.05 : 0) + rareBoost + quoteBonus + temporalBias) * cool * era * settled * retiredMult;
         if (score < settings.minScore) continue;
         candidates.push({ m, score, vec, nameOnlyRisk, topicHit, whoKeys: matchedEntities.map(keyOfEntity) });
         const ctxLoc = Number.isFinite(m.turnIndex) ? (turnLocationMap(store)?.get(m.turnIndex) || '') : '';
