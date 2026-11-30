@@ -7891,6 +7891,21 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
     const tLex = tailTokens && !pointed ? { stems: stemSet(tail), grams: tailGrams, raw: tailTokens } : null;
 
     const hasSemantic = Boolean(apiQueryVec || apiSceneVec || localRanks);
+    // 임베딩 모델마다 닮음 값의 폭이 다르다 (어떤 모델은 상관없는 글끼리도 0.8이 나온다) — 고정된 바닥값만으로는 걸러지지 않는다.
+    // 이 물음과 서고 기억 전체의 닮음 분포에서 얼마나 튀는지(표준편차 몇 배)로 다시 본다: 평균 근처면 안 닮은 것이다
+    let simMean = 0, simStd = 0;
+    const rawSim = new Map();
+    if (apiQueryVec) {
+        let s = 0, s2 = 0, n = 0;
+        for (const m of active) {
+            if (!m.avec) continue;
+            let v = cosine(apiQueryVec, decodeVec(m.avec));
+            if (m.acvec) v = Math.max(v, cosine(apiQueryVec, decodeVec(m.acvec)));
+            rawSim.set(m.id, v); s += v; s2 += v * v; n++;
+        }
+        if (n >= 12) { simMean = s / n; simStd = Math.sqrt(Math.max(0, s2 / n - simMean * simMean)); }
+    }
+    const standsOut = (id) => (simStd > 0 && rawSim.has(id) ? (rawSim.get(id) - simMean) / simStd : null);
     // 이 채팅에서 회상하지 않을 말 — 그 말이 든 기억은 후보에서 뺀다 (지우지 않는다. 고정한 기억은 사용자의 뜻이라 그대로)
     const mute = (store.recallMute || []).map(w => String(w).toLowerCase()).filter(w => w.length >= 2);
     const muted = (m) => mute.length > 0 && !m.pinned
@@ -7941,6 +7956,9 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
                 if (apiQueryVec) { const qc = calibrateApiCos(cosine(apiQueryVec, acv), apiFloor) * 0.97; apiCos = Math.max(apiCos, qc); apiTopic = Math.max(apiTopic, qc); }
                 if (apiSceneVec) apiCos = Math.max(apiCos, calibrateApiCos(cosine(apiSceneVec, acv), apiFloor) * sW * 0.97);
             }
+            // 서고 평균보다 뚜렷이 닮지 않았으면 의미 유사도를 덜 믿는다 (표준편차 0.5배 아래는 0, 1.5배부터 온전히)
+            const z = standsOut(m.id);
+            if (z != null && !apiSceneVec) { const f = Math.max(0, Math.min(1, z - 0.5)); apiCos *= f; apiTopic *= f; }
             // 흔한 결 거르기: 평균을 빼고 보면 거의 닮지 않은 짝은 의미 유사도를 덜 믿는다
             if (center && apiCos > 0) {
                 const cc = [cQ && centeredCos(center, cQ, m, av), cS && centeredCos(center, cS, m, av)].filter(x => typeof x === 'number');
@@ -8013,6 +8031,9 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
         if (!hasSignal && !(presenceHit && cos >= settings.minCosine * 0.5)) {
             if (!hasSemantic && !tLex) continue;
             if (cos < settings.minCosine) continue;
+            // 낱말은 하나도 안 맞고 의미로만 걸린 기억: 서고에서 뚜렷이 튀는 것만 (표준편차 2배)
+            const z = standsOut(m.id);
+            if (z != null && !tLex && !apiSceneVec && z < 2) continue;
         }
         if (!hasSemantic && !tLex && !entityHit && !hintHit && !rareHits.length && !conceptHits.length && !presenceHit && lex < 0.06 && cos < 0.45) continue;
 
