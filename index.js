@@ -45,7 +45,7 @@ import { showArchiveLibrary } from './library-ui.mjs';
 import * as Ties from './ties-engine.mjs';
 import { yeonHtml, yeonView, tiePickerHtml, typeChipsHtml, typeName, clampZoom } from './yeon-view.mjs';
 import { withDeadline, parsePhraseList, stripPhrases, hasPhrase, collectEchoPhrases, wordStem, looseStem, pickBundleValues, resolveBundleName, switchBundle, saveBundle, deleteBundle, renameBundle, exportBundle, parseBundleFile, diffStableEntries, shouldRefreeze, createActivityLog, findRivalExtensions, splitClosedLine, sleepStaleThreads, pickPledges, stripOpenLines, THREAD_KINDS, recallRest, pushRecallHistory, isEndedValue, ungroundedFigures, roughTokens, tallyUsage, usageTotals, groundedIn, soundsHedged, noteThreadSightings, threadTouched, rareQueryWords, findConflicts, seemsRefusal, looksBlocked, strayHidden, pickTranscript, transcriptTerms, crossScriptPairs, crossScriptSame, pickPledgesToCheck, ensembleLabel, firstOf, listOf, joinValue, clampScore, splitPair, jsonRepairVariants, normalizeRecordLabels, BOND_KINDS, bondKindOf, summaryHoles, spanWindows, TIC_TYPES, readTicPicks, keptMilestones, sameTrait, mergeTraits, startsWithFieldLabel, looksLikeAlias, looksLikeAge, storyOnly, endsMidSentence, mergeLoss, sameText, cardVoicesMany, contentWords, verbStems, conceptTags, wordsOf, jaStems, cjkStop, enStems, enStop, koCommon, isNoSpaceCjk, toSimp, isStopWord, evalKoCue, setSimpMode, adnominalStems, bookendOrder, hanCanon, extractFuriganaForms, phoneticKey } from './craft-engine.mjs';
-import { isOocText, looksOocReply, attributeQuote, addressTermsIn, tallyAddress, pickAddressLines, personNowLine, detectSpeechShift } from './stage-engine.mjs';
+import { isOocText, looksOocReply, attributeQuote, addressTermsIn, tallyAddress, pickAddressLines, personNowLine, detectSpeechShift, lineSpeechRegister } from './stage-engine.mjs';
 import { parseStoryDate, storyDatesOf, isIsoDate, trackerText, trackerLineOf, pickBeats, beatLines, veilLeaks } from './calendar-engine.mjs';
 import { peopleList, matchPerson, personPage, nameSuggestions, planMerge, pairKey, WIPE_KINDS, wipeCounts, NOW_ORDER, strayPeople, mentions } from './people-engine.mjs';
 import { readerSystem, readerUser, readerKey, needsReading, packBatches, replyBudget, readReply, trimItems, READER_LANGS } from './reader-engine.mjs';
@@ -4192,6 +4192,7 @@ function rollbackOrDrop(list, turnIndex) {
 
 function removeDerivedForTurn(store, turnIndex) {
     const turnId = store.turns.find(t => t.turnIndex === turnIndex)?.id;
+    for (const b of (store.bonds || [])) if (b.said) b.said = b.said.filter(x => x.turn !== turnIndex);
     store.memories = store.memories.filter(m => m.pinned || m.manual
         || (m.turnIndex !== turnIndex && !(m.sources || []).some(s => s.turnId === turnId)));
     // 이 턴이 "지나간 일"로 물렸던 기억·상태·물건은 다시 살아난다
@@ -4774,12 +4775,44 @@ function compactBondLog(row) {
 }
 
 /** 관계선 한 줄 — 현재 단계와 근거, 부르는 말, 말하지 못한 것, 지나온 길 */
+/**
+ * 사이마다의 말씨 표본. 이 교환에 나온 사람이 (내 인물까지) 둘뿐일 때만, 그 사람이 남긴 말을 상대에게 한 말로 센다 —
+ * 셋 이상이면 누구에게 한 말인지 알 수 없으니 세지 않는다. 관계선(말한 사람 → 들은 사람)에 최근 12개까지 둔다. 모델 호출 없음.
+ */
+function noteSpeechBetween(store, cast, turnIndex) {
+    const me = entityKey(name1);
+    const people = [...new Set([...cast.map(c => entityKey(c?.name)).filter(Boolean), me].filter(Boolean))];
+    if (people.length !== 2) return;
+    for (const c of cast) {
+        const from = entityKey(c?.name);
+        if (!c?.line || !from || from === me) continue;
+        const reg = lineSpeechRegister(c.line);
+        if (reg === 'neutral') continue;
+        const to = people.find(p => p !== from);
+        const b = (store.bonds || []).find(x => !x.disabled && entityKey(x.from) === from && entityKey(x.to) === to);
+        if (!b) continue;
+        b.said = [...(b.said || []).filter(x => x.turn !== turnIndex), { turn: turnIndex, reg }].slice(-12);
+    }
+}
+
+/** 표본에서 지금 말씨를 읽는다 — 셋 이상이고 최근 셋이 한쪽일 때만. 그 앞이 반대쪽이었으면 바뀐 것이다. 반환: { current, shiftedFrom } | null */
+function speechBetween(said) {
+    const rows = [...(said || [])].sort((a, b) => a.turn - b.turn);
+    if (rows.length < 3) return null;
+    const tail = rows.slice(-3);
+    if (!tail.every(x => x.reg === tail[0].reg)) return null;
+    const head = rows.slice(0, -3), other = head.filter(x => x.reg !== tail[0].reg).length;
+    return { current: tail[0].reg, shiftedFrom: head.length >= 2 && other / head.length >= 0.75 ? (tail[0].reg === 'polite' ? 'casual' : 'polite') : '' };
+}
+
 function formatBondLine(b, { path = true } = {}) {
     const now = bondNow(b);
     if (!now) return '';
     const bits = [now.stage];
     if (now.basis) bits.push(`shown by: ${now.basis}`);
     if (now.calls) bits.push(`calls them: ${now.calls}`);
+    const sp = speechBetween(b.said);
+    if (sp) bits.push(sp.shiftedFrom ? `speaks to them: ${sp.shiftedFrom} → ${sp.current} speech now` : `speaks to them: ${sp.current} speech`);
     if (now.unsaid) bits.push(`unsaid: ${now.unsaid}`);
     const earlier = [];
     for (const e of b.log.slice(0, -1)) if (e.stage !== now.stage && earlier[earlier.length - 1] !== e.stage) earlier.push(e.stage);
@@ -5886,6 +5919,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     }
     if (settings.characterTracking) {
         for (const c of (extracted.characters || [])) upsertCharacter(store, c, turn.turnIndex);
+        noteSpeechBetween(store, extracted.characters || [], turn.turnIndex);
     }
     if (settings.eventTracking) {
         for (const e of (extracted.milestones || [])) upsertMilestone(store, e, turn.turnIndex);
@@ -9753,6 +9787,14 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
 
     // ── 여기부터는 매 턴 달라지는 섹션 (캐싱 재사용 구간은 여기서 끝남)
     const lines = [];
+    // 얼린 장부를 따로 실으면 서약이 먼 위쪽으로 올라가 힘이 빠진다 — 지금 지켜야 할 비밀만은 최근 대화 옆에도 짧게 남긴다
+    if (stableMode) {
+        const quiet = parts.locks.filter(l => ['keep_secret', 'knowledge_gap'].includes(normLockKind(l.kind))).slice(0, 4);
+        if (quiet.length) {
+            lines.push('## Still Secret (each stays with the people its entry names)');
+            for (const l of quiet) lines.push(clean(`- ${cleanStr(l.summary, 160)}`));
+        }
+    }
     const quotesOn = withExcerpts && parts.recallQuotes !== false;
     if (stableMode) {
         const recalled = parts.summaries.find(s => s.recalled);
@@ -10387,6 +10429,7 @@ function renumberTurns(store) {
         for (const g of (c.growth || [])) g.turn = remap(g.turn);
     }
     for (const b of (store.bonds || [])) for (const e of (b.log || [])) { e.turn = remap(e.turn); if (e.was) e.was.turn = remap(e.was.turn); }
+    for (const b of (store.bonds || [])) for (const x of (b.said || [])) x.turn = remap(x.turn);
     for (const b of (store.bonds || [])) { if (b.tieTurn != null) b.tieTurn = remap(b.tieTurn); if (b.tieWas?.turn != null) b.tieWas.turn = remap(b.tieWas.turn); }
     for (const x of pivotsOf(store)) { x.turn = remap(x.turn); if (Array.isArray(x.span)) x.span = x.span.map(remap); }
     for (const e of store.milestones) e.turnIndex = remap(e.turnIndex);
