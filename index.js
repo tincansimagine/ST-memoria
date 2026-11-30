@@ -8228,7 +8228,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
         const lastingBonus = m.lasting && !m.retired && topicHit ? 0.08 : 0;
         const score = (W.c * Math.max(0, cos) + W.lex * lex + W.imp * m.importance + W.rec * recency
             + (entityHit ? 0.08 + Math.min(0.1, (matchedEntities.length - 1) * 0.05) : 0) + (indirectEntityHit ? 0.04 : 0) + (hintSure ? (ownCue ? (entityHit ? 0.2 : 0.13) : 0.07) : 0) + (presenceHit ? 0.05 : 0) + lastingBonus + rareBoost + quoteBonus + temporalBias) * cool * era * settled * retiredMult;
-        const situationalLasting = Boolean(m.lasting && !m.retired && entityHit && !isCasualChat && !shortQ && !pastQuery && !earlyQuery && substance >= 2);
+        const situationalLasting = Boolean(m.lasting && !m.retired && entityHit && !selfOnly && !isCasualChat && !shortQ && !pastQuery && !earlyQuery && substance >= 2);
         if (score < settings.minScore && !situationalLasting) continue;
         candidates.push({ m, score, vec, nameOnlyRisk, topicHit, situationalLasting, whoKeys: matchedEntities.map(keyOfEntity) });
         const ctxLoc = Number.isFinite(m.turnIndex) ? (turnLocationMap(store)?.get(m.turnIndex) || '') : '';
@@ -8878,13 +8878,21 @@ function getSceneSnapshot(store) {
     return { location, date, time, present, mood, any: Boolean(location || date || time || present) };
 }
 
+/** 입력 없이 이어 받을 때 찾을 말 — 마지막 답의 끝 몇 문장. 답 전체를 넣으면 이름 · "처음" · "그때" 같은 말이 한꺼번에 걸려 엉뚱한 기억이 딸려 온다 */
+function sceneTail(text, max = 600) {
+    const t = String(text ?? '').trim();
+    if (t.length <= max) return t;
+    const cut = t.slice(-max);
+    const at = cut.search(/(?<=[.!?。…"”」』\n])\s*\S/u);
+    return (at > 0 && at < max * 0.5 ? cut.slice(at) : cut).trim();
+}
 function currentRecallQuery() {
     if (effectivePerspective() === NARRATOR_PERSPECTIVE) {
         // 소설 이어쓰기에서는 오래전 사용자 답장 대신 마지막 장면의 끝을 기준으로 찾는다.
         for (let i = chat.length - 1; i >= 0; i--) {
             if (!chat[i] || chat[i].is_system || isSideMessage(chat[i])) continue;
             const text = visibleProse(chat[i].mes || '').trim();
-            if (text) return chat[i].is_user ? text : text.slice(-2400);
+            if (text) return chat[i].is_user ? text : sceneTail(text);
         }
         return '';
     }
@@ -8895,7 +8903,7 @@ function currentRecallQuery() {
         if (!m || m.is_system || isSideMessage(m) || !m.mes) continue;
         const text = visibleProse(m.mes).trim();
         if (!text) continue;
-        return m.is_user ? text : text.slice(-2400);
+        return m.is_user ? text : sceneTail(text);
     }
     return '';
 }
@@ -9142,6 +9150,17 @@ async function buildPacketSections(query, supervisorPlan) {
     // 사서가 "풀린 듯"이라고 본 서약은 확정 전이라도 싣지 않는다 — 끝난 비밀을 계속 지키라고 하면 모델이 끝난 일을 다시 무대에 올린다
     const locks = pickPledges(store.locks.filter(l => normLockKind(l.kind) !== 'author_plan' && !(l.suggestResolved && !l.manual)).map(l => (l.kind === normLockKind(l.kind) ? l : { ...l, kind: normLockKind(l.kind) })),
         { turnNow: store.turnCounter, sceneText: threadScene, overlap: textOverlap });
+    {
+        // 맺힌 마음은 풀리는 조건이 흐려 쌓이기 쉽고, 비슷한 말이 여러 줄 실리면 같은 속마음을 답마다 되풀이하게 된다 — 사람마다 최근 둘까지
+        const seen = new Map(), drop = new Set();
+        for (const l of [...locks].sort((a, b) => (b.turnIndex || 0) - (a.turnIndex || 0))) {
+            if (normLockKind(l.kind) !== 'feeling' || l.manual || l.pinned) continue;
+            const k = entityKey(l.owner || '') || '_';
+            seen.set(k, (seen.get(k) || 0) + 1);
+            if (seen.get(k) > 2) drop.add(l.id);
+        }
+        if (drop.size) for (let i = locks.length - 1; i >= 0; i--) if (drop.has(locks[i].id)) locks.splice(i, 1);
+    }
     const plans = store.locks.filter(l => normLockKind(l.kind) === 'author_plan' && l.status === 'active' && l.veil).slice(-4).map(l => ({ id: l.id, veil: String(l.veil) }));
     const rules = store.worldRules.slice(-8);
     const scene = getSceneSnapshot(store);
@@ -9161,6 +9180,17 @@ async function buildPacketSections(query, supervisorPlan) {
         if (String(s.entity || '').toLowerCase() !== 'scene') continue;
         const slot = canonSlot(s.slot);
         if (slot === 'location' || slot === 'date') sceneAnchorTurn = Math.max(sceneAnchorTurn, s.turnIndex || 0);
+    }
+    // 날이 바뀌면 장면도 바뀐 것이다 — 같은 집 안이라 장소가 다시 적히지 않아도, 어젯밤의 기분 · 몸 상태 · 하던 일이 다음 날까지 따라가지 않게
+    // (서사 시계를 쓸 때만. 다친 곳처럼 오래가는 것은 휘발성 칸이 아니라 그대로 남는다)
+    const dayMap = settings.storyClock ? buildStoryAgeMap(store) : null;
+    const filedEarlierDay = (s) => Boolean(dayMap) && (dayMap.dayOf.get(s.turnIndex) ?? dayMap.today) < dayMap.today;
+    // 인물이 하던 일이 마지막으로 적힌 턴 — 그보다 먼저 적힌 "있는 자리"는 지난 자리다 ("소파에서 도면 검토"가 적혔는데 "안방 침대"가 남는 것)
+    const actAnchor = new Map();
+    for (const s of store.entityStates) {
+        if (canonSlot(s.slot) !== 'activity' || s.claim === 'belief') continue;
+        const k = String(s.entity || '').toLowerCase();
+        actAnchor.set(k, Math.max(actAnchor.get(k) || 0, s.turnIndex || 0));
     }
     // 인물 이동 앵커: 각 인물의 위치(location/whereabouts)가 마지막으로 바뀐 턴 —
     // 그보다 먼저 기록된 활동·기분 등은 이전 자리의 것이므로 무효
@@ -9205,7 +9235,14 @@ async function buildPacketSections(query, supervisorPlan) {
                 // 이전 장면·이전 자리 것과 오래된 것은 주입 제외 (저장소에는 남음)
                 const anchor = Math.max(sceneAnchorTurn, moveAnchor.get(String(s.entity || '').toLowerCase()) || 0);
                 if ((s.turnIndex || 0) < anchor) return false;
+                if (filedEarlierDay(s)) return false;
                 return age <= 16;
+            }
+            // 인물이 "있는 자리" — 장면의 장소가 바뀌었거나, 그 뒤에 하던 일이 새로 적혔거나, 날이 바뀌었으면 지난 자리다
+            // (자리에 없는 사람의 행방 whereabouts 는 그대로 둔다)
+            if (canonSlot(s.slot) === 'location' && String(s.entity || '').toLowerCase() !== 'scene') {
+                const at = s.turnIndex || 0;
+                if (at < sceneAnchorTurn || at < (actAnchor.get(String(s.entity || '').toLowerCase()) || 0) || filedEarlierDay(s)) return false;
             }
             // 오래 그대로인 상태는 그 인물이 장면에 있을 때만 — 자리에 없는 사람의 옛 상태는 다시 등장할 때 돌아온다
             return age <= 40 || stateInScene(s);
@@ -12501,7 +12538,7 @@ function renderSummariesPanel() {
         present: String(scene.present || '').split(/[,，、]/).map(x => x.trim()).filter(Boolean),
         tiles: [
             { value: store.turns.length, label: '턴' },
-            { value: days >= 1 / 24 ? koDuration(days) : '—', label: '이야기 속' },
+            { value: days >= 1 ? `${Math.floor(days + 1e-6) + 1}일째` : days >= 1 / 24 ? koDuration(days) : '—', label: '이야기 속' },
             { value: store.chunkSummaries.length + store.arcSummaries.length, label: '요약' },
             { value: openThreads, label: '열린 떡밥' },
         ],
