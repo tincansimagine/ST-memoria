@@ -2975,6 +2975,7 @@ body[data-memoria-paper="dark"] :is(#memoria_settings, .memoria-pop) :is(.memori
 :is(#memoria_settings, #memoria_tie_picker) .mm-yn-pick { min-height: 34px !important; padding: 0 11px !important; border: 1px solid var(--line-2) !important; background: transparent !important; color: var(--text) !important; font: inherit !important; font-size: .88em !important; cursor: pointer !important; }
 :is(#memoria_settings, #memoria_tie_picker) .mm-yn-pick.on { border-color: var(--tk) !important; background: color-mix(in srgb, var(--tk) 16%, transparent) !important; color: color-mix(in srgb, var(--tk) 70%, var(--text)) !important; font-weight: 700 !important; }
 :is(#memoria_settings, #memoria_tie_picker) .mm-yn-pick:focus-visible, :is(#memoria_settings, #memoria_tie_picker) .mm-yn-mini:focus-visible { outline: 2px solid var(--accent) !important; outline-offset: 1px !important; }
+:is(#memoria_settings, #memoria_tie_picker) .mm-yn-retrace .menu_button { width: auto !important; }
 :is(#memoria_settings, #memoria_tie_picker) .mm-yn-hint .mm-link { background: none !important; border: 0 !important; padding: 0 !important; cursor: pointer !important; font-size: 1em !important; }
 @media (min-width: 720px) { :is(#memoria_settings, #memoria_tie_picker) select.mm-yn-whof { width: auto !important; min-width: 180px !important; max-width: 260px !important; } }
 #memoria_settings .mm-yn .mmv-jump.mm-yn-jump { height: auto !important; min-height: 0 !important; padding: 3px 0 !important; border-radius: 0 !important; font-weight: 500 !important; letter-spacing: 0 !important; }
