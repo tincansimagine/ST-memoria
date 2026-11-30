@@ -9606,6 +9606,16 @@ function textOverlap(a, b) {
     return Math.max(byWord, byGram);
 }
 
+/**
+ * 겉모습 칸에서 "어떤 때만 그런 것"을 걷어 낸다 — "집에서는 안경을 쓴다", "가끔 머리를 묶는다" 같은 버릇은 늘 그런 생김새가 아니다.
+ * 이런 것이 인물 줄에 답마다 실리면, 모델이 그 소품을 지문마다 되풀이한다. 다 걷히면 빈 글을 돌려준다.
+ */
+const SOMETIMES_LOOK_RX = /집에서|집에선|집\s*안에서|집에\s*있을\s*때|밖에서는?|외출할?\s*때|잘\s*때|잠잘\s*때|일할\s*때|할\s*때(?:만|는|면)|때만|가끔|때때로|종종|이따금|\bat home\b|\bsometimes\b|\boccasionally\b|\bonly when\b|\bwhen (?:at|out|home|working|reading|sleeping)\b|家では|外では|時々|ときどき|たまに|在家|有时|偶尔/i;
+function steadyLooks(text) {
+    const parts = String(text ?? '').split(/(?<=[,;，、·])|(?<=[.。])\s+|\s+\/\s+/).map(x => x.trim()).filter(Boolean);
+    return parts.filter(p => !SOMETIMES_LOOK_RX.test(p)).join(' ').replace(/[,;，、·]\s*$/, '').trim();
+}
+
 function formatCharacterLine(c) {
     const head = [c.role, c.age, c.occupation].filter(Boolean).join(', ');
     // 장면 밖 인물은 짧게: 누구인지와 핵심 한 줄만. 말투·변화·관계 전부는 그 인물이 장면에 설 때 싣는다.
@@ -9617,7 +9627,8 @@ function formatCharacterLine(c) {
     const bits = [];
     // 외형은 지금 장면에 있는 인물(묘사에 필요)과 미확인 인물(외형이 곧 식별자)만 —
     // 장면 밖 인물의 키·머리색까지 매 턴 실을 필요는 없다. voice·관계가 훨씬 중요하다.
-    if (c.appearance) bits.push(c.appearance);
+    const looks = c.appearance ? (c.locked || c.manual ? c.appearance : steadyLooks(c.appearance)) : '';
+    if (looks) bits.push(looks);
     // 바탕은 변하지 않는 기준, 달라진 점은 그 위에 천천히 얹히는 것 — 둘을 따로 적어야
     // 모델이 장면 하나의 기분을 성격으로 굳히지 않는다
     // 바탕은 이야기를 시작할 때의 기질이다. 이야기가 그 사람을 바꿔 놓았으면(달라진 점) 그쪽이 지금이다 —
@@ -9871,8 +9882,8 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
     }
     if (stableMode) {
         // 안정 구간에서 뺀 "지금 장면에 있는 인물의 외형"은 여기에 싣는다
-        const looks = chars.filter(c => c.sceneNow && c.appearance && !c.provisional);
-        if (looks.length) lines.push(`(Looks of those in the scene — ${looks.map(c => `${c.name}: ${c.appearance}`).join(' | ')})`);
+        const looks = chars.filter(c => c.sceneNow && c.appearance && !c.provisional).map(c => ({ name: c.name, text: c.locked || c.manual ? c.appearance : steadyLooks(c.appearance) })).filter(x => x.text);
+        if (looks.length) lines.push(`(Looks of those in the scene — ${looks.map(c => `${c.name}: ${c.text}`).join(' | ')})`);
     }
     const allStates = takeLast(parts.states, stateLimit);
     // 장면 인물의 지금 모습은 사람마다 한 줄로 따로 — 나머지만 상태 보드에
