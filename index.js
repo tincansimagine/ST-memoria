@@ -2630,9 +2630,12 @@ function embedQuery(text, L) {
 
 /** 질의를 2글자 조각 집합으로 (charGramOverlap용 — 회상 한 번에 한 번만 만든다) */
 function toCharGrams(text) {
-    const s = toSimp(String(text || '').toLowerCase()).replace(/[^\p{L}\p{N}]+/gu, ''); // 번체 · 간체를 같은 조각으로
+    // 번체 · 간체를 같은 조각으로. 조각은 낱말 안에서만 뜬다 — 띄어 쓴 두 낱말에 걸친 조각("얼마나 가" → 나가)이 엉뚱한 글("유나가")과 맞지 않게
     const g = new Set();
-    for (let i = 0; i < s.length - 1; i++) g.add(s.slice(i, i + 2));
+    for (const s of toSimp(String(text || '').toLowerCase()).split(/[^\p{L}\p{N}]+/u)) {
+        if (s.length === 1) continue;
+        for (let i = 0; i < s.length - 1; i++) g.add(s.slice(i, i + 2));
+    }
     return g;
 }
 
@@ -3853,6 +3856,7 @@ function sanitizeExtraction(raw, userText, assistantText, { memoryCap = 12 } = {
             entities: listOf(firstOf(m, 'entities', 'characters', 'people', 'who')).map(e => cleanStr(e, 60)).filter(Boolean).slice(0, 6),
             tags: listOf(m?.tags).map(toSnake).filter(Boolean).slice(0, 6),
             hints: listOf(firstOf(m, 'recall', 'cues', 'keywords', 'hints')).map(h => cleanStr(h, 40)).filter(Boolean).slice(0, 8),
+            cueRev: 1,
             visibility: normVisibility(firstOf(m, 'visibility', 'privacy')),
             owner: cleanStr(m?.owner, 60) || null,
             // 누가 아는가 — 소유자 말고도 이 비밀·속사정을 아는 인물 (공개 기억에는 의미가 없다)
@@ -6825,6 +6829,53 @@ async function summarizeChunks(store, { flushAll = false, onProgress = null, sho
 
     if (made) await applyAutoHide();
     return made;
+}
+
+// ── 옛 기억에 단서 달기 ──
+// 걸릴 만한 낱말 · 상태를 묻는 말 단서는 v2.25부터 기록 때 붙는다. 그 전에 적힌 기억은 사서가 요약만 읽고 단서를 덧붙인다 (요약은 그대로)
+const CUE_FILL_PROMPT = `You add recall cues to story memories that were recorded without them. Each line is one memory: [n] (kind) summary.
+For each memory write 3-6 cues for finding it again later, in the language of the chat (the language the memories are written in unless told otherwise): everyday words for the thing (not the summary's wording), a nickname for the object or place, the feeling it carries, and at most one short question someone might ask. Never a person's name.
+When the memory is a standing condition — a fear, an allergy or other bodily limit, a taboo, a diet, a habit, a like or dislike, a vow that forbids something — at least three of the cues are TRIGGERS: concrete things, places or activities that would run into it later, even though nobody will mention the condition itself. Single common words.
+When the memory states or changes a lasting state — a job, a home, a relationship, looks, who holds an item, when or where a plan is set — one cue is the plain word people use to ask about that kind of thing.
+Answer with ONE JSON object and nothing else: {"1":["cue","cue","cue"],"2":[...]} — one key per memory number.`;
+const CUE_FILL_BATCH = 30;
+let cueFillStop = false, cueFillRunning = false;
+const wantsCues = (m) => !m.disabled && !m.cueRev && !(m.tags || []).includes('episode_raw') && (m.hints || []).length < 8;
+
+/** 반환: { done: 읽은 기억 수, added: 붙인 단서 수, left: 남은 기억 수 } */
+async function fillOldCues(onProgress = null) {
+    if (cueFillRunning) throw new Error('이미 단서를 다는 중입니다');
+    cueFillRunning = true; cueFillStop = false;
+    const store = getStore(), chatId = getCurrentChatId();
+    const rows = store.memories.filter(wantsCues);
+    let done = 0, added = 0;
+    try {
+        for (let i = 0; i < rows.length; i += CUE_FILL_BATCH) {
+            if (cueFillStop || getCurrentChatId() !== chatId || getStore() !== store) break;
+            const batch = rows.slice(i, i + CUE_FILL_BATCH);
+            const list = batch.map((m, k) => `[${k + 1}] (${m.kind || 'event'}) ${m.summary}`).join('\n');
+            const reply = await callAuxLLM(CUE_FILL_PROMPT, list, { task: 'record', maxTokens: auxTokens(3000) });
+            const got = parseJsonLoose(reply);
+            if (!got || typeof got !== 'object') throw new Error('사서의 답을 읽지 못했어요');
+            if (getStore() !== store) break;
+            batch.forEach((m, k) => {
+                const names = new Set((m.entities || []).map(e => String(e).toLowerCase()));
+                const fresh = listOf(got[k + 1] ?? got[String(k + 1)]).map(h => cleanStr(h, 40)).filter(h => h && !names.has(h.toLowerCase()));
+                if (!fresh.length) return; // 빠뜨린 번호는 다음에 다시 묻는다
+                const before = (m.hints || []).length;
+                m.hints = [...new Set([...(m.hints || []), ...fresh])].slice(0, 8);
+                added += m.hints.length - before;
+                m.cueRev = 1;
+                m.vec = encodeVec(embedText(memoryIndexText(m)));
+                const ct = memoryCueText(m);
+                if (ct.length >= 4) m.cvec = encodeVec(embedText(ct));
+            });
+            done += batch.length;
+            persistStore();
+            onProgress?.(done, rows.length);
+        }
+    } finally { cueFillRunning = false; }
+    return { done, added, left: store.memories.filter(wantsCues).length };
 }
 
 /* 전체 다시 만들기 진행 상태 — 중단 버튼이 이 값을 켠다 */
@@ -14449,6 +14500,23 @@ function bindUI() {
     $('#memoria_clock_recalc').on('click', () => recalibrateStoryClock());
     $('#memoria_repair_sync').on('click', () => repairChatSync());
     $('#memoria_unhide_all').on('click', unhideAllMessages);
+    $('#memoria_cue_fill').on('click', async function () {
+        if (!getCurrentChatId()) return toastr.warning('열린 채팅이 없습니다.', 'Memoria');
+        if (cueFillRunning) { cueFillStop = true; $('#memoria_cue_fill_progress').text('멈추는 중… (지금 묶음까지만 붙여요)'); return; }
+        const left = getStore().memories.filter(wantsCues).length;
+        if (!left) return toastr.info('단서를 달 옛 기억이 없어요.', 'Memoria');
+        const $label = $(this).find('span'), label = $label.text();
+        $label.text('멈추기');
+        const work = workToast(`옛 기억 ${left}개에 단서를 다는 중이에요… (호출 ${Math.ceil(left / CUE_FILL_BATCH)}회)`);
+        try {
+            const r = await fillOldCues((done, total) => $('#memoria_cue_fill_progress').text(`${done} / ${total}`));
+            work.done('success', `기억 ${r.done}개에 단서 ${r.added}개를 붙였어요.${r.left ? ` 남은 기억 ${r.left}개` : ''}`);
+            logActivity('update', `옛 기억 ${r.done}개에 회상 단서 ${r.added}개를 붙였어요`);
+            updateInjection({ quiet: true });
+        } catch (e) { work.done('error', `단서를 달지 못했어요: ${e?.message || e}`); }
+        $label.text(label);
+        $('#memoria_cue_fill_progress').text('');
+    });
     $('#memoria_bible').on('click', exportStoryBible);
     $('#memoria_export').on('click', exportMemory);
     $('#memoria_import_btn').on('click', () => $('#memoria_import_input').trigger('click'));
