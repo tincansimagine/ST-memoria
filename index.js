@@ -5334,8 +5334,12 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     // 옛 기억에 단서 달기 — 단서 · 표시 없이 적힌 예전 기억을 기록할 때마다 네 개씩 함께 보여 주고 단서를 받는다 (호출을 따로 쓰지 않는다).
     // 서고가 몇백 개여도 수십 턴이면 다 채워진다. 도구 탭의 「단서 달기」는 이것을 한 번에 몰아서 하는 단추다
     const cueFillMap = new Map();
-    // 여러 턴을 묶어 기록할 때는 답이 이미 길다 — 그때는 얹지 않는다 (작은 모델에서 답이 잘리지 않게)
-    const cueFillLines = (batch ? [] : store.memories.filter(wantsCues).slice(0, CUE_FILL_RIDE)).map((m, i) => {
+    // 여러 턴을 묶어 기록할 때는 답이 이미 길다 — 묶은 글이 짧으면 넷, 길면 둘, 아주 길면 얹지 않는다 (작은 모델에서 답이 잘리지 않게).
+    // 묶어 기록이 기본이라, 묶을 때 아예 얹지 않으면 옛 기억의 단서는 도구 탭 단추를 누르기 전에는 영영 안 붙는다.
+    // 두 번 물어도 답에서 빠진 기억은 더 묻지 않는다 — 앞자리를 막고 있으면 뒤의 기억이 차례를 못 받는다 (도구 탭 단추로는 다시 묻는다)
+    const batchChars = batch ? units.reduce((n, u) => n + String(u.text || '').length + String(u.userText || '').length, 0) : 0;
+    const cueRide = !batch ? CUE_FILL_RIDE : batchChars < 6000 ? CUE_FILL_RIDE : batchChars < 14000 ? 2 : 0;
+    const cueFillLines = store.memories.filter(m => wantsCues(m) && (m.cueAsk || 0) < 2).slice(0, cueRide).map((m, i) => {
         const tag = `c${i + 1}`;
         cueFillMap.set(tag, m);
         return `[${tag}] (${m.kind || 'event'}) ${m.summary}`;
@@ -5881,6 +5885,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
         m.avec = null; m.acvec = null; // 임베딩을 쓰면 다음 정리 때 다시 잡는다
         cueFilled++;
     }
+    if (!recHit) for (const m of cueFillMap.values()) if (!m.cueRev) m.cueAsk = (m.cueAsk || 0) + 1;
     if (cueFilled) logActivity('update', `옛 기억 ${cueFilled}개에 회상 단서를 붙였어요 (남은 기억 ${store.memories.filter(wantsCues).length}개)`);
     for (const o of (extracted.outdated || [])) {
         const m = shelfTagMap.get(o.tag);

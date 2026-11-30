@@ -358,7 +358,9 @@ function endsCasualKo(raw) {
   // 간다 · 온다 · 뭔데 · 놀랍다
   if ((fin === 4 && "다데".includes(last)) || (fin === 17 && last === "다")) return true;
   switch (last) {
-    case "해": case "야": case "서": return true;
+    case "해": case "야": return true;
+    // "먹어서 · 해서 · 그래서"는 말끝을 흐린 반말이지만, "어디서 · 집에서"는 자리를 가리키는 토씨다
+    case "서": return /(?:[어아여해래워와져쳐려]서|라서)$/.test(word) && !/에서$/.test(word);
     case "와": return KO_VERB_WA_RE.test(word);
     case "가": return KO_VERB_GA_RE.test(word);
     case "자": return KO_VERB_JA_RE.test(word);
