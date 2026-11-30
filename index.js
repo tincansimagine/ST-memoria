@@ -340,7 +340,7 @@ const DEFAULT_SETTINGS = Object.freeze({
     authorizeCharPrivate: true,
     defaultPerspective: null, // 첫 실제 채팅의 기존 선택을 한 번 이어받은 뒤 계정 공통값으로 유지
     summaryLanguage: 'auto',  // auto | ko | en | ja | zh | hybrid
-    autoHide: false,          // 요약이 커버한 옛 메시지를 채팅에서 숨겨 토큰 절약
+    autoHide: true,           // 요약이 커버한 옛 메시지를 채팅에서 숨겨 토큰 절약 (기록되고 요약된 것만 · 최근 40턴은 늘 보임)
     preserveRecent: 6,        // 자동 숨김 시 항상 남길 최근 메시지 수 (아래 단계와 상관없이 이만큼은 늘 보인다)
     keepTurns: 40,            // 자동 숨김 — 최근 답변은 늘 이만큼 원문으로 보이게 두고,
     hideUnit: 20,             //   그보다 오래된 답변은 이 수만큼씩 묶어서 숨긴다 (보이는 답변이 40~59개 사이를 오간다)
@@ -1536,9 +1536,9 @@ Reply in Korean, in one or two short sentences each.
 Reply with one JSON object and nothing else: {"replies":[{"id":"A1","said":"..."}]}`;
 
 const FORGOT_JUDGE_PROMPT = `Each item has a FACT from a story and what the story's memory SAID when asked about it. Decide how well the memory holds the fact:
-- "kept": it states the same fact (other wording, or correct extra detail, is fine)
-- "blurred": it is close but vague, incomplete, or claims more or less than the fact
-- "wrong": it contradicts the fact, or has the wrong person, thing, place or time
+- "kept": it holds the same event — the same people doing the same thing. Different wording, a synonym, a shorter or longer telling, a missing minor detail, or a stronger or weaker verb for the same act ("demanded" / "forced", "asked" / "told") all count as kept. When in doubt between kept and anything else, choose kept.
+- "blurred": the core of the fact itself is missing — it gets the general area right but leaves out the very thing the fact is about
+- "wrong": it states something that cannot be true if the fact is true — a different person, a different thing, place or time, or the opposite outcome. A difference of wording or emphasis is never "wrong".
 - "blank": it says it does not know
 Reply with one JSON object and nothing else: {"judgments":[{"id":"A1","held":"kept"}]}`;
 
@@ -1638,7 +1638,9 @@ function sweepForgotten(who = '') {
             const user = ask.map((r, k) => `[A${k + 1}]\nFACT: ${r.f.fact}\nSAID: ${r.said}`).join('\n\n');
             const got = readJudgments(parseJsonLoose(await callAuxLLM(FORGOT_JUDGE_PROMPT, user, { task: 'check', maxTokens: auxTokens(600) })), ask.length);
             if (getStore() !== store) return null;
-            ask.forEach((r, k) => { r.held = got.get(k) || 'wrong'; });
+            ask.forEach((r, k) => { r.held = got.get(k) || 'kept'; }); // 판정을 못 읽었으면 잊었다고 올리지 않는다 (없는 문제를 만들지 않게)
+            // 말만 조금 다르고 같은 낱말로 같은 일을 말하면 흐릿한 것이 아니다 (어긋난다는 판정은 그대로 둔다 — 낱말이 겹쳐도 왼손 · 오른손처럼 틀릴 수 있다)
+            for (const r of ask) if (r.held === 'blurred' && textOverlap(r.f.fact, r.said) >= 0.4) r.held = 'kept';
         }
         const alive = new Set(store.memories.filter(m => !m.disabled).map(m => m.id));
         const holes = [];
