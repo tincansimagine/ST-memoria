@@ -189,10 +189,10 @@ export function findAssociations(memories, seeds, { limit = 2, maxHops = 1, cano
             }
             if (completionHits > 0) {
                 score = Math.min(topSeed.score - 0.005, Math.max(score, topSeed.score * 0.88 + Math.min(0.08, completionHits * 0.04)));
-            } else if (relWalk < 0.12 && !cues.some(term => sc.frequency.get(term) === 2 && [...term].length >= 3)) {
+            } else if (relWalk < 0.12 && !cues.some(term => sc.frequency.get(term) === 2 && [...term].length >= 2)) {
                 continue; // 흘러든 무게가 적으면, 둘만 가진 고리로 닿은 것만 남긴다
             } else if (directShared.length < 2 && !(directShared.length && person) && !(isTwoHop && relWalk >= 0.15)
-                && !(topSeed.score >= 0.4 && cues.some(term => sc.frequency.get(term) === 2 && [...term].length >= 3))) {
+                && !(topSeed.score >= 0.4 && cues.some(term => sc.frequency.get(term) === 2 && [...term].length >= 2))) {
                 continue; // 1홉도 약하고 2홉 전이도 미미하며 질의 보완도 없는 노이즈 차단
             }
 

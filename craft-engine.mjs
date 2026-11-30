@@ -1353,12 +1353,17 @@ export function threadTouched(l) {
  * queryText의 낱말 가운데 docs(기억 색인 글, 소문자) 몇 개에만 나오는 드문 것들. 반환: [{ word, idf }]
  * share: 전체의 이 비율 이하에 나와야 드물다 (최소 1개). 기억이 적으면(8개 미만) 드물다는 말이 의미가 없어 빈 배열.
  */
+// 어느 이야기에나 나오는 한국어 말 — 서고에 한두 번만 나왔다고 드문 낱말로 치면 "같이 갈래?"가 "같이"가 든 아무 기억이나 끌어온다
+const KO_COMMON = new Set(['같이', '함께', '오늘', '내일', '어제', '지금', '방금', '아까', '이따', '나중', '요즘', '그냥', '진짜', '정말', '너무', '조금', '많이', '다시', '계속', '바로', '먼저', '혹시', '아마',
+    '우리', '저희', '여기', '거기', '저기', '이거', '그거', '저거', '이번', '다음', '한번', '하나', '어디', '언제', '누구', '무엇', '어떻게', '그리고', '그런데', '근데', '그래서', '하지만', '때문', '정도', '경우', '이제', '아직', '벌써', '자꾸', '가끔', '항상', '모두', '전부', '각자', '서로', '역시', '별로', '완전', '약간', '되게', '엄청']);
+export function koCommon(w) { return KO_COMMON.has(w); }
 export function rareQueryWords(queryText, docs, { share = 0.05, minDocs = 8 } = {}) {
     const n = docs.length;
     if (n < minDocs) return [];
     const limit = Math.max(1, Math.floor(n * share));
     const out = [];
     for (const word of contentWords(queryText)) {
+        if (KO_COMMON.has(word) || EN_STOP.has(word)) continue;
         let df = 0;
         for (const d of docs) { if (d.includes(word) && ++df > limit) break; }
         if (df >= 1 && df <= limit) out.push({ word, idf: Math.log((n + 1) / df) });

@@ -44,7 +44,7 @@ import { NARRATOR_PERSPECTIVE, isSharedPerspective, hasChatPerspective, resolveP
 import { showArchiveLibrary } from './library-ui.mjs';
 import * as Ties from './ties-engine.mjs';
 import { yeonHtml, yeonView, tiePickerHtml, typeChipsHtml, typeName, clampZoom } from './yeon-view.mjs';
-import { withDeadline, parsePhraseList, stripPhrases, hasPhrase, collectEchoPhrases, wordStem, looseStem, pickBundleValues, resolveBundleName, switchBundle, saveBundle, deleteBundle, renameBundle, exportBundle, parseBundleFile, diffStableEntries, shouldRefreeze, createActivityLog, findRivalExtensions, splitClosedLine, sleepStaleThreads, pickPledges, stripOpenLines, THREAD_KINDS, recallRest, pushRecallHistory, isEndedValue, ungroundedFigures, roughTokens, tallyUsage, usageTotals, groundedIn, soundsHedged, noteThreadSightings, threadTouched, rareQueryWords, findConflicts, seemsRefusal, looksBlocked, strayHidden, pickTranscript, transcriptTerms, crossScriptPairs, crossScriptSame, pickPledgesToCheck, ensembleLabel, firstOf, listOf, joinValue, clampScore, splitPair, jsonRepairVariants, normalizeRecordLabels, BOND_KINDS, bondKindOf, summaryHoles, spanWindows, TIC_TYPES, readTicPicks, keptMilestones, sameTrait, mergeTraits, startsWithFieldLabel, looksLikeAlias, looksLikeAge, storyOnly, endsMidSentence, mergeLoss, sameText, cardVoicesMany, contentWords, verbStems, conceptTags, wordsOf, jaStems, cjkStop, enStems, enStop, isNoSpaceCjk, toSimp, isStopWord, evalKoCue, setSimpMode, adnominalStems, bookendOrder, hanCanon, extractFuriganaForms, phoneticKey } from './craft-engine.mjs';
+import { withDeadline, parsePhraseList, stripPhrases, hasPhrase, collectEchoPhrases, wordStem, looseStem, pickBundleValues, resolveBundleName, switchBundle, saveBundle, deleteBundle, renameBundle, exportBundle, parseBundleFile, diffStableEntries, shouldRefreeze, createActivityLog, findRivalExtensions, splitClosedLine, sleepStaleThreads, pickPledges, stripOpenLines, THREAD_KINDS, recallRest, pushRecallHistory, isEndedValue, ungroundedFigures, roughTokens, tallyUsage, usageTotals, groundedIn, soundsHedged, noteThreadSightings, threadTouched, rareQueryWords, findConflicts, seemsRefusal, looksBlocked, strayHidden, pickTranscript, transcriptTerms, crossScriptPairs, crossScriptSame, pickPledgesToCheck, ensembleLabel, firstOf, listOf, joinValue, clampScore, splitPair, jsonRepairVariants, normalizeRecordLabels, BOND_KINDS, bondKindOf, summaryHoles, spanWindows, TIC_TYPES, readTicPicks, keptMilestones, sameTrait, mergeTraits, startsWithFieldLabel, looksLikeAlias, looksLikeAge, storyOnly, endsMidSentence, mergeLoss, sameText, cardVoicesMany, contentWords, verbStems, conceptTags, wordsOf, jaStems, cjkStop, enStems, enStop, koCommon, isNoSpaceCjk, toSimp, isStopWord, evalKoCue, setSimpMode, adnominalStems, bookendOrder, hanCanon, extractFuriganaForms, phoneticKey } from './craft-engine.mjs';
 import { isOocText, looksOocReply, attributeQuote, addressTermsIn, tallyAddress, pickAddressLines, personNowLine, detectSpeechShift } from './stage-engine.mjs';
 import { parseStoryDate, storyDatesOf, isIsoDate, trackerText, trackerLineOf, pickBeats, beatLines, veilLeaks } from './calendar-engine.mjs';
 import { peopleList, matchPerson, personPage, nameSuggestions, planMerge, pairKey, WIPE_KINDS, wipeCounts, NOW_ORDER, strayPeople, mentions } from './people-engine.mjs';
@@ -162,9 +162,9 @@ SHELVING RULES
 - Small talk shelves nothing; empty arrays are a valid answer. A few sharp entries beat many vague ones — when torn between filing and skipping, skip. Caps: 8 memories, 4 canon, 7 status, 4 pledges, 3 cast, 3 bonds.
 - "digest" and every "summary" are written in YOUR OWN words — condensed, factual, shorter than the source. Never copy sentences or whole passages from the scene into them; verbatim text belongs only in "quote" and "line". The digest names who did what and what came of it, and keeps the manner when the manner mattered.
 - A memory summary is one telegraphic logbook clause in event grammar — actor, action, target, outcome, and the cause when the text gives one — never literary prose. "Doyoon changed the door code after the argument, locking Eunwoo out" — not "in a moment of cold fury, the apartment ceased to welcome her". Name every participant in "entities", by name rather than pronoun, so the line still makes sense months later.
-- "recall" lists 3-6 cues for finding this memory again later, written the way the players would actually bring it up, in the chat's language: everyday words for the thing (not the summary's wording), a nickname for the object or place, the feeling it carries, and at most one short question someone might ask when it comes up again. Never a name already in "entities". Example: a ring gifted at the pier → ["proposal","jewelry","seaside","where's the ring?"].
-  When the memory is a standing condition — a fear, an allergy or other bodily limit, a taboo, a diet, a habit, a like or dislike, a vow that forbids something — at least three of the cues are TRIGGERS instead: concrete things, places or activities that would run into it later, even though nobody will mention the condition itself. Single common words, the ones a later message would really contain. Example: "afraid of dogs since being bitten" → ["puppy","pet cafe","barking","leash","walk the dog"]; "cannot drink alcohol" → ["beer","wine","toast","bar","hangover"].
-  When the memory states or changes a lasting state — someone's job, home, relationship, looks, who holds an item, when or where a plan is set — one cue is the plain word people use to ask about that kind of thing ("work", "between them", "hair", "where she lives", "who has it"), in the chat's language.
+- "recall" lists 8-12 short cues for finding this memory again later, in the chat's language. A later message will almost never repeat the summary's own words, so the cues are the OTHER words people would use. Cover, as far as they apply: everyday synonyms and looser names for each key thing and action (summary says "feline" → "cat", "kitten"; "purchased" → "bought", "got"); the broader kind of thing it is (food, drink, pet, weather, work, money, family, health, clothes, travel, music…); what usually comes with it — the typical place, tool, occasion, time of day; the feeling it carries in one plain word; and at most one short question someone might ask when it comes up again. Each cue is one common word or a two-word phrase. Never a name already in "entities", and no word the summary already has.
+  When the memory is a standing condition — a fear, an allergy or other bodily limit, a taboo, a diet, a habit, a like or dislike, a vow that forbids something — at least five of the cues are TRIGGERS: concrete things, places or activities that would run into it later, even though nobody will mention the condition itself. Example: "afraid of dogs since being bitten" → ["puppy","pet cafe","barking","leash","walk","kennel","fur"]; "cannot drink alcohol" → ["beer","wine","toast","bar","cocktail","hangover","cheers"].
+  When the memory states or changes a lasting state — someone's job, home, relationship, looks, who holds an item, when or where a plan is set — two cues are the plain words people use to ask about that kind of thing ("work", "job", "between them", "hair", "where she lives", "who has it", "when"), in the chat's language.
 - "importance" is how much the future story will need this back. 0.8+ — identity-level facts, hard promises, irreversible turns of plot or heart (a confession, a death, a betrayal, a lasting vow, a major reveal). Around 0.5 — useful context, a meaningful development. 0.3 or below — passing color. When torn, rate by what would break the story if forgotten. "weight" rates the exchange as a whole on the same scale.
 - "time_passed" is how much STORY time this exchange covered, including skips the text implies: a night's sleep, "the following morning", "a week later", an explicit "three years later". One compact duration — 30m, 6h, 2d, 1w, 3mo, 2y — or "0" when the scene flows on unbroken. Infer conservatively from what the text supports; when in doubt, "0".
 
@@ -2145,19 +2145,34 @@ function memoryIndexText(m, store = null) {
 // 꼬리표가 없어도 기억끼리 이어지게 — 요약에 나온 내용 낱말과 이웃한 두 낱말 묶음("노란 깃털", "깃털 펜")을 고리로 쓴다.
 // 흔한 말은 잇는 쪽에서 걸러진다 (여러 기억에 두루 나오는 고리는 다리로 치지 않는다)
 const summaryLinkMemo = new WeakMap();
-function summaryLinks(m) {
+// 요약의 맨 앞에서 조사를 달고 나온 낱말 — 그 기억의 주어다 ("보람은 다음 달 떠난다")
+let subjectMemo = { key: null, n: -1, set: null };
+function subjectWords(rows) {
+    if (subjectMemo.key === rows && subjectMemo.n === rows.length) return subjectMemo.set;
+    const set = new Set();
+    for (const m of rows) {
+        const first = wordsOf(m.summary || '')[0];
+        if (!first) continue;
+        const st = looseStem(first);
+        if (st !== first && [...st].length === 2) set.add(st);
+    }
+    subjectMemo = { key: rows, n: rows.length, set };
+    return set;
+}
+function summaryLinks(m, subjects = null) {
     const had = summaryLinkMemo.get(m);
-    if (had && had.s === m.summary) return had.v;
+    if (had && had.s === m.summary && had.n === (subjects?.size || 0)) return had.v;
     const names = new Set((m.entities || []).map(e => String(e).toLowerCase()));
     const words = wordsOf(m.summary || '').map(w => { const st = looseStem(w); return [...st].length >= 2 ? st : w; });
-    const keep = words.map(w => [...w].length >= 2 && !names.has(w) && !LEX_FUNC_LOW.has(w) && !verbStems(w).length);
+    const keep = words.map(w => [...w].length >= 2 && !names.has(w) && !LEX_FUNC_LOW.has(w) && !enStop(w) && !cjkStop(w) && !verbStems(w).length && !(/^[a-z]+$/.test(w) && w.length < 4));
     const v = [];
     for (let i = 0; i < words.length; i++) {
         if (!keep[i]) continue;
-        if ([...words[i]].length >= 3) v.push(words[i]);
+        // 두 글자 낱말은 다른 기억의 주어로 나온 것만 (조연 이름 "보람" · "석진") — 아무 두 글자 낱말이나 고리로 쓰면 엉뚱한 기억이 딸려 온다
+        if ([...words[i]].length >= 3 || subjects?.has(words[i])) v.push(words[i]);
         if (keep[i + 1]) v.push(`${words[i]} ${words[i + 1]}`);
     }
-    summaryLinkMemo.set(m, { s: m.summary, v });
+    summaryLinkMemo.set(m, { s: m.summary, v, n: subjects?.size || 0 });
     return v;
 }
 
@@ -2439,7 +2454,7 @@ function lexPieces(text) {
 /** 기능어 · 시간 지시어 · 존재/보조 용언 줄기는 채팅에서 우연히 df가 낮아도 내용 낱말을 이기지 못하게 무게를 낮춘다 */
 const LEX_FUNC_LOW = new Set(['있', '없', '하', '되', '있다', '있어', '있었', '있었다', '있었어', '있는', '있던', '있고', '있을', '있지', '없다', '없어', '없었', '없었어', '없는', '없던', '없고', '없을', '했다', '한다', '하는', '하고', '됐다', '된다', '지금', '현재', '요즘', '처음', '초반', '예전', '옛날', '최근', '방금', '아까', '직전', '직후', '원래', '어디', '언제', '누구', '누가', '무엇', '무슨', '어떻게', '어떤', '정말', '진짜', '그냥', '다시', '아주', '매우', '너무', '조금', '잠시', '바로', '이제', '아직', '이미', '그래', '알겠어', '잠깐만', 'now', 'currently', 'first', 'originally', 'recently', 'latest', 'where', 'when', 'what', 'who', 'why', 'how']);
 /** 개념 묶음 조각은 낱말 그대로 맞은 것을 넘지 못하게, 기능/시간 지시어는 내용 낱말을 덮지 못하게 무게를 조절한다 */
-const lexTermWeight = (t) => (t.startsWith('~c:') ? 0.65 : t.startsWith('~h:') ? 0.65 : t.startsWith('~p:') ? 0.42 : LEX_FUNC_LOW.has(t) ? 0.15 : 1);
+const lexTermWeight = (t) => (t.startsWith('~c:') ? 0.65 : t.startsWith('~h:') ? 0.65 : t.startsWith('~p:') ? 0.42 : LEX_FUNC_LOW.has(t) || koCommon(t) ? 0.15 : enStop(t) || cjkStop(t) ? 0.08 : 1);
 
 /** 낱말 축의 낱말들 — 낱말 그대로와, 끝의 조사 · '-야 · -이랑'을 뗀 꼴, 한·중·일 한자 기준 키(~h:), 외래어/오타 음운 키(~p:)를 함께 넣는다 */
 function stemSet(text, pre = null) {
@@ -2596,6 +2611,25 @@ function lexScore(L, id, q, t) {
     return Math.max(one(q), t ? one(t) * 0.8 : 0);
 }
 
+/**
+ * 물음의 내용 낱말이 이 기억에 실제로 들어 있는가.
+ * 낱말 축 점수는 서고에 없는 낱말을 셈에서 빼고 매긴다 — 그래서 이야기와 상관없는 물음("포르투갈의 수도가 어디야?")은
+ * 남은 흔한 말("어디 · is · the")만으로 높은 점수를 받는다. 실을지 말지는 이쪽으로 가린다.
+ */
+function lexContentHit(L, id, q) {
+    const d = L.docs.get(id);
+    if (!d) return false;
+    for (const t of q.stems) {
+        if (t.startsWith('~p:') || !d.words.has(t) || lexTermWeight(t) < 0.4) continue;
+        if (t.startsWith('~')) return true;
+        const n = [...t].length;
+        if (/^[a-z0-9]+$/.test(t) ? n >= 3 : /\p{Script=Han}/u.test(t) ? true : /^[\p{Script=Hiragana}\p{Script=Katakana}ー]+$/u.test(t) ? n >= 3 : n >= 2) return true;
+    }
+    let shared = 0;
+    for (const g of q.grams) if (d.grams.has(g) && ++shared >= 2) return true;
+    return false;
+}
+
 /** 낱말 안의 세 글자 조각들 (내장 문장 벡터의 조각과 같은 꼴) */
 function wordTrigrams(text, pre = null) {
     const out = new Set();
@@ -2633,7 +2667,8 @@ function toCharGrams(text) {
     // 번체 · 간체를 같은 조각으로. 조각은 낱말 안에서만 뜬다 — 띄어 쓴 두 낱말에 걸친 조각("얼마나 가" → 나가)이 엉뚱한 글("유나가")과 맞지 않게
     const g = new Set();
     for (const s of toSimp(String(text || '').toLowerCase()).split(/[^\p{L}\p{N}]+/u)) {
-        if (s.length === 1) continue;
+        // 로마자 낱말은 두 글자 조각이 아무 낱말에나 걸린다("hmm" ↔ "summons") — 낱말 축(굴절을 뗀 꼴)에 맡긴다
+        if (s.length === 1 || /^[a-z0-9]+$/.test(s)) continue;
         for (let i = 0; i < s.length - 1; i++) g.add(s.slice(i, i + 2));
     }
     return g;
@@ -3855,7 +3890,7 @@ function sanitizeExtraction(raw, userText, assistantText, { memoryCap = 12 } = {
             importance: clampScore(m?.importance, 0.5),
             entities: listOf(firstOf(m, 'entities', 'characters', 'people', 'who')).map(e => cleanStr(e, 60)).filter(Boolean).slice(0, 6),
             tags: listOf(m?.tags).map(toSnake).filter(Boolean).slice(0, 6),
-            hints: listOf(firstOf(m, 'recall', 'cues', 'keywords', 'hints')).map(h => cleanStr(h, 40)).filter(Boolean).slice(0, 8),
+            hints: listOf(firstOf(m, 'recall', 'cues', 'keywords', 'hints')).map(h => cleanStr(h, 40)).filter(Boolean).slice(0, 12),
             cueRev: 1,
             visibility: normVisibility(firstOf(m, 'visibility', 'privacy')),
             owner: cleanStr(m?.owner, 60) || null,
@@ -6834,13 +6869,13 @@ async function summarizeChunks(store, { flushAll = false, onProgress = null, sho
 // ── 옛 기억에 단서 달기 ──
 // 걸릴 만한 낱말 · 상태를 묻는 말 단서는 v2.25부터 기록 때 붙는다. 그 전에 적힌 기억은 사서가 요약만 읽고 단서를 덧붙인다 (요약은 그대로)
 const CUE_FILL_PROMPT = `You add recall cues to story memories that were recorded without them. Each line is one memory: [n] (kind) summary.
-For each memory write 3-6 cues for finding it again later, in the language of the chat (the language the memories are written in unless told otherwise): everyday words for the thing (not the summary's wording), a nickname for the object or place, the feeling it carries, and at most one short question someone might ask. Never a person's name.
-When the memory is a standing condition — a fear, an allergy or other bodily limit, a taboo, a diet, a habit, a like or dislike, a vow that forbids something — at least three of the cues are TRIGGERS: concrete things, places or activities that would run into it later, even though nobody will mention the condition itself. Single common words.
-When the memory states or changes a lasting state — a job, a home, a relationship, looks, who holds an item, when or where a plan is set — one cue is the plain word people use to ask about that kind of thing.
+For each memory write 8-12 short cues for finding it again later, in the language of the chat (the language the memories are written in unless told otherwise). A later message will almost never repeat the summary's own words, so the cues are the OTHER words people would use: everyday synonyms and looser names for each key thing and action; the broader kind of thing it is (food, pet, weather, work, money, family, health…); what usually comes with it (place, tool, occasion); the feeling in one plain word; at most one short question. One common word or a two-word phrase each. Never a person's name, and no word the summary already has.
+When the memory is a standing condition — a fear, an allergy or other bodily limit, a taboo, a diet, a habit, a like or dislike, a vow that forbids something — at least five of the cues are TRIGGERS: concrete things, places or activities that would run into it later, even though nobody will mention the condition itself.
+When the memory states or changes a lasting state — a job, a home, a relationship, looks, who holds an item, when or where a plan is set — two cues are the plain words people use to ask about that kind of thing.
 Answer with ONE JSON object and nothing else: {"1":["cue","cue","cue"],"2":[...]} — one key per memory number.`;
 const CUE_FILL_BATCH = 30;
 let cueFillStop = false, cueFillRunning = false;
-const wantsCues = (m) => !m.disabled && !m.cueRev && !(m.tags || []).includes('episode_raw') && (m.hints || []).length < 8;
+const wantsCues = (m) => !m.disabled && !m.cueRev && !(m.tags || []).includes('episode_raw') && (m.hints || []).length < 12;
 
 /** 반환: { done: 읽은 기억 수, added: 붙인 단서 수, left: 남은 기억 수 } */
 async function fillOldCues(onProgress = null) {
@@ -6863,7 +6898,7 @@ async function fillOldCues(onProgress = null) {
                 const fresh = listOf(got[k + 1] ?? got[String(k + 1)]).map(h => cleanStr(h, 40)).filter(h => h && !names.has(h.toLowerCase()));
                 if (!fresh.length) return; // 빠뜨린 번호는 다음에 다시 묻는다
                 const before = (m.hints || []).length;
-                m.hints = [...new Set([...(m.hints || []), ...fresh])].slice(0, 8);
+                m.hints = [...new Set([...(m.hints || []), ...fresh])].slice(0, 12);
                 added += m.hints.length - before;
                 m.cueRev = 1;
                 m.vec = encodeVec(embedText(memoryIndexText(m)));
@@ -7209,7 +7244,7 @@ async function runConsolidation(store, { review = false, onDraft = null } = {}) 
         for (const a of absorb) {
             keep.entities = [...new Set([...(keep.entities || []), ...(a.entities || [])])].slice(0, 8);
             keep.tags = [...new Set([...(keep.tags || []), ...(a.tags || [])])].slice(0, 8);
-            keep.hints = [...new Set([...(keep.hints || []), ...(a.hints || [])])].slice(0, 8);
+            keep.hints = [...new Set([...(keep.hints || []), ...(a.hints || [])])].slice(0, 12);
             keep.importance = Math.max(keep.importance, a.importance);
             const origins = m => m.sources || store.turns.filter(t => t.mesId === m.mesId).map(t => ({ turnId: t.id, mesHash: t.mesHash }));
             keep.sources = [...new Map([...origins(keep), ...origins(a)].map(s => [s.turnId, s])).values()];
@@ -7821,7 +7856,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
         for (const m of active) {
             const d = lexW.docs.get(m.id);
             // 조사를 뗀 꼴로 겹낱말 끝을 본다 ("돛단배를"의 끝 글자는 '를'이다)
-            if (d && (d.words.has(ch) || [...d.raw].some(rw => { const w = han ? rw : looseStem(rw); return w.length >= 2 && w.length <= 4 && w.endsWith(ch) && script.test(w) && !w.endsWith(`${ch}${ch}`); }))) ids.push(m.id);
+            if (d && ((han ? d.words.has(ch) : [...d.raw].some(rw => looseStem(rw) === ch)) || [...d.raw].some(rw => { const w = han ? rw : looseStem(rw); return w.length >= (han ? 2 : 3) && w.length <= 4 && w.endsWith(ch) && script.test(w) && !w.endsWith(`${ch}${ch}`); }))) ids.push(m.id);
         }
         if (!ids.length || ids.length > Math.max(2, Math.floor(active.length * 0.04))) continue;
         const idf = lexW.idf(ids.length);
@@ -7832,6 +7867,14 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
     // 물음에 사람 이름 말고 다른 내용(낱말 · 개념 · 한 글자 이름씨)이 있는가 — 같은 사람의 기억끼리 동점일 때 내용이 맞은 쪽이 이기게 쓴다
     const topicWords = [...contentWords(queryText)].filter(w => !isNameBit(w) && !ASK_FILLER.has(w) && !HINT_FILLER.has(w));
     const topicForms = topicWords.flatMap(w => [w, looseStem(w), ...verbStems(w), ...enStems(w), ...jaStems(w)]);
+    // 물음의 내용 낱말마다의 꼴 — 낱말 여럿 가운데 하나만 우연히 겹친 기억을 가려내는 데 쓴다
+    const topicByWord = topicWords.filter(w => !enStop(w) && !cjkStop(w) && !koCommon(w) && !LEX_FUNC_LOW.has(w)).map(w => { const forms = stemSet('', [w]); for (const c of conceptTags(forms)) forms.add(c); return [...forms].filter(f => !f.startsWith('~p:')); });
+    // 단서가 몇 개의 기억에 달려 있는지 — 여러 기억에 두루 달린 단서("음식 · 날씨 · 방법")는 하나 맞았다고 그 기억을 가리키는 것이 아니다
+    const hintDf = new Map();
+    for (const m of active) for (const h of new Set((m.hints || []).map(x => String(x).toLowerCase().trim()))) hintDf.set(h, (hintDf.get(h) || 0) + 1);
+    const noSpaceQuery = isNoSpaceCjk(queryText); // 띄어쓰기 없는 말은 낱말 경계가 흔들려 낱말 수로 따지지 않는다
+    const nameWords = new Set(allNames.flatMap(n => [n, ...n.split(/\s+/)]).filter(n => [...n].length >= 2 && !enStop(n) && !cjkStop(n) && !LEX_FUNC_LOW.has(n)));
+    const queryNames = [...new Set([...queryTokens].flatMap(w => [w, looseStem(w)]).filter(w => nameWords.has(w)))];
     const hasTopic = topicWords.length > 0 || rareConcepts.length > 0 || oneCharHits.size > 0;
     if (pointed) sW = Math.min(sW, shortQ ? 0.55 : 0.35);
     // 의미 임베딩(API · 로컬)이 없으면 문맥 유사도는 내장 해시 벡터뿐이다 — 낱말 조각을 128칸에 접어 넣은 것이라, 아무 상관 없는 기억도 우연히 0.2~0.3을 받는다.
@@ -7954,7 +7997,12 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
         const rareBoost = Math.min(0.24, rareHits.reduce((a, r) => a + 0.03 * r.idf, 0) + conceptHits.reduce((a, r) => a + 0.045 * r.idf, 0)) + (rareStrong ? 0.06 : 0);
         // 임베딩 없이 돌 때: 낱말 · 인물 · 단서 · 개념 가운데 아무것도 안 맞은 기억은 싣지 않는다.
         // 내장 벡터는 칸이 128개뿐이라 상관없는 기억도 우연히 점수를 받는다
-        const hasSignal = lex >= 0.035 || entityHit || hintHit || rareHits.length > 0 || conceptHits.length > 0;
+        // 내용 낱말이 셋 넘는 물음인데 그중 하나만 겹쳤으면 우연으로 본다 ("끓는점이 몇 도야" ↔ "물이 샜다")
+        const wordHits = docWords && topicByWord.length >= 3 && !noSpaceQuery ? topicByWord.reduce((n, forms) => n + (forms.some(f => docWords.has(f)) ? 1 : 0), 0) : 99;
+        const namedHere = docWords && queryNames.some(n => docWords.has(n)); // 물음에 나온 이름이 이 기억에 있으면 사람으로 이어진 것이다
+        // 단서 하나만 맞았으면: 이 기억에만(많아야 둘) 달린 단서거나, 물음이 짧을 때만 믿는다
+        const hintSure = hintHit && (wordHits >= 2 || (m.hints || []).some(h => { const hl = String(h).toLowerCase().trim(); return hl.length >= 2 && (hintDf.get(hl) || 0) <= 2 && queryLower.includes(hl); }));
+        const hasSignal = (lex >= 0.035 && (namedHere || (wordHits >= 2 && lexContentHit(lexW, m.id, qLex)))) || entityHit || hintSure || rareHits.length > 0 || conceptHits.length > 0;
         if (!hasSignal && !(presenceHit && cos >= settings.minCosine * 0.5)) {
             if (!hasSemantic && !tLex) continue;
             if (cos < settings.minCosine) continue;
@@ -8061,7 +8109,29 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
             candidates.sort((a, b) => b.score - a.score);
         }
     }
-    if (settings.associativeRecall) {
+    // 바뀐 사실의 앞뒤 잇기 — 사서가 옛 사실을 물릴 때 남긴 표시(물린 턴)로 짝을 찾는다.
+    // "처음엔 · 예전엔"을 물었는데 새 사실만 잡혔으면 그것이 밀어낸 옛 사실을, 지금을 물었는데 옛 사실만 잡혔으면 그 뒤의 새 사실을 바로 위에 올린다
+    if (candidates.length && (earlyQuery || latestQuery || intent === 'current')) {
+        const sameWho = (x, y) => (x.entities || []).some(e => (y.entities || []).some(f => keyOfEntity(e) === keyOfEntity(f)));
+        candidates.sort((x, y) => y.score - x.score);
+        for (const c of candidates.slice(0, 4)) {
+            const pairs = earlyQuery
+                ? eligible.filter(o => o.retired && o.retired.turn === c.m.turnIndex && o.id !== c.m.id && sameWho(o, c.m))
+                : c.m.retired ? eligible.filter(n => !n.retired && n.turnIndex === c.m.retired.turn && n.id !== c.m.id && sameWho(n, c.m)) : [];
+            if (!pairs.length) continue;
+            // 같은 턴에 적힌 기억이 여럿이면 "지금은 이렇다"는 글과 가장 닮은 것
+            const pick = earlyQuery || pairs.length === 1 ? pairs[0]
+                : pairs.map(n => [n, textOverlap(c.m.retired.now || '', n.summary)]).sort((x, y) => y[1] - x[1])[0][0];
+            const score = c.score + 0.02;
+            const had = candidates.find(x => x.m.id === pick.id);
+            if (had) { if (had.score < score) had.score = score; }
+            else candidates.push({ m: pick, score, vec: decodeVec(pick.vec) });
+            trace.set(pick.id, { reason: earlyQuery ? '바뀌기 전의 사실' : '바뀐 뒤의 사실', mode: 'association', via: c.m.id, score, tags: [earlyQuery ? 'time-early' : 'time-now'] });
+        }
+        candidates.sort((x, y) => y.score - x.score);
+    }
+    // 어렴풋이 걸린 기억에서는 건너가지 않는다 — 건너간 기억까지 줄줄이 엉뚱해진다
+    if (settings.associativeRecall && (candidates[0]?.score || 0) >= 0.45) {
         const seeds = candidates.filter(c => c.score >= Math.max(0.18, (candidates[0]?.score || 0) * 0.75)).slice(0, 3);
         // 먼저 잡힌 기억에서 꼬리표 · 단서 · 요약 속 낱말을 타고 한두 다리 건너 이어진 기억을 함께 싣는다 (같은 앎의 범위 안에서만)
         {
@@ -8072,7 +8142,8 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
                 canonicalName: keyOfEntity,
                 queryTokens: graphQueryTokens,
                 docTermsOf: (id) => lexW.docs.get(id)?.words || null,
-                extraCuesOf: summaryLinks,
+                // 요약 속 낱말로 잇는 것은 먼저 잡힌 기억이 또렷이 맞았을 때만 — 어렴풋이 걸린 기억에서 건너가면 엉뚱한 기억이 딸려 온다
+                extraCuesOf: (candidates[0]?.score || 0) >= 0.5 ? ((m) => summaryLinks(m, subjectWords(eligible))) : null,
             });
             for (const link of links) {
                 if (triggered.some(m => m.id === link.m.id) || steppedOut.has(link.m.id)) continue;
@@ -8531,7 +8602,7 @@ function currentRecallQuery() {
  */
 /** 한 글자 이름씨로 겹낱말 끝을 맞출 때 쓰지 않는 말 (대명사 · 의존명사 · 부사 · 맞장구) */
 // 한 글자로 줄어든 용언 꼴 ("뭐 해" · "이리 와") — 겹낱말 끝("화해 · 평화")과 견주지 않는다
-const ONE_CHAR_VERB = new Set(['해', '돼', '봐', '줘', '와', '가', '써', '서', '자', '펴', '켜', '져', '쳐']);
+const ONE_CHAR_VERB = new Set(['법', '같', '오', '헐', '엥', '에', '해', '돼', '봐', '줘', '와', '가', '써', '서', '자', '펴', '켜', '져', '쳐']);
 const ONE_CHAR_SKIP = new Set(['그', '이', '저', '것', '거', '걸', '게', '건', '수', '때', '데', '줄', '중', '말', '일', '한', '두', '세', '네', '더', '다', '안', '못', '왜', '뭐', '뭘', '날', '널', '난', '넌', '내', '너', '나', '또', '좀', '잘', '곧', '늘', '참', '꽤', '막', '딱', '응', '어', '아', '야', '음', '흠', '예', '채', '척', '듯', '뿐', '쯤', '셈', '바', '곳', '등', '분', '번', '개', '명', '살', '년', '월', '시', '대', '권', '잔', '장', '벌', '층', '호', '쪽', '편', '측', '앞', '뒤', '위', '밑', '옆', '속', '밖']);
 /** 한 글자 한자로 겹낱말 끝을 맞출 때 쓰지 않는 말 (때 · 사람 · 크기 · 방향처럼 어디에나 붙는 글자) */
 const CJK_ONE_CHAR_SKIP = new Set(['日', '月', '年', '天', '夜', '时', '時', '人', '事', '手', '心', '目', '口', '家', '门', '門', '话', '話', '声', '聲', '色', '气', '氣', '力', '次', '回', '番', '点', '點', '面', '边', '邊', '方', '处', '處', '样', '樣', '种', '種', '大', '小', '老', '新', '旧', '舊', '好', '长', '長', '短', '高', '低', '多', '少', '早', '晚', '快', '慢', '冷', '热', '熱', '中', '前', '后', '後', '今', '本', '分', '物', '者', '子']);
