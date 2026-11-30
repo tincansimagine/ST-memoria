@@ -6635,6 +6635,21 @@ function digestTag(t) {
     return bits.join(' · ');
 }
 
+const RECALL_KEEP_RATIO = 0.5;
+// 무엇의 상태를 묻는가 — 일 · 집 · 사이 · 겉모습 · 물건 주인 · 약속. 갈래는 이 여섯뿐이라 묻는 말도 정해져 있다
+const ASPECT_ASK = [
+    ['owner', /누가\s*[^?.!]{0,12}(?:가지|갖|간직|지니|들고|보관|맡)|주인이?\s*누구|누구\s*(?:거|것|손)|who (?:has|holds|owns|keeps|is holding|is keeping)|whose|誰が[^?？。]{0,10}(?:持|預)|持ち主|谁[^?？。]{0,8}(?:拿|保管|收)|在谁/],
+    ['plan', /(?:언제|몇\s*시|어디서)[^?.!]{0,16}(?:만나|하기로|보기로|모이|열리|하지|해\?|였지|했지|했더라)|약속[^?.!]{0,8}(?:언제|어디)|when (?:and where |are we |is the |do we )|what time|where are we (?:meeting|supposed)|いつ[^?？。]{0,12}(?:会|集|や)|何時|什么时候|几点/],
+    ['job', /무슨\s*일|어떤\s*일|직업|직장|어디서\s*일|일하|맡고|맡은|근무|벼슬|직책|부서|무슨\s*팀|어느\s*(?:쪽|팀|부서)|for a living|(?:^|\W)(?:job|work|working|works|post|duty|assigned)(?:\W|$)|働|仕事|バイト|勤め|工作|上班|职位/],
+    ['home', /어디(?:서|에)?\s*(?:살|지내|머물|묵|자)|사는\s*(?:곳|데|집)|거처|숙소|이사|where (?:do|does|did|am|is|are)[^?]{0,20}(?:live|living|stay|staying|sleep|sleeping)|(?:live|living|stay|staying|sleeping) (?:now|these days|nowadays|at first)|住ん|暮らし|泊ま|通って|住在|住哪/],
+    ['relationship', /사이|관계|사귀|누구랑\s*만나|만나고\s*있|연인|약혼|혼사|혼인|결혼|getting along|get along|relationship|between (?:you|them|us|me)|dating|engaged|seeing (?:anyone|someone)|仲|関係|付き合|距離感|关系|交往/],
+    ['looks', /머리(?:\s*(?:모양|스타일|색))?|얼굴|모습|생김|옷차림|차림새|수염|안경|look(?:s|ing)? like|(?:^|\W)(?:hair|face|appearance|beard|glasses)(?:\W|$)|髪|顔|見た目|格好|样子|头发|长相/],
+];
+function askedAspect(queryLower) {
+    for (const [name, re] of ASPECT_ASK) if (re.test(queryLower)) return name;
+    return '';
+}
+
 // 요약하는 도중 다른 채팅으로 옮겨도 끊지 않는다 — 끝난 요약은 원래 채팅 파일에 적어 둔다
 const summaryRunning = new Set();
 const libraryKey = (t) => `${t.kind}:${t.ownerId}:${t.chatId}`;
@@ -8038,7 +8053,9 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
         // 단서 하나만 맞았으면: 이 기억에만(많아야 둘) 달린 단서거나, 물음이 짧을 때만 믿는다
         const ownCue = hintHit && (m.hints || []).some(h => { const hl = String(h).toLowerCase().trim(); return hl.length >= 2 && (hintDf.get(hl) || 0) <= 2 && queryLower.includes(hl); });
         const hintSure = hintHit && (wordHits >= 2 || ownCue);
-        const hasSignal = (lex >= 0.035 && (namedHere || (wordHits >= 2 && lexContentHit(lexW, m.id, qLex)))) || entityHit || hintSure || rareHits.length > 0 || conceptHits.length > 0;
+        // 드문 낱말 하나만 맞았을 때: 이 서고에 한두 번만 나오는 말이어야 믿는다 ("날씨 · 방법"처럼 어느 이야기에나 몇 번은 나오는 말은 아니다)
+        const rareSure = rareHits.length > 0 && (!m.cueRev || wordHits >= 2 || rareHits.some(r => (lexW.wordDf.get(r.word) || 0) <= 2 || [...r.word].length >= 4));
+        const hasSignal = (lex >= 0.035 && (namedHere || (wordHits >= 2 && lexContentHit(lexW, m.id, qLex)))) || entityHit || hintSure || rareSure || (conceptHits.length > 0 && (!m.cueRev || wordHits >= 1 || topicByWord.length < 3));
         if (!hasSignal && !(presenceHit && cos >= settings.minCosine * 0.5)) {
             if (!hasSemantic && !tLex) continue;
             if (cos < settings.minCosine) continue;
@@ -8152,26 +8169,39 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
     // 사람에게 늘 따라붙는 것(무서워하는 것 · 못 먹는 것 · 금기 · 맹세)은 그 사람이 불렸으면 물음의 낱말과 상관없이 싣는다.
     // "이안, 크림 수프 먹어 봐"에는 "유제품을 못 먹는다"와 겹치는 낱말이 없다 — 낱말로는 못 찾는 기억이라 자리를 따로 둔다 (한 번에 여섯까지)
     {
-        // 상태를 묻는 말("요즘 무슨 일 해 · 어디 살아 · 처음엔 어땠지")이면 그 사람의 직업 · 집 · 사이 · 겉모습 · 물건 주인 · 약속 기억에도 자리를 준다:
-        // 지금을 물으면 물리지 않은 것, 처음 · 예전을 물으면 물린 것 (셋까지)
-        const askState = earlyQuery || latestQuery || intent === 'current';
-        const states = askState
-            ? candidates.filter(c => c.m.aspect && c.whoKeys?.length && (earlyQuery ? Boolean(c.m.retired) : !c.m.retired))
-                .sort((x, y) => y.score - x.score || (earlyQuery ? x.m.turnIndex - y.m.turnIndex : y.m.turnIndex - x.m.turnIndex)).slice(0, 3)
-            : [];
-        // 처음 · 지금을 콕 집어 물었을 때만 상태 기억을 앞에 두고 늘 따라붙는 것을 넷으로 줄인다. 아니면 늘 따라붙는 것 여섯이 먼저다
-        const explicit = earlyQuery || latestQuery;
-        const lastingRows = candidates.filter(c => c.m.lasting && !c.m.retired && c.whoKeys?.length && !states.includes(c)).sort((x, y) => y.score - x.score).slice(0, explicit && states.length ? 4 : 6);
-        const named = explicit ? [...states, ...lastingRows] : [...lastingRows, ...states.slice(0, 1)];
+        // 상태를 묻는 말("요즘 무슨 일 해 · 어디 살아 · 그 비녀 누가 갖고 있어")이면 무엇을 묻는지(일 · 집 · 사이 · 겉모습 · 물건 주인 · 약속)를 가려,
+        // 그 사람(물건 · 약속은 물음에 나온 낱말이 든 기억)의 그 갈래 기억을 싣는다: 처음 · 예전을 물으면 물린 것, 아니면 물리지 않은 것 가운데 가장 나중 것부터 (셋까지).
+        // 낱말이 안 겹쳐도("어디서 지내" ↔ "거처를 옮겼다") 갈래로 찾는다
+        const asked = askedAspect(queryLower);
+        const states = [];
+        if (asked) {
+            const said = (m) => (m.entities || []).some(e => queryLower.includes(String(e).toLowerCase()) || calledKeys.has(keyOfEntity(e)));
+            const things = topicByWord.map(f => f[0]).filter(w => [...w].length >= 2);
+            const about = (m) => { const low = String(m.summary || '').toLowerCase(); return things.some(w => low.includes(w) || low.includes(looseStem(w))); };
+            const rows = eligible.filter(m => m.aspect === asked && !m.disabled && (earlyQuery ? Boolean(m.retired) : !m.retired)
+                && (asked === 'owner' || asked === 'plan' ? about(m) || said(m) : said(m)))
+                .sort((x, y) => (asked === 'owner' || asked === 'plan' ? Number(about(y)) - Number(about(x)) : 0) || (earlyQuery ? x.turnIndex - y.turnIndex : y.turnIndex - x.turnIndex)).slice(0, 3);
+            for (const m of rows) {
+                let c = candidates.find(x => x.m.id === m.id);
+                if (!c) { c = { m, score: 0, vec: decodeVec(m.vec), whoKeys: [] }; candidates.push(c); }
+                c.state = true;
+                states.push(c);
+            }
+        }
+        const lastingRows = candidates.filter(c => c.m.lasting && !c.m.retired && c.whoKeys?.length && !states.includes(c)).sort((x, y) => y.score - x.score).slice(0, 8);
+        const named = [...states, ...lastingRows];
         if (named.length) {
             candidates.sort((x, y) => y.score - x.score);
-            const floor = (candidates[Math.min(candidates.length - 1, Math.max(0, settings.topK - named.length - 1))]?.score || 0) + 0.01;
+            // 따로 얹는 기억은 낱말로 맞은 열 번째 기억 바로 위에 — 또렷이 맞은 기억보다 앞서지 않는다
+            const floor = (candidates[Math.min(candidates.length - 1, Math.max(0, settings.topK - 1))]?.score || 0) + 0.01;
             named.forEach((c, i) => {
                 c.lane = true;
+                // 물은 갈래의 상태 기억은 맨 위쪽에 — 그것이 답이다
+                if (c.state && (earlyQuery || latestQuery)) { const top = candidates[0]?.score || 0.5; c.score = Math.max(c.score, top + 0.03 - i * 0.005); return; }
                 if (c.score >= floor) return;
                 c.score = floor - i * 0.001;
                 const had = trace.get(c.m.id);
-                trace.set(c.m.id, { ...(had || {}), reason: [had?.reason, '그 사람에게 늘 따라붙는 것'].filter(Boolean).join(' · '), mode: had?.mode || 'direct', score: c.score });
+                trace.set(c.m.id, { ...(had || {}), reason: [had?.reason, c.state ? '물은 갈래의 상태 기억' : '그 사람에게 늘 따라붙는 것'].filter(Boolean).join(' · '), mode: had?.mode || 'direct', score: c.score });
             });
         }
     }
@@ -8267,9 +8297,10 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
         return hit / (x.size + y.size - hit);
     };
     // 따로 자리를 준 기억은 종류별 상한 · 닮음 감점과 상관없이 먼저 싣는다 (상태 기억은 대개 같은 종류라 상한에 걸린다)
-    // 자리를 따로 준 기억이 열에 일곱을 넘지 않게 — 물음에 낱말로 맞은 기억의 자리를 셋은 남긴다
-    for (let i = 0; i < pool.length && selected.length < Math.max(1, settings.topK - 3); ) { if (pool[i].lane) selected.push(pool.splice(i, 1)[0]); else i++; }
-    const laned = selected.length;
+    // 자리를 따로 준 기억(늘 따라붙는 것 · 물은 갈래의 상태 · 이어 적힌 기억)은 열 개와 따로 얹는다 — 낱말로 맞은 기억의 자리를 뺏지 않게 (많아야 여덟)
+    const laneRows = [];
+    for (let i = 0; i < pool.length && laneRows.length < 8; ) { if (pool[i].lane) laneRows.push(pool.splice(i, 1)[0]); else i++; }
+    const laned = laneRows.length;
     while (selected.length < settings.topK && pool.length) {
         let bestIdx = -1;
         let bestVal = -Infinity;
@@ -8297,8 +8328,11 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
         kindCount[picked.m.kind] = (kindCount[picked.m.kind] || 0) + 1;
         turnCount[picked.m.turnIndex] = (turnCount[picked.m.turnIndex] || 0) + 1;
     }
-    // 먼저 앉힌 기억도 점수 차례대로 — 물음에 맞은 기억이 맨 앞에 오게
-    if (laned) selected.sort((x, y) => y.score - x.score);
+    // 또렷이 맞은 기억이 있으면, 그에 한참 못 미치는 기억(이름만 겹친 것)은 자리가 남아도 싣지 않는다
+    const lead = selected[0]?.score || 0;
+    // 단서가 아직 안 붙은 옛 기억은 그대로 둔다 — 낱말로 찾을 길이 없어 이름만 겹쳐 실리는 것이 유일한 길이다
+    if (lead >= 0.5) for (let i = selected.length - 1; i >= 1; i--) if (selected[i].m.cueRev && selected[i].score < lead * RECALL_KEEP_RATIO) selected.splice(i, 1);
+    if (laned) { selected.push(...laneRows); selected.sort((x, y) => y.score - x.score); }
 
     return { selected: selected.map(s => s.m), hiddenProtected, pinned, triggered, trace, intent, shortQ, centered: !!center };
 }
