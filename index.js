@@ -442,6 +442,12 @@ function getSettings() {
         extension_settings[MODULE_NAME].preserveRecent = 20;
     }
     const s = extension_settings[MODULE_NAME];
+    // 예전 이름으로 꺼 둔 회상 쉬어가기를 그대로 잇는다
+    for (const held of [s, s.bundleBase, ...Object.values(s.bundles || {})]) {
+        if (!held || typeof held !== 'object' || !('recallCooldown' in held)) continue;
+        if (held.recallCooldown === false) held.recallRest = false;
+        delete held.recallCooldown;
+    }
     // 얕은 기본값 보충 (업데이트로 새 키가 생겨도 안전)
     for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
         if (typeof s[k] === 'undefined') s[k] = structuredClone(v);
@@ -7874,7 +7880,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
         .map(n => String(n || '').toLowerCase()).filter(n => n.length >= 2);
     let coolBefore = chat.length - 1;
     for (let i = chat.length - 1; i >= 0; i--) { if (chat[i]?.is_user && !isSideMessage(chat[i])) { coolBefore = i; break; } }
-    // 쉬어가기가 실제로 걸릴 수 있는 기억 — recallCooldown과 같은 창(그 앞의 마지막 세 번). 여기 없는 기억은 "직접 가리킴"이 쉬어가기를 바꾸지 못한다
+    // 쉬어가기가 실제로 걸릴 수 있는 기억 — 회상 쉬어가기와 같은 창(그 앞의 마지막 세 번). 여기 없는 기억은 "직접 가리킴"이 쉬어가기를 바꾸지 못한다
     const coolIds = new Set(coolHistory.filter(h => (h?.at ?? -1) < coolBefore).slice(-3).flatMap(h => h.ids || []));
 
     // 장면 축도 의미 임베딩을 타야 한다. 롤플레잉 입력은 "응", "그래서?", 짧은 대사가 대부분이라
