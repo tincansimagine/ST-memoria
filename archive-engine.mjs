@@ -74,7 +74,8 @@ export function findAssociations(memories, seeds, { limit = 2, maxHops = 1, cano
     for (const [scopeKey, scopeSeeds] of seedsByScope) {
         const sc = scopes.get(scopeKey);
         if (!sc || sc.size < 2) continue;
-        const maxDf = Math.max(3, Math.ceil(sc.size * 0.12));
+        // 고리는 몇 안 되는 기억만 가진 것이어야 한다 — 서고가 커질수록 "비밀 · 보관" 같은 흔한 단서가 아무 기억이나 잇지 않게
+        const maxDf = Math.max(3, Math.ceil(sc.size * 0.02));
 
         // 이 범위에서 드문 고리 → 그 고리를 가진 기억들
         const bridgeToMems = new Map();
@@ -196,6 +197,8 @@ export function findAssociations(memories, seeds, { limit = 2, maxHops = 1, cano
                 continue; // 1홉도 약하고 2홉 전이도 미미하며 질의 보완도 없는 노이즈 차단
             }
 
+            // 둘만 가진 고리로 닿은 것이 아니면 씨앗의 0.85배를 넘지 않는다 — 여럿이 나눠 가진 단서("여행 · 배")로 닿은 기억이 사서가 이어 둔 기억보다 앞서지 않게
+            if (!cues.some(term => sc.frequency.get(term) === 2)) score = Math.min(score, topSeed.score * 0.85);
             const prev = bestById.get(mid);
             if (!prev || score > prev.score) {
                 bestById.set(mid, {
