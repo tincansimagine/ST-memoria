@@ -30,12 +30,9 @@ export function sameKnowledgeScope(a, b) {
 }
 
 /**
- * HippoRAG-inspired Bipartite Personalized PageRank (2-hop associative recall).
- * - Nodes: eligible memories + uncommon bridge cues (tags, hints, cues, rare nouns/entities).
- * - Strictly enforces `sameKnowledgeScope` on every transition so private memories NEVER leak across scopes.
- * - Preserves direct 1-hop evidence AND reaches 2-hop chains (A -> B -> C) via 4 damped power iterations.
- * - Optional `queryTokens` enables HippoRAG 2 query-aligned completion: memories reached via graph walk that
- *   cover query terms missing from the seed memory receive a completion lift.
+ * 이어진 기억 찾기 — 먼저 잡힌 기억(씨앗)에서 드문 고리(꼬리표 · 단서 · 요약 속 낱말)를 타고 한두 다리 건너간다.
+ * 같은 앎의 범위 안에서만 잇는다 (비밀 기억이 다른 사람 쪽으로 새지 않게).
+ * 물음에는 있는데 씨앗에는 없는 낱말을 채워 주는 기억은 조금 더 올린다.
  */
 export function findAssociations(memories, seeds, { limit = 2, maxHops = 1, canonicalName = normalize, queryTokens = null, docTermsOf = null, extraCuesOf = null } = {}) {
     const rows = memories.filter(m => !m.disabled);
@@ -66,7 +63,7 @@ export function findAssociations(memories, seeds, { limit = 2, maxHops = 1, cano
     const seedIds = new Set(activeSeeds.map(s => s.m.id));
     const bestById = new Map();
 
-    // 스코프 단위로 이분 그래프 PPR(4회 반복) 수행 — 서로 다른 지식 경계 간 간선 자체가 존재하지 않으므로 비밀 누출 원천 차단
+    // 범위마다 따로 걷는다 — 범위가 다르면 고리가 같아도 잇지 않는다
     const seedsByScope = new Map();
     for (const s of activeSeeds) {
         const key = knowledgeKey(s.m);
@@ -79,7 +76,7 @@ export function findAssociations(memories, seeds, { limit = 2, maxHops = 1, cano
         if (!sc || sc.size < 2) continue;
         const maxDf = Math.max(3, Math.ceil(sc.size * 0.12));
 
-        // 1) 이 스코프 안의 희귀 다리(bridge) 역색인: bridgeTerm -> [memId, ...]
+        // 이 범위에서 드문 고리 → 그 고리를 가진 기억들
         const bridgeToMems = new Map();
         const memToBridges = new Map();
         for (const m of sc.rows) {
@@ -95,7 +92,7 @@ export function findAssociations(memories, seeds, { limit = 2, maxHops = 1, cano
             if (bridges.length) memToBridges.set(m.id, bridges);
         }
 
-        // 2) 시드 사전확률(prior) 초기화
+        // 씨앗마다 처음 무게
         const prior = new Map();
         let priorSum = 0;
         for (const s of scopeSeeds) {
@@ -106,8 +103,8 @@ export function findAssociations(memories, seeds, { limit = 2, maxHops = 1, cano
         if (!priorSum) continue;
         for (const [id, v] of prior) prior.set(id, v / priorSum);
 
-        // 3) Bipartite Personalized PageRank (4회 반복, damping α = 0.72)
-        //    1~2회차: 1홉 연결(A->B), 3~4회차: 2홉 연쇄(A->B->C)까지 안정적으로 도달
+        // 무게를 고리로, 고리에서 다시 기억으로 네 번 흘린다 (매번 씨앗으로 0.28 되돌림)
+        // 두 번이면 한 다리, 네 번이면 두 다리까지 닿는다
         const alpha = 0.72;
         let p = new Map(prior);
         const reachedVia = new Map();
@@ -121,7 +118,7 @@ export function findAssociations(memories, seeds, { limit = 2, maxHops = 1, cano
                 if (mass < 1e-4) continue;
                 const bridges = memToBridges.get(mid);
                 if (!bridges?.length) continue;
-                // 희귀한 다리일수록 높은 전이 가중치 (1 / deg(bridge))
+                // 드문 고리일수록 많이 흘린다
                 let wSum = 0;
                 const ws = bridges.map(b => { const w = 1 / Math.sqrt(bridgeToMems.get(b).length); wSum += w; return w; });
                 for (let i = 0; i < bridges.length; i++) {
@@ -159,7 +156,7 @@ export function findAssociations(memories, seeds, { limit = 2, maxHops = 1, cano
             ? [...queryTokens].filter(t => !seedDocTerms.has(t))
             : [];
 
-        // 4) PPR 점수를 회상 점수 스케일로 정규화 + 1홉 강한 증거 + HippoRAG 2 질의 보완(missing-facet completion)
+        // 흘러든 무게를 회상 점수 크기로 맞춘다
         let maxWalk = 0;
         for (const [mid, val] of p) {
             if (!seedIds.has(mid) && val > maxWalk) maxWalk = val;
@@ -167,7 +164,7 @@ export function findAssociations(memories, seeds, { limit = 2, maxHops = 1, cano
         if (maxWalk <= 0) continue;
 
         for (const [mid, val] of p) {
-            if (seedIds.has(mid) || val < maxWalk * 0.12) continue;
+            if (seedIds.has(mid) || val < maxWalk * 0.04) continue;
             const m = rowById.get(mid);
             if (!m || m.pinned) continue;
             const cues = [...(reachedCues.get(mid) || [])];
@@ -176,13 +173,13 @@ export function findAssociations(memories, seeds, { limit = 2, maxHops = 1, cano
             // 직접 1홉 공유 여부 + 인물 공유 보너스
             const directShared = cues.filter(term => cueMap.get(topSeed.m.id)?.has(term));
             const person = (m.entities || []).some(e => seedEntities.has(canonicalName(e)));
-            const relWalk = val / maxWalk; // 0.12 .. 1.0
+            const relWalk = val / maxWalk;
             const isTwoHop = directShared.length === 0;
             if (isTwoHop && maxHops < 2) continue;
             // 기본 그래프 연상 점수 — 직접 1등 시드를 덮어쓰지 않도록 항상 topSeed.score 아래로 상한을 둔다
             let score = Math.min(topSeed.score - 0.015, Math.min(0.49, topSeed.score * (0.58 + 0.22 * relWalk) + Math.min(0.10, directShared.length * 0.04) + (person ? 0.03 : 0)));
 
-            // HippoRAG 2 질의 보완: 시드 기억에는 없지만 유저 질문에는 있던 나머지 조건을 다리 기억이 채워주면 2~3등(Bookend 최신 자리)으로 끌어올린다
+            // 씨앗에는 없고 물음에만 있던 낱말을 이 기억이 채워 주면 씨앗 바로 아래까지 올린다
             let completionHits = 0;
             if (missingQueryTerms.length && docTermsOf) {
                 const mTerms = docTermsOf(mid);
@@ -192,7 +189,10 @@ export function findAssociations(memories, seeds, { limit = 2, maxHops = 1, cano
             }
             if (completionHits > 0) {
                 score = Math.min(topSeed.score - 0.005, Math.max(score, topSeed.score * 0.88 + Math.min(0.08, completionHits * 0.04)));
-            } else if (directShared.length < 2 && !(directShared.length && person) && !(isTwoHop && relWalk >= 0.25)) {
+            } else if (relWalk < 0.12 && !cues.some(term => sc.frequency.get(term) === 2 && [...term].length >= 3)) {
+                continue; // 흘러든 무게가 적으면, 둘만 가진 고리로 닿은 것만 남긴다
+            } else if (directShared.length < 2 && !(directShared.length && person) && !(isTwoHop && relWalk >= 0.15)
+                && !(topSeed.score >= 0.4 && cues.some(term => sc.frequency.get(term) === 2 && [...term].length >= 3))) {
                 continue; // 1홉도 약하고 2홉 전이도 미미하며 질의 보완도 없는 노이즈 차단
             }
 

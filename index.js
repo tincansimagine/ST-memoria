@@ -162,7 +162,9 @@ SHELVING RULES
 - Small talk shelves nothing; empty arrays are a valid answer. A few sharp entries beat many vague ones — when torn between filing and skipping, skip. Caps: 8 memories, 4 canon, 7 status, 4 pledges, 3 cast, 3 bonds.
 - "digest" and every "summary" are written in YOUR OWN words — condensed, factual, shorter than the source. Never copy sentences or whole passages from the scene into them; verbatim text belongs only in "quote" and "line". The digest names who did what and what came of it, and keeps the manner when the manner mattered.
 - A memory summary is one telegraphic logbook clause in event grammar — actor, action, target, outcome, and the cause when the text gives one — never literary prose. "Doyoon changed the door code after the argument, locking Eunwoo out" — not "in a moment of cold fury, the apartment ceased to welcome her". Name every participant in "entities", by name rather than pronoun, so the line still makes sense months later.
-- "recall" lists 2-5 cues for finding this memory again later, written the way the players would actually bring it up, in the chat's language: everyday words for the thing (not the summary's wording), a nickname for the object or place, the feeling it carries, and at most one short question someone might ask when it comes up again. Never a name already in "entities". Example: a ring gifted at the pier → ["proposal","jewelry","seaside","where's the ring?"].
+- "recall" lists 3-6 cues for finding this memory again later, written the way the players would actually bring it up, in the chat's language: everyday words for the thing (not the summary's wording), a nickname for the object or place, the feeling it carries, and at most one short question someone might ask when it comes up again. Never a name already in "entities". Example: a ring gifted at the pier → ["proposal","jewelry","seaside","where's the ring?"].
+  When the memory is a standing condition — a fear, an allergy or other bodily limit, a taboo, a diet, a habit, a like or dislike, a vow that forbids something — at least three of the cues are TRIGGERS instead: concrete things, places or activities that would run into it later, even though nobody will mention the condition itself. Single common words, the ones a later message would really contain. Example: "afraid of dogs since being bitten" → ["puppy","pet cafe","barking","leash","walk the dog"]; "cannot drink alcohol" → ["beer","wine","toast","bar","hangover"].
+  When the memory states or changes a lasting state — someone's job, home, relationship, looks, who holds an item, when or where a plan is set — one cue is the plain word people use to ask about that kind of thing ("work", "between them", "hair", "where she lives", "who has it"), in the chat's language.
 - "importance" is how much the future story will need this back. 0.8+ — identity-level facts, hard promises, irreversible turns of plot or heart (a confession, a death, a betrayal, a lasting vow, a major reveal). Around 0.5 — useful context, a meaningful development. 0.3 or below — passing color. When torn, rate by what would break the story if forgotten. "weight" rates the exchange as a whole on the same scale.
 - "time_passed" is how much STORY time this exchange covered, including skips the text implies: a night's sleep, "the following morning", "a week later", an explicit "three years later". One compact duration — 30m, 6h, 2d, 1w, 3mo, 2y — or "0" when the scene flows on unbroken. Infer conservatively from what the text supports; when in doubt, "0".
 
@@ -1358,14 +1360,14 @@ function auditFindingHtml(f, off = '', act = '') {
     const srcName = f.src ? [DRIFT_SRC_LABEL[f.src.kind] || f.src.kind, f.src.name].filter(Boolean).join(' · ') : '';
     return `<article class="memoria-au-card${off ? ' is-off' : ''}">
         <header>
+            ${auditJump(f.no)}<b class="memoria-au-who">${escapeHtml(f.who || '')}</b>
             <span class="memoria-au-tag">${DRIFT_KIND_LABEL[f.kind] || f.kind}</span>
             ${off ? `<span class="memoria-au-tag is-muted">${escapeHtml(off)}</span>` : '<span class="memoria-au-tag is-ok">기록에서 찾음</span>'}
-            <span class="memoria-au-who">${auditJump(f.no)} ${escapeHtml(f.who || '')}</span>
         </header>
         <p class="memoria-au-text">${escapeHtml(f.text)}</p>
-        ${f.quote ? `<blockquote class="memoria-au-quote">“${escapeHtml(f.quote)}”</blockquote>` : ''}
-        ${f.evidence ? `<div class="memoria-au-evid"><b>기록에는</b> “${escapeHtml(f.evidence)}”${srcName || f.src ? `<small>${escapeHtml(srcName)} ${f.src ? auditSpan(f.src.from, f.src.to) : ''}</small>` : ''}</div>` : ''}
-        ${act ? `<footer>${act}</footer>` : ''}
+        ${f.quote ? `<blockquote class="memoria-au-said">“${escapeHtml(f.quote)}”</blockquote>` : ''}
+        ${f.evidence ? `<div class="memoria-au-evid"><span>기록에는: “${escapeHtml(f.evidence)}”</span>${srcName || f.src ? `<span class="memoria-au-src"><small>${escapeHtml(srcName)}</small>${f.src ? auditSpan(f.src.from, f.src.to) : ''}</span>` : ''}</div>` : ''}
+        ${act ? `<footer class="memoria-au-acts">${act}</footer>` : ''}
     </article>`;
 }
 function auditIssueText(i) {
@@ -1382,96 +1384,108 @@ function auditIssueText(i) {
 }
 const AUDIT_FIX_LABEL = { sort: '순서대로 놓기', clamp: '범위 맞추기', trim: '겹친 범위 정리' };
 const AUDIT_FIX_TITLE = { sort: '요약을 범위 순서대로 다시 놓아요', clamp: '요약의 끝 번호를 마지막 기록에 맞춰요', trim: '뒤 요약의 시작을 앞 요약 끝 다음으로 옮겨요 (요약 글은 그대로)' };
-const AUDIT_ISSUE_HINT = { date: '아래 ‘AI로 확인’에서 확인해 보세요', name: '세계 탭 인물 도감에서 확인해 보세요', empty: '‘고쳐 달라고 보내기’에 함께 실려요', short: '‘고쳐 달라고 보내기’에 함께 실려요' };
+const AUDIT_ISSUE_HINT = { date: '채점으로 확인해 보세요', name: '세계 탭 인물 도감에서 확인해 보세요', empty: '‘고쳐 달라고 보내기’에 함께 실려요', short: '‘고쳐 달라고 보내기’에 함께 실려요' };
+const auditBoxHead = (step, title, pill = '', tone = '') => `<div class="memoria-au-box-h"><span class="memoria-au-step">${step}</span><b>${title}</b>${pill ? `<span class="memoria-au-pill${tone ? ` is-${tone}` : ''}">${pill}</span>` : ''}</div>`;
 
 function renderAuditPanel() {
     const $drift = $('#memoria_audit_drift');
     if (!$drift.length) return;
     const settings = getSettings(), store = getStore(), st = store.audit || {}, has = !!getCurrentChatId();
-    $('#memoria_audit_status').html(`<i class="memoria-au-lamp${auditBusy ? ' is-busy' : ''}"></i><span>${escapeHtml(auditBusy || '쉬는 중 — 검사는 답이 쌓이면 저절로 돌아요')}</span>`);
+    const off = settings.enabled && !auditBusy ? '' : ' disabled';
+    $('#memoria_audit_status').html(`<i class="memoria-au-lamp${auditBusy ? ' is-busy' : ''}"></i><span>${escapeHtml(auditBusy || '쉬는 중 — 대조는 답이 쌓이면 저절로 돌아요')}</span>`);
     if (!has) { $drift.html('<div class="memoria__empty">열린 채팅이 없어요.</div>'); $('#memoria_audit_sums').empty(); $('#memoria_audit_forgot').empty(); return; }
     // ── 1. 어긋난 곳
     const mode = checkModeOf(settings), every = checkEveryOf(settings), report = st.drift || null, due = driftDue(store), note = driftNoteState(store);
     const live = liveFindings(report, chat, mesHashOf), liveIds = new Set(live.map(f => f.id)), aside = (report?.findings || []).filter(f => !liveIds.has(f.id));
-    const seg = [['off', '끔'], ['each', '답마다'], ['batch', 'N개마다']].map(([id, label]) => `<button type="button" class="memoria-au-mode${mode === id ? ' is-on' : ''}" data-mode="${id}" aria-pressed="${mode === id}">${label}</button>`).join('');
+    const seg = [['off', '끔'], ['each', '답마다'], ['batch', `${every}개마다`]].map(([id, label]) => `<button type="button" class="memoria-au-mode${mode === id ? ' is-on' : ''}" data-mode="${id}" aria-pressed="${mode === id}">${label}</button>`).join('');
+    const cadence = mode === 'batch' ? `답 ${every}개마다 자동 감지` : mode === 'each' ? '답변마다 대조' : '자동 감지 꺼짐';
     const foot = mode === 'batch'
-        ? (due.anchored ? (due.need ? `다음 자동 대조까지 답 <b>${due.need}개</b> 남았어요` : '다음 답이 오면 대조해요') : `지금부터 세요 — 답이 ${every}개 쌓이면 처음 대조해요`)
-        : mode === 'each' ? '새 답이 올 때마다 대조해요 (답마다 호출 1회)' : '자동으로는 대조하지 않아요. ‘지금 대조’는 언제든 쓸 수 있어요';
-    let html = `<div class="memoria-au-controls">
+        ? (due.anchored ? (due.need ? `다음 자동 대조까지 답 ${due.need}개 남았어요` : '다음 답이 오면 대조해요') : `지금부터 세요 — 답이 ${every}개 쌓이면 처음 대조해요`)
+        : mode === 'each' ? '새 답이 올 때마다 대조해요 (답변마다 호출 1회).' : '자동으로는 대조하지 않아요. ‘지금 대조’는 언제든 쓸 수 있어요 (호출 1회).';
+    let html = `<div class="memoria-au-row">
             <div class="memoria-au-seg" role="group" aria-label="대조 방식">${seg}</div>
-            <div class="memoria-au-row">
-                ${mode === 'batch' ? `<label class="memoria-au-every">답 <input type="number" class="memoria-au-input" id="memoria_audit_every" min="2" max="30" step="1" value="${every}" aria-label="답 몇 개마다 검사할지"> 개마다</label>` : '<span></span>'}
-                <button type="button" class="memoria-au-btn is-primary"${settings.enabled ? '' : ' disabled'} id="memoria_audit_drift_now" title="최근 답 ${every}개를 지금 대조해요 (호출 1회)"><i class="fa-solid fa-magnifying-glass"></i><span>지금 대조</span></button>
-            </div>
-            <p class="memoria-au-foot">${foot}</p>
+            ${mode === 'batch' ? `<label class="memoria-au-num">답<input type="number" inputmode="numeric" class="memoria-au-input" id="memoria_audit_every" min="2" max="30" step="1" value="${every}" aria-label="답 몇 개마다 대조할지">개마다</label>` : ''}
+            <button type="button" class="memoria-au-btn is-primary"${off} id="memoria_audit_drift_now" title="최근 답 ${every}개를 지금 대조해요 (호출 1회)">지금 대조</button>
         </div>
-        <label class="memoria__toggle-row" for="memoria_audit_note"><input type="checkbox" id="memoria_audit_note"${settings.driftNote !== false ? ' checked' : ''}><span><strong>다음 답에 바로잡기 메모 싣기</strong><small>근거를 확인한 어긋남을 다음 답 ${NOTE_REPLIES}개 동안 장부에 짧게 실어요. 호출은 늘지 않아요.</small></span></label>`;
+        <p class="memoria-au-foot">${foot}</p>
+        <label class="memoria__toggle-row" for="memoria_audit_note"><input type="checkbox" id="memoria_audit_note"${settings.driftNote !== false ? ' checked' : ''}><span><strong>다음 답에 바로잡기 메모 싣기</strong><small>기록에서 찾은 어긋남을 다음 답 ${NOTE_REPLIES}개 동안 장부에 짧게 실어요. 호출은 늘지 않고, ‘그냥 두기’로 넘긴 것은 빠져요.</small></span></label>`;
     if (report) {
         const rest = report.checked - new Set(live.map(f => f.no)).size;
-        html += `<div class="memoria-au-result">
-            <h5 class="memoria-au-sub">어긋난 곳 <b>${live.length}</b><small>${auditWhen(report.at)} · #${report.from}–#${report.to} · ${report.checked}개 검사</small></h5>
-            ${live.map(f => auditFindingHtml(f, '', `<button type="button" class="memoria-au-btn memoria-au-fine" data-id="${f.id}" title="이 건은 넘겨요 — 바로잡기 메모와 ⚠ 표시에서 빠져요">그냥 두기</button>`)).join('')}
-            <p class="memoria-au-foot">${live.length ? (rest > 0 ? `나머지 ${rest}개 메시지는 기록과 맞아요` : '') : `대조한 ${report.checked}개 메시지 모두 기록과 맞아요`}${note.lines ? ` · 다음 답 ${note.left}개까지 바로잡기 메모 ${note.lines}줄이 실려요` : ''}</p>
-            ${aside.length ? `<details class="memoria-au-aside"><summary>따로 둔 것 ${aside.length}개</summary><p class="memoria-au-foot">기록 쪽 문장을 서고에서 찾지 못했거나, 그냥 두기로 했거나, 그 뒤로 글이 바뀐 것이에요. 사실로 다루지 않아요.</p>${aside.map(f => auditFindingHtml(f, f.dismissed ? '그냥 두기' : !f.ok ? '기록에 없음' : '글이 바뀜', f.dismissed ? `<button type="button" class="memoria-au-btn memoria-au-unfine" data-id="${f.id}">되돌리기</button>` : '')).join('')}</details>` : ''}
-            <p class="memoria-au-foot is-faint">약 ${(report.tokIn + report.tokOut).toLocaleString()}토큰${report.manual ? ' · 직접 대조' : ''}</p>
+        const sum = live.length ? (rest > 0 ? `나머지 ${rest}개 메시지는 기록과 맞아요` : '') : `대조한 ${report.checked}개 메시지 모두 기록과 맞아요`;
+        html += `<div class="memoria-au-list">
+            <p class="memoria-au-head">어긋난 곳 ${live.length}개<small> · ${auditWhen(report.at)} · #${report.from}–#${report.to} · ${report.checked}개 대조</small></p>
+            ${live.map(f => auditFindingHtml(f, '', `<button type="button" class="memoria-au-btn is-ghost memoria-au-fine" data-id="${f.id}" title="이 건은 그대로 둬요 — 바로잡기 메모와 ⚠ 표시에서 빠져요">그냥 두기</button>`)).join('')}
+            ${sum ? `<p class="memoria-au-foot">${sum}</p>` : ''}
+            ${aside.length ? `<details class="memoria-au-aside"><summary>따로 둔 것 · ${aside.length}개</summary><p class="memoria-au-foot">기록 쪽 문장을 서고에서 찾지 못했거나, 그냥 두기로 했거나, 그 뒤로 글이 바뀐 것이에요. 사실로 다루지 않고, 다음 답에도 싣지 않아요.</p>${aside.map(f => auditFindingHtml(f, f.dismissed ? '그냥 두기' : !f.ok ? '기록에 없음' : '글이 바뀜', f.dismissed ? `<button type="button" class="memoria-au-btn is-ghost memoria-au-unfine" data-id="${f.id}">되돌리기</button>` : '')).join('')}</details>` : ''}
+            ${note.lines ? `<p class="memoria-au-foot">다음 답 ${note.left}개까지 바로잡기 메모 ${note.lines}줄이 실려요</p>` : ''}
+            <p class="memoria-au-foot memoria-au-tok">약 ${(report.tokIn + report.tokOut).toLocaleString()}토큰 · ${report.manual && mode !== 'batch' ? '직접 대조' : cadence}</p>
         </div>`;
-    } else html += `<p class="memoria-au-empty">${settings.enabled ? '아직 대조한 적이 없어요. ‘지금 대조’를 누르거나 ‘N개마다’를 켜 보세요.' : '장기기억이 꺼져 있어요. 켜면 검사할 수 있어요.'}</p>`;
+    } else html += `<div class="memoria__empty"><i aria-hidden="true">✦</i><span>${settings.enabled ? '아직 대조한 적이 없어요. ‘지금 대조’를 누르거나 ‘N개마다’를 켜 보세요.' : '장기기억이 꺼져 있어요. 켜면 대조할 수 있어요.'}</span></div>`;
     $drift.html(html);
 
-    // ── 2. 요약 검수 · 채점 · 고쳐 쓰기
+    // ── 2. 요약 손질 · 채점 · 고쳐 쓰기
     const { list, skipped } = summaryIssues(store), all = sumSecs(store, chat), secOf = new Map(all.map(x => [x.s.id, x]));
     const gaps = findSummaryGaps(store), plan = gradePlan(store), fixes = repairPlan(store), grade = st.grade || null;
     const restorable = all.filter(x => typeof x.s.was?.text === 'string');
-    let sh = '';
-    if (list.length || gaps.length) {
-        sh += `<h5 class="memoria-au-sub">확인해 주세요 <b>${list.length + gaps.length}</b></h5><div class="memoria-au-issues">`;
-        sh += gaps.map(g => `<div class="memoria-au-issue mmv-gap" data-from="${g.fromTurn}" data-to="${g.toTurn}">
-                <p>t${g.fromTurn}–t${g.toTurn} — ${g.manual ? '직접 지운 요약 자리예요' : '어느 요약에도 들어 있지 않아요'}</p>
-                <div class="memoria-au-acts"><span></span><button type="button" class="memoria-au-btn memoria-gap-fill" title="이 구간의 턴 기록으로 요약을 만들어 제자리에 끼워요 (호출 1회)">${gapFilling.has(`${g.fromTurn}-${g.toTurn}`) ? '채우는 중…' : '채우기'}</button></div>
+    const found = list.length + gaps.length;
+    // 01 범위 · 날짜 · 이름 점검
+    let sh = `<div class="memoria-au-box">${auditBoxHead('01', found ? `확인해 주세요 · ${found}개` : '범위 · 구조 자동 점검', found ? `확인 필요 ${found}건` : '이상 없음', found ? 'warn' : 'ok')}`;
+    if (found) {
+        sh += '<div class="memoria-au-cards">';
+        sh += gaps.map(g => `<div class="memoria-au-item mmv-gap" data-from="${g.fromTurn}" data-to="${g.toTurn}">
+                <p class="memoria-au-item-body">t${g.fromTurn}–t${g.toTurn} — ${g.manual ? '직접 지운 요약 자리예요' : '어느 요약에도 들어 있지 않아요'}</p>
+                <div class="memoria-au-item-foot"><div class="memoria-au-item-refs"></div><div class="memoria-au-acts"><button type="button" class="memoria-au-btn is-primary memoria-gap-fill" title="이 구간의 턴 기록으로 요약을 만들어 제자리에 끼워요 (호출 1회)">${gapFilling.has(`${g.fromTurn}-${g.toTurn}`) ? '채우는 중…' : '채우기'}</button></div></div>
             </div>`).join('');
         sh += list.map(i => {
-            const act = i.fix && AUDIT_FIX_LABEL[i.fix] ? `<button type="button" class="memoria-au-btn memoria-au-fix" data-key="${escapeHtml(i.key)}" title="${AUDIT_FIX_TITLE[i.fix]}">${AUDIT_FIX_LABEL[i.fix]}</button>` : '';
-            const hint = !act && AUDIT_ISSUE_HINT[i.type] ? `<small class="memoria-au-hint">${AUDIT_ISSUE_HINT[i.type]}</small>` : '';
-            return `<div class="memoria-au-issue">
-                <p>${escapeHtml(auditIssueText(i))}</p>
-                <div class="memoria-au-acts"><span class="memoria-au-meta">${i.type === 'order' ? '' : auditSpan(i.from, i.to)}${hint}</span><span class="memoria-au-btns">${act}<button type="button" class="memoria-au-btn memoria-au-skip" data-key="${escapeHtml(i.key)}" title="이 건은 넘겨요">그냥 두기</button></span></div>
+            const act = i.fix && AUDIT_FIX_LABEL[i.fix] ? `<button type="button" class="memoria-au-btn is-primary memoria-au-fix" data-key="${escapeHtml(i.key)}" title="${AUDIT_FIX_TITLE[i.fix]}">${AUDIT_FIX_LABEL[i.fix]}</button>` : '';
+            const hint = !act && AUDIT_ISSUE_HINT[i.type] ? `<small>${AUDIT_ISSUE_HINT[i.type]}</small>` : '';
+            return `<div class="memoria-au-item">
+                <p class="memoria-au-item-body">${escapeHtml(auditIssueText(i))}</p>
+                <div class="memoria-au-item-foot"><div class="memoria-au-item-refs">${i.type === 'order' ? '' : auditSpan(i.from, i.to)}</div><div class="memoria-au-acts">${act}${hint}<button type="button" class="memoria-au-btn is-ghost memoria-au-skip" data-key="${escapeHtml(i.key)}" title="이 건은 그대로 둬요">그냥 두기</button></div></div>
             </div>`;
         }).join('');
         sh += '</div>';
-    } else sh += `<p class="memoria-au-foot">${all.length ? `범위·날짜·이름이 모두 맞아요 — 요약 ${all.length}개 확인` : '아직 요약이 없어요'}</p>`;
-    if (skipped) sh += `<p class="memoria-au-foot">그냥 두기로 한 항목 ${skipped}개 · <button type="button" class="memoria-au-textbtn" id="memoria_audit_unskip">다시 보기</button></p>`;
-    // 요약 내용 확인 (AI) — 요약이 원문과 맞는지 물어본다
-    const gradeLabel = !all.length ? '확인할 요약이 없어요' : plan.length ? `요약 ${plan.length}개 확인하기` : '최근 요약 다시 확인하기';
-    sh += `<h5 class="memoria-au-sub">요약이 원문과 맞는지 AI로 확인</h5>
-        <p class="memoria-au-foot">요약과 그 구간의 원문을 함께 보내, 틀린 곳 · 빠진 곳 · 지어낸 곳을 메시지 번호와 함께 받아요. 누를 때마다 호출 1번이에요.</p>
-        <div class="memoria-au-row">
-            <button type="button" class="memoria-au-btn is-primary"${settings.enabled && all.length ? '' : ' disabled'} id="memoria_audit_grade" data-force="${plan.length ? 0 : 1}" title="요약과 원문을 함께 보내 맞는지 확인해요 (호출 1회)"><i class="fa-solid fa-list-check"></i><span>${gradeLabel}</span></button>
+    } else sh += `<p class="memoria-au-foot">${all.length ? `범위 · 날짜 · 이름이 모두 맞아요 — 요약 ${all.length}개 확인` : '아직 요약이 없어요'}</p>`;
+    if (skipped) sh += `<div class="memoria-au-skipbar"><span>괜찮다고 넘긴 항목 ${skipped}개</span><button type="button" class="memoria-au-btn is-ghost" id="memoria_audit_unskip">다시 보기</button></div>`;
+    sh += '</div>';
+    // 02 채점 — 요약이 원문과 맞는지 물어본다
+    const gradeMode = settings.gradeMode || 'manual';
+    sh += `<div class="memoria-au-box">${auditBoxHead('02', '채점', all.length ? (plan.length ? `채점 대기 ${plan.length}건` : '채점 완료') : '', plan.length ? 'accent' : '')}
+        <div class="memoria-au-toolbar">
+            <div class="memoria-au-seg" role="group" aria-label="자동">${[['manual', '직접 누를 때만'], ['flagged', '점검에 걸렸을 때만'], ['every', '새 요약이 쌓일 때마다']].map(([id, label]) => `<button type="button" class="memoria-au-gmode${gradeMode === id ? ' is-on' : ''}" data-mode="${id}" aria-pressed="${gradeMode === id}">${label}</button>`).join('')}</div>
+            ${gradeMode === 'every' ? `<label class="memoria-au-num">요약<input type="number" inputmode="numeric" class="memoria-au-input" id="memoria_audit_grade_every" min="1" max="20" step="1" value="${gradeEveryOf(settings)}" aria-label="새 요약 몇 개마다 채점할지">개마다</label>` : ''}
+            <button type="button" class="memoria-au-btn is-primary"${all.length ? off : ' disabled'} id="memoria_audit_grade" data-force="${plan.length ? 0 : 1}" title="요약과 그 요약이 덮는 원문을 함께 보내 틀린 곳 · 빠진 곳 · 지어낸 곳을 물어요 (호출 1회)">${plan.length ? '채점' : '다시 채점'}</button>
         </div>
-        <div class="memoria-au-row memoria-au-auto">
-            <label class="memoria-au-every">자동으로 확인 <select class="memoria-au-input" id="memoria_audit_grade_mode">${[['manual', '안 함'], ['flagged', '위 점검에 걸렸을 때'], ['every', '새 요약이 쌓일 때마다']].map(([v, t]) => `<option value="${v}"${(settings.gradeMode || 'manual') === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
-            ${settings.gradeMode === 'every' ? `<label class="memoria-au-every">요약 <input type="number" class="memoria-au-input" id="memoria_audit_grade_every" min="1" max="20" step="1" value="${gradeEveryOf(settings)}" aria-label="새 요약 몇 개마다 확인할지"> 개마다</label>` : ''}
-        </div>`;
+        <p class="memoria-au-foot">${all.length ? (plan.length ? `아직 채점하지 않은 요약 ${plan.length}개를 봐요 · 호출 1회` : '요약을 모두 채점했어요 — 다시 채점하면 최근 요약부터 봐요') : '채점할 요약이 아직 없어요'}</p>`;
     if (grade) {
-        const kindLabel = { wrong: '틀림', missing: '빠짐', invented: '지어냄' };
-        sh += `<article class="memoria-au-card">
-            <header><b class="memoria-au-cardtitle">확인 결과</b><small>${auditWhen(grade.at)} · 요약 ${grade.sums.length}개 확인 · ${grade.items.length ? `걸린 곳 ${grade.items.length}개` : '걸린 곳 없음'}</small></header>
-            ${grade.items.map(g => {
+        const kindLabel = { wrong: '틀림', missing: '빠짐', invented: '지어냄' }, tok = Number(grade.tokIn) + Number(grade.tokOut);
+        sh += `<div class="memoria-au-report">
+            <div class="memoria-au-report-h"><b>채점 · 참고용</b><span class="memoria-au-tok">${auditWhen(grade.at)} · 요약 ${grade.sums.length}개${Number.isFinite(tok) ? ` · 약 ${tok.toLocaleString()}토큰` : ''}</span></div>
+            ${grade.items.length ? `<div class="memoria-au-cards">${grade.items.map(g => {
                 const x = secOf.get(g.sum), done = grade.fixed?.includes(g.sum);
-                return `<div class="memoria-au-gitem${done ? ' is-done' : ''}">
-                    <p><span class="memoria-au-tag">${kindLabel[g.kind] || g.kind}</span>${done ? ' <span class="memoria-au-tag is-ok">고쳤어요</span>' : ''} ${escapeHtml(g.text)}</p>
-                    <small>${x ? `이 요약: ${auditSpan(x.from, x.to)}` : ''}${g.refs.length ? `${x ? ' · ' : ''}원문에서 확인: ${g.refs.map(auditJump).join(' ')}` : ''}</small>
+                return `<div class="memoria-au-item${done ? ' is-done' : ''}">
+                    <div class="memoria-au-item-top">
+                        <div class="memoria-au-item-refs"><span class="memoria-au-tag">${kindLabel[g.kind] || g.kind}</span>${done ? '<span class="memoria-au-tag is-ok">고침</span>' : ''}</div>
+                        <div class="memoria-au-item-refs">${x ? `<small>요약</small>${auditSpan(x.from, x.to)}` : ''}${g.refs.length ? `<small>원문</small>${g.refs.map(auditJump).join('')}` : ''}</div>
+                    </div>
+                    <p class="memoria-au-item-body">${escapeHtml(g.text)}</p>
                 </div>`;
-            }).join('')}
-            <p class="memoria-au-foot is-faint">AI의 의견이라 틀릴 수 있어요. 번호를 누르면 그 메시지로 가요.</p>
-        </article>`;
+            }).join('')}</div>` : '<p class="memoria-au-foot">걸린 곳이 없어요</p>'}
+            <p class="memoria-au-foot">모델의 의견이에요. 번호를 눌러 원문을 직접 확인해 보세요.</p>
+        </div>`;
     }
-    if (fixes.length) sh += `<div class="memoria-au-row"><button type="button" class="memoria-au-btn is-primary"${settings.enabled ? '' : ' disabled'} id="memoria_audit_repair" title="걸린 요약만 그 구간의 기록 · 원문과 함께 보내 다시 쓰게 해요 (호출 1회). 훨씬 짧아지면 옛 글을 그대로 둬요."><i class="fa-solid fa-pen-to-square"></i><span>걸린 요약 ${fixes.length}개 고쳐 쓰기</span></button></div>
-        <p class="memoria-au-foot">고치기 전 글은 남겨 둬서 아래에서 되돌릴 수 있어요.</p>`;
-    if (restorable.length) {
-        sh += `<h5 class="memoria-au-sub">고친 요약</h5><div class="memoria-au-issues">` + restorable.map(x => `<div class="memoria-au-issue">
-            <p>${escapeHtml(whenOf(x.s) || (x.level === 'arc' ? '연대기' : '요약'))}</p>
-            <div class="memoria-au-acts"><span class="memoria-au-meta">${auditSpan(x.from, x.to)}</span><span class="memoria-au-btns"><button type="button" class="memoria-au-btn memoria-au-restore" data-id="${x.s.id}" title="고치기 전 글과 고친 글을 서로 바꿔요 (호출 없음)">${x.s.fixedAt && x.s.was?.at === x.s.fixedAt ? '이전 글로 되돌리기' : '고친 글로 다시'}</button></span></div>
-        </div>`).join('') + '</div>';
+    sh += '</div>';
+    // 03 고쳐 쓰기 · 되돌리기
+    if (fixes.length || restorable.length) {
+        sh += `<div class="memoria-au-box">${auditBoxHead('03', '요약 자동 손질 · 되돌리기', fixes.length ? `손질 가능 ${fixes.length}건` : '', 'accent')}`;
+        if (fixes.length) sh += `<div class="memoria-au-repairbar"><span>요약 ${fixes.length}개 · 호출 1회 · 이전 글은 남겨 둬요</span><button type="button" class="memoria-au-btn is-primary"${off} id="memoria_audit_repair" title="걸린 요약만 그 구간의 기록 · 원문과 함께 보내 다시 쓰게 해요 (호출 1회). 훨씬 짧아지면 옛 글을 그대로 둬요.">고쳐 달라고 보내기</button></div>`;
+        if (restorable.length) sh += `<div class="memoria-au-cards">${restorable.map(x => `<div class="memoria-au-item">
+            <div class="memoria-au-item-foot">
+                <div class="memoria-au-item-refs"><b>고친 요약 · ${escapeHtml(whenOf(x.s) || (x.level === 'arc' ? '연대기' : '요약'))}</b>${auditSpan(x.from, x.to)}</div>
+                <button type="button" class="memoria-au-btn is-ghost memoria-au-restore" data-id="${x.s.id}" title="고치기 전 글과 고친 글을 서로 바꿔요 (호출 없음)">${x.s.fixedAt && x.s.was?.at === x.s.fixedAt ? '이전 요약으로 되돌리기' : '고친 요약으로 다시'}</button>
+            </div>
+        </div>`).join('')}</div>`;
+        sh += '</div>';
     }
     $('#memoria_audit_sums').html(sh);
     $('#memoria_audit_forgot').html(forgotHtml(store, settings));
@@ -1690,31 +1704,33 @@ function forgotHtml(store, settings) {
     if (forgotWho && !people.some(p => p.name === forgotWho)) forgotWho = '';
     const { total } = pickScenes(forgotPool(store, forgotWho), { before: visibleFrom(store), n: 1 });
     const swept = total ? forgotPool(store, forgotWho).filter(t => (st?.swept || []).includes(t.turnIndex) && t.mesId < visibleFrom(store)).length : 0;
-    const who = people.length ? `<select class="memoria-au-input memoria-fg-who" id="memoria_fg_who" aria-label="훑을 장면">
+    const pct = total ? Math.min(100, Math.round((swept / total) * 100)) : 0;
+    const who = people.length ? `<select class="memoria-au-input memoria-au-who" id="memoria_fg_who" aria-label="훑을 장면">
             <option value="">모든 장면</option>${people.map(p => `<option value="${escapeHtml(p.name)}"${p.name === forgotWho ? ' selected' : ''}>${escapeHtml(p.name)}이(가) 나온 장면</option>`).join('')}</select>` : '';
-    const bar = `<div class="memoria-fg-bar">${who}<button type="button" class="memoria-au-btn is-primary"${settings.enabled && !busy && total ? '' : ' disabled'} id="memoria_fg_sweep" title="안 훑은 옛 장면 ${FORGOT_SCENES}곳을 서고만으로 기억하는지 봐요 · 호출 약 ${forgotCalls(FORGOT_SCENES)}번">찾기</button></div>`;
     const open = (st?.holes || []).filter(h => !h.done), done = (st?.holes || []).filter(h => h.done);
     const auto = open.filter(h => FORGOT_CAUSE[h.cause]?.fix !== 'edit');
     let line;
     if (!total) line = forgotWho ? '이 사람이 나온 옛 장면이 아직 없어요.' : '아직 원문이 다 보이는 채팅이에요.';
     else if (!st) line = `옛 장면 ${total}곳 · 누를 때마다 ${FORGOT_SCENES}곳씩 이어서 봐요`;
-    else {
-        const parts = [`${swept}/${total}곳 훑음`];
-        parts.push(open.length ? `잊은 것 ${open.length}` : '잊은 것 없음');
-        line = parts.join(' · ');
-    }
-    let h = `${bar}<div class="memoria-fg-status"><span>${escapeHtml(line)}</span>${auto.length > 1 ? `<button type="button" class="memoria-fg-all" title="고치기 말고는 한 번에 메워요">모두 메우기</button>` : ''}</div>`;
+    else line = `${swept}/${total}곳 훑음 · ${open.length ? `잊은 것 ${open.length}` : '잊은 것 없음'}`;
+    let h = `<div class="memoria-au-box">
+        <div class="memoria-au-prog-top"><span>${escapeHtml(line)}</span>${total ? `<span class="memoria-au-pill${open.length ? ' is-warn' : swept ? ' is-ok' : ''}">${pct}%</span>` : ''}</div>
+        ${total ? `<div class="memoria-au-pbar"><i style="width:${pct}%"></i></div>` : ''}
+        <div class="memoria-au-toolbar">${who}<button type="button" class="memoria-au-btn is-primary"${settings.enabled && !busy && total ? '' : ' disabled'} id="memoria_fg_sweep" title="안 훑은 옛 장면 ${FORGOT_SCENES}곳을 서고만으로 기억하는지 봐요 · 호출 약 ${forgotCalls(FORGOT_SCENES)}번">찾기</button>${auto.length > 1 ? '<button type="button" class="memoria-au-btn is-ghost memoria-fg-all" title="고치기 말고는 한 번에 메워요">모두 메우기</button>' : ''}</div>
+    </div>`;
     const rows = [...open, ...done];
-    if (rows.length) h += `<ul class="memoria-fg-list">${rows.map(x => {
+    if (rows.length) h += `<div class="memoria-au-cards">${rows.map(x => {
         const c = FORGOT_CAUSE[x.cause] || FORGOT_CAUSE.unfiled;
-        const meta = [x.again ? `메웠는데 아직 ${c.label}` : c.label, x.said && x.held !== 'blank' ? `서고는 “${escapeHtml(cleanStr(x.said, 60))}”` : ''].filter(Boolean).join(' · ');
-        return `<li class="memoria-fg-row${x.done ? ' is-done' : ''}" data-id="${x.id}">
-            <p class="memoria-fg-fact">${escapeHtml(x.fact)}</p>
-            <p class="memoria-fg-meta"><button type="button" class="memoria-fg-go" data-mes="${x.from}" title="그 장면으로">#${x.from}</button>${meta}</p>
-            <div class="memoria-fg-act">${x.done ? '<span class="memoria-fg-ok">메웠어요</span>' : `<button type="button" class="memoria-au-btn memoria-fg-mend" title="${escapeHtml(c.tip)}">메우기</button><button type="button" class="memoria-fg-skip">넘기기</button>`}</div>
-        </li>`;
-    }).join('')}</ul>`;
-    else if (st) h += `<p class="memoria-fg-empty">이번에 훑은 ${st.last}곳은 모두 기억해요.</p>`;
+        return `<div class="memoria-au-item memoria-fg-row${x.done ? ' is-done' : ''}" data-id="${x.id}">
+            <div class="memoria-au-item-top">
+                <div class="memoria-au-item-refs">${auditJump(x.from)}<span class="memoria-au-tag">${x.again ? `메웠는데 아직 ${c.label}` : c.label}</span>${x.done ? '<span class="memoria-au-tag is-ok">메웠어요</span>' : ''}</div>
+                ${x.done ? '' : `<div class="memoria-au-acts"><button type="button" class="memoria-au-btn is-primary memoria-fg-mend" title="${escapeHtml(c.tip)}">메우기</button><button type="button" class="memoria-au-btn is-ghost memoria-fg-skip">넘기기</button></div>`}
+            </div>
+            <p class="memoria-au-item-body">${escapeHtml(x.fact)}</p>
+            ${x.said && x.held !== 'blank' ? `<blockquote class="memoria-au-quote">서고는 “${escapeHtml(cleanStr(x.said, 90))}”</blockquote>` : ''}
+        </div>`;
+    }).join('')}</div>`;
+    else if (st) h += `<p class="memoria-au-foot">이번에 훑은 ${st.last}곳은 모두 기억해요.</p>`;
     return h;
 }
 
@@ -1749,20 +1765,20 @@ function bindAuditPanel() {
         persistStore(); renderAuditPanel();
     });
     $root.on('click', '#memoria_audit_unskip', function () { delete auditState().skip; persistStore(); renderAuditPanel(); });
-    $root.on('change', '#memoria_audit_grade_mode', function () { getSettings().gradeMode = String($(this).val() || 'manual'); saveSettingsDebounced(); renderAuditPanel(); });
+    $root.on('click', '.memoria-au-gmode', function () { getSettings().gradeMode = String($(this).data('mode') || 'manual'); saveSettingsDebounced(); renderAuditPanel(); });
     $root.on('change', '#memoria_audit_grade_every', function () { const n = Math.round(Number($(this).val())); if (n >= 1 && n <= 20) { getSettings().gradeEvery = n; saveSettingsDebounced(); } });
     $root.on('click', '#memoria_audit_grade', async function () {
         if ($(this).prop('disabled') || auditBusy) return;
-        const work = workToast('요약이 원문과 맞는지 확인하는 중이에요…');
+        const work = workToast('요약을 채점하는 중이에요…');
         try {
             const r = await gradeSummaries({ force: Number($(this).data('force')) === 1 });
-            work.done(r ? (r.items.length ? 'warning' : 'success') : 'info', !r ? '확인할 요약이 없어요' : r.items.length ? `걸린 곳 ${r.items.length}개를 찾았어요 — 대조 탭에서 볼 수 있어요` : '걸린 곳이 없어요');
-        } catch (e) { work.done('error', `확인하지 못했어요: ${e?.message || e}`); }
+            work.done(r ? (r.items.length ? 'warning' : 'success') : 'info', !r ? '채점할 요약이 없어요' : r.items.length ? `확인할 곳 ${r.items.length}개를 찾았어요 — 대조 탭에서 볼 수 있어요` : '걸린 곳이 없어요');
+        } catch (e) { work.done('error', `채점하지 못했어요: ${e?.message || e}`); }
         renderAuditPanel();
     });
     $root.on('click', '#memoria_audit_repair', async function () {
         if ($(this).prop('disabled') || auditBusy) return;
-        const work = workToast('걸린 요약을 고쳐 쓰는 중이에요…');
+        const work = workToast('걸린 요약을 고치는 중이에요…');
         try {
             const r = await repairSummaries();
             work.done(r?.fixed.length ? 'success' : 'info', !r ? '고칠 요약이 없어요' : `요약 ${r.fixed.length}개를 고쳤어요 · ${r.kept.length}개는 그대로 뒀어요`);
@@ -1770,7 +1786,6 @@ function bindAuditPanel() {
         renderAuditPanel();
     });
     const holeOf = (el) => getStore().forgot?.holes?.find(h => h.id === String($(el).closest('.memoria-fg-row').data('id')));
-    $root.on('click', '.memoria-fg-go', function () { jumpToMessage(Number($(this).data('mes'))); });
     $root.on('change', '#memoria_fg_who', function () { forgotWho = String($(this).val() || ''); renderAuditPanel(); });
     $root.on('click', '#memoria_fg_sweep', async function () {
         if ($(this).prop('disabled') || auditBusy) return;
@@ -2089,7 +2104,7 @@ function cosine(a, b) {
     return dot;
 }
 
-/** 기억을 색인할 때 임베딩·어휘 매칭에 쓰는 텍스트 (검색 힌트 + 턴 장소 맥락 포함 — Contextual Retrieval, API 0회) */
+/** 기억을 색인할 때 임베딩·어휘 매칭에 쓰는 텍스트 (단서와 그 턴의 장소까지) */
 const quoteScriptMemo = new WeakMap();
 const turnLocMemo = new WeakMap();
 function turnLocationMap(store) {
@@ -2118,13 +2133,32 @@ function memoryIndexText(m, store = null) {
         else { differs = mainScript(m.excerpt) !== mainScript(m.summary); quoteScriptMemo.set(m, { s: m.summary, e: m.excerpt, d: differs }); }
     }
     const quote = differs ? ` ${m.excerpt}` : '';
-    // 맥락 머리말(Contextual Prefix): 요약 본문에 장소가 생략돼 있어도 해당 턴의 장소(turn.location/where)를 색인에 보강
+    // 요약에 장소가 빠져 있으면 그 턴의 장소를 덧붙인다
     let locSuffix = '';
     if (store && Number.isFinite(m.turnIndex)) {
         const loc = turnLocationMap(store)?.get(m.turnIndex);
         if (loc && !String(m.summary || '').toLowerCase().includes(loc.toLowerCase())) locSuffix = ` ${loc}`;
     }
     return `${m.summary} ${(m.entities || []).join(' ')} ${(m.tags || []).join(' ')} ${(m.hints || []).join(' ')}${cues}${quote}${locSuffix}`;
+}
+
+// 꼬리표가 없어도 기억끼리 이어지게 — 요약에 나온 내용 낱말과 이웃한 두 낱말 묶음("노란 깃털", "깃털 펜")을 고리로 쓴다.
+// 흔한 말은 잇는 쪽에서 걸러진다 (여러 기억에 두루 나오는 고리는 다리로 치지 않는다)
+const summaryLinkMemo = new WeakMap();
+function summaryLinks(m) {
+    const had = summaryLinkMemo.get(m);
+    if (had && had.s === m.summary) return had.v;
+    const names = new Set((m.entities || []).map(e => String(e).toLowerCase()));
+    const words = wordsOf(m.summary || '').map(w => { const st = looseStem(w); return [...st].length >= 2 ? st : w; });
+    const keep = words.map(w => [...w].length >= 2 && !names.has(w) && !LEX_FUNC_LOW.has(w) && !verbStems(w).length);
+    const v = [];
+    for (let i = 0; i < words.length; i++) {
+        if (!keep[i]) continue;
+        if ([...words[i]].length >= 3) v.push(words[i]);
+        if (keep[i + 1]) v.push(`${words[i]} ${words[i + 1]}`);
+    }
+    summaryLinkMemo.set(m, { s: m.summary, v });
+    return v;
 }
 
 /** 회상 큐 전용 텍스트 — 원문 인용·회상 단서·개체명만.
@@ -2397,8 +2431,10 @@ const hintFormsCache = new Map(); // 회상 단서 글 → 낱말마다의 꼴 (
 function lexPieces(text) {
     const raw = wordsOf(text); // 한 번 쪼개 세 곳에 나눠 쓴다 (색인을 지을 때 같은 글을 세 번 쪼개던 것)
     const words = stemSet(text, raw);
-    for (const c of conceptTags(words)) words.add(c); // 개념 묶음 ("싸웠다 ↔ 다투었다") — 낱말 축에만
-    return { words, raw: new Set(raw), grams: toCharGrams(text), tris: wordTrigrams(text, raw) };
+    // 낱말 하나에서 나온 꼴들("불렀다 · 불러 · 부르")을 한 묶음으로 — 길이를 잴 때 활용형이 많은 글이 길게 잡히지 않게
+    const groups = [...new Set(raw)].map(w => [...stemSet('', [w])]);
+    for (const c of conceptTags(words)) { words.add(c); groups.push([c]); } // 개념 묶음 ("싸웠다 ↔ 다투었다") — 낱말 축에만
+    return { words, groups, raw: new Set(raw), grams: toCharGrams(text), tris: wordTrigrams(text, raw) };
 }
 /** 기능어 · 시간 지시어 · 존재/보조 용언 줄기는 채팅에서 우연히 df가 낮아도 내용 낱말을 이기지 못하게 무게를 낮춘다 */
 const LEX_FUNC_LOW = new Set(['있', '없', '하', '되', '있다', '있어', '있었', '있었다', '있었어', '있는', '있던', '있고', '있을', '있지', '없다', '없어', '없었', '없었어', '없는', '없던', '없고', '없을', '했다', '한다', '하는', '하고', '됐다', '된다', '지금', '현재', '요즘', '처음', '초반', '예전', '옛날', '최근', '방금', '아까', '직전', '직후', '원래', '어디', '언제', '누구', '누가', '무엇', '무슨', '어떻게', '어떤', '정말', '진짜', '그냥', '다시', '아주', '매우', '너무', '조금', '잠시', '바로', '이제', '아직', '이미', '그래', '알겠어', '잠깐만', 'now', 'currently', 'first', 'originally', 'recently', 'latest', 'where', 'when', 'what', 'who', 'why', 'how']);
@@ -2450,7 +2486,12 @@ function lexStats(store, active) {
     for (const m of active) {
         const text = memoryIndexText(m, store);
         let d = lexDocCache.get(m.id);
-        if (!d || d.text !== text) { d = { text, ...lexPieces(text) }; lexDocCache.set(m.id, d); }
+        if (!d || d.text !== text) {
+            d = { text, ...lexPieces(text) };
+            // 길이는 요약 · 인물 · 꼬리표로만 잰다 — 단서를 많이 단 기억이 글자 그대로 맞은 낱말에서 손해 보지 않게
+            if ((m.hints || []).length || (m.cues || []).length || m.excerpt) d.groups = lexPieces(`${m.summary} ${(m.entities || []).join(' ')} ${(m.tags || []).join(' ')}`).groups;
+            lexDocCache.set(m.id, d);
+        }
         alive.add(m.id);
         docs.set(m.id, d);
         count(d);
@@ -2475,7 +2516,13 @@ function lexStats(store, active) {
     const idf = (df) => { let v = idfOf.get(df); if (v === undefined) { v = Math.log((n + 1) / (df + 0.5)); idfOf.set(df, v); } return v; };
     const norm = (set, df) => { let s2 = 0; for (const t of set) { const w = idf(df.get(t) || 0) * lexTermWeight(t); s2 += w * w; } return Math.sqrt(s2) || 1; };
     const norms = new Map();
-    for (const [id, d] of docs) norms.set(id, { wn: norm(d.words, wordDf), gn: norm(d.grams, gramDf) });
+    const wordNorm = (d) => {
+        if (!d.groups) return norm(d.words, wordDf);
+        let s2 = 0;
+        for (const g of d.groups) { let top = 0; for (const t of g) { const w = idf(wordDf.get(t) || 0) * lexTermWeight(t); if (w > top) top = w; } s2 += top * top; }
+        return Math.sqrt(s2) || 1;
+    };
+    for (const [id, d] of docs) norms.set(id, { wn: wordNorm(d), gn: norm(d.grams, gramDf) });
     const out = { sig, n, wordDf, gramDf, triDf, docs, norms, idf };
     lexCache.set(store, out);
     return out;
@@ -3805,7 +3852,7 @@ function sanitizeExtraction(raw, userText, assistantText, { memoryCap = 12 } = {
             importance: clampScore(m?.importance, 0.5),
             entities: listOf(firstOf(m, 'entities', 'characters', 'people', 'who')).map(e => cleanStr(e, 60)).filter(Boolean).slice(0, 6),
             tags: listOf(m?.tags).map(toSnake).filter(Boolean).slice(0, 6),
-            hints: listOf(firstOf(m, 'recall', 'cues', 'keywords', 'hints')).map(h => cleanStr(h, 40)).filter(Boolean).slice(0, 6),
+            hints: listOf(firstOf(m, 'recall', 'cues', 'keywords', 'hints')).map(h => cleanStr(h, 40)).filter(Boolean).slice(0, 8),
             visibility: normVisibility(firstOf(m, 'visibility', 'privacy')),
             owner: cleanStr(m?.owner, 60) || null,
             // 누가 아는가 — 소유자 말고도 이 비밀·속사정을 아는 인물 (공개 기억에는 의미가 없다)
@@ -7034,7 +7081,7 @@ async function runConsolidation(store, { review = false, onDraft = null } = {}) 
         for (const a of absorb) {
             keep.entities = [...new Set([...(keep.entities || []), ...(a.entities || [])])].slice(0, 8);
             keep.tags = [...new Set([...(keep.tags || []), ...(a.tags || [])])].slice(0, 8);
-            keep.hints = [...new Set([...(keep.hints || []), ...(a.hints || [])])].slice(0, 6);
+            keep.hints = [...new Set([...(keep.hints || []), ...(a.hints || [])])].slice(0, 8);
             keep.importance = Math.max(keep.importance, a.importance);
             const origins = m => m.sources || store.turns.filter(t => t.mesId === m.mesId).map(t => ({ turnId: t.id, mesHash: t.mesHash }));
             keep.sources = [...new Map([...origins(keep), ...origins(a)].map(s => [s.turnId, s])).values()];
@@ -7613,7 +7660,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
     // 시간 지시어(지금·처음·최근·직전·직후 등)는 시간축 라우팅 연산자이지 주제 낱말이 아니다 — 드문 낱말 부스트에서 제외
     const TEMPORAL_META = new Set(['지금', '현재', '요즘', '처음', '초반', '예전', '옛날', '최근', '방금', '아까', '직전', '직후', '나중', '원래', '당시', '그때', 'before', 'after', 'first', 'recently', 'currently', 'now', 'latest', 'originally', '最初', '当初', '现在', '最近', '今', '以前', '之后']);
     const isTemporalMeta = (w) => TEMPORAL_META.has(w) || TEMPORAL_META.has(looseStem(w));
-    const earlyQuery = /(?:처음|초반|첫날|첫\s*만남|맨\s*처음|원래|at first|first time|originally|in the beginning|最初|当初|第一次)/i.test(queryLower);
+    const earlyQuery = /(?:처음|초반|첫날|첫\s*만남|맨\s*처음|원래|예전|옛날|이전에|전에는|한때|at first|first time|originally|in the beginning|used to|back then|formerly|最初|当初|以前|昔|第一次|从前|原来)/i.test(queryLower);
     const latestQuery = !earlyQuery && /(?:가장\s*최근|제일\s*최근|지금|현재|요즘|방금|최근에|most recent|latest|right now|currently|nowadays|最近|现在|今)/i.test(queryLower);
     const beforeQuery = /(?:직전|하기\s*전|기\s*전|전에|앞서|before|prior to|just before|直前|之前)/i.test(queryLower);
     const afterQuery = /(?:직후|난\s*뒤|한\s*뒤|고\s*난\s*뒤|그\s*뒤|그\s*후|이후에|afterwards|following|直後|之后|以后)/i.test(queryLower);
@@ -7638,7 +7685,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
     // 한자 한 글자 이름씨도 같다 — 일본어 · 중국어 겹낱말은 뒤 글자가 머리다 ("船" ↔ "帆船", "伞" ↔ "雨伞")
     // 드문 낱말로 이미 센 한 글자는 다시 세지 않는다 (일본어 · 중국어는 한 글자 한자도 내용 낱말이라 두 번 더해졌다). 때 · 크기 같은 흔한 한자는 빼고
     const rareWordSet = new Set(rareWords.map(r => r.word));
-    const oneCharQuery = [...queryTokens].map(looseStem).filter(w => ((/^[가-힣]$/.test(w) && !ONE_CHAR_SKIP.has(w)) || (/^\p{Script=Han}$/u.test(w) && !cjkStop(w) && !CJK_ONE_CHAR_SKIP.has(w)))
+    const oneCharQuery = [...queryTokens].filter(w => [...w].length <= 2).map(looseStem).filter(w => ((/^[가-힣]$/.test(w) && !ONE_CHAR_SKIP.has(w) && !ONE_CHAR_VERB.has(w)) || (/^\p{Script=Han}$/u.test(w) && !cjkStop(w) && !CJK_ONE_CHAR_SKIP.has(w)))
         && !isNameBit(w) && !rareWordSet.has(w));
     for (const ch of new Set(oneCharQuery)) {
         const han = /^\p{Script=Han}$/u.test(ch), script = han ? /^\p{Script=Han}+$/u : /^[가-힣]+$/;
@@ -7777,8 +7824,8 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
         const conceptHits = [...(docWords ? rareConcepts.filter(r => docWords.has(r.word)) : []), ...oneHits];
         // 흔한 낱말이 겹치는 것(문맥 유사도의 잡음)보다 확실히 앞서도록 — 그 낱말을 가진 기억은 몇 개뿐이다
         const rareBoost = Math.min(0.24, rareHits.reduce((a, r) => a + 0.03 * r.idf, 0) + conceptHits.reduce((a, r) => a + 0.045 * r.idf, 0)) + (rareStrong ? 0.06 : 0);
-        // 관문(Abstention Gate): 임베딩 API/로컬 임베딩이 없고 장면 연속 입력도 아닌 경우,
-        // 128차원 해시 벡터의 우연한 충돌만으로 어휘·인물·단서·개념이 전혀 없는 무관 기억이 끼어드는 것을 차단한다.
+        // 임베딩 없이 돌 때: 낱말 · 인물 · 단서 · 개념 가운데 아무것도 안 맞은 기억은 싣지 않는다.
+        // 내장 벡터는 칸이 128개뿐이라 상관없는 기억도 우연히 점수를 받는다
         const hasSignal = lex >= 0.035 || entityHit || hintHit || rareHits.length > 0 || conceptHits.length > 0;
         if (!hasSignal && !(presenceHit && cos >= settings.minCosine * 0.5)) {
             if (!hasSemantic && !tLex) continue;
@@ -7800,13 +7847,13 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
         // 서사적 키 보호: "잊으면 이야기가 깨지는 급"(0.75+) 기억은 깊은 화석화 면제 —
         // 의도적 시간 스킵 뒤에도 핵심 과거가 회상 경쟁에서 밀리지 않게 바닥을 받친다
         if (m.importance >= 0.75) fossil = Math.max(fossil, 0.7);
-        // ACT-R 멱법칙 활성화 + 에코 보강 (단순 지수 감쇠보다 장기 핵심 기억을 자연스럽게 보존)
+        // 오래될수록 천천히 식는다 (처음엔 빨리, 나중엔 느리게). 다시 불린 기억은 조금 덜 식는다
         const powerDecay = Math.pow(1 + age / (latestQuery ? 12 : 18), latestQuery ? -0.82 : -0.55);
         const echoLift = (m.echoes || 0) > 0 && !(m.coldRun > 0) ? Math.min(0.08, Math.log1p(m.echoes) * 0.03) : 0;
         const recency = pastQuery || earlyQuery
             ? 0.55
             : rareStrong ? Math.max(0.55, powerDecay * fossil) : Math.min(1, powerDecay * fossil + echoLift);
-        // 이중 시간(Bi-Temporal) 방향 보정: "처음/초반" 질의는 앞 턴을, "지금/최근" 질의는 최신 턴을 앞세운다
+        // 때를 묻는 말: "처음/초반" 질의는 앞 턴을, "지금/최근" 질의는 최신 턴을 앞세운다
         const spanDen = Math.max(1, currentTurn);
         const posRatio = Math.max(0, Math.min(1, (m.turnIndex || 0) / spanDen));
         const temporalBias = earlyQuery ? (1 - posRatio) * 0.11 : latestQuery ? posRatio * 0.11 : 0;
@@ -7823,7 +7870,8 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
         const topicHit = hintHit || rareHits.length > 0 || conceptHits.length > 0 || apiTopic >= 0.25 || (!!docWords && topicForms.some(w => docWords.has(w)));
         // 감점은 아래에서 — 같은 사람의 기억 가운데 내용이 맞은 것이 실제로 있을 때만 (모두 의역이라 아무것도 안 맞았으면 깎지 않는다)
         const nameOnlyRisk = entityHit && hasTopic && !topicHit;
-        const retiredMult = m.retired ? (earlyQuery ? 0.96 : 0.7) : 1;
+        // 물린 옛 사실은 평소엔 뒤로, "처음엔 · 예전엔"을 물으면 오히려 그것이 답이다
+        const retiredMult = m.retired ? (earlyQuery ? 1.1 : latestQuery ? 0.6 : 0.7) : 1;
         const score = (W.c * Math.max(0, cos) + W.lex * lex + W.imp * m.importance + W.rec * recency
             + (entityHit ? 0.08 : 0) + (indirectEntityHit ? 0.04 : 0) + (hintHit ? 0.07 : 0) + (presenceHit ? 0.05 : 0) + rareBoost + quoteBonus + temporalBias) * cool * era * settled * retiredMult;
         if (score < settings.minScore) continue;
@@ -7834,7 +7882,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
         if (ctxLocHit) tags.push('ctx');
         if (earlyQuery && temporalBias >= 0.05) tags.push('time-early');
         else if (latestQuery && temporalBias >= 0.05) tags.push('time-now');
-        trace.set(m.id, { reason: [ctxLocHit && `장소 맥락: ${ctxLoc}`, earlyQuery && temporalBias >= 0.05 && '이중 시간(초반 우선)', latestQuery && temporalBias >= 0.05 && '이중 시간(최신 우선)', rareHits.length && `드문 낱말: ${rareHits.map(r => r.word).join(', ')}`, conceptHits.length > oneHits.length && '같은 뜻의 말', oneHits.length && `한 글자 낱말: ${oneHits.map(r => r.word).join(', ')}`, cool < 0.8 && '연달아 실려 순서를 미룸', m.retired && '지나간 기억', gate < 0.8 && '어디에나 닮은 흔한 결이라 덜 믿음', era < 1 && '그때의 일이라 조금 뒤로', entityHit && '인물 일치', hintHit && '검색 힌트', presenceHit && '현재 장면의 인물', lex >= 0.035 && '어휘 일치', cos >= settings.minCosine && '문맥 유사도'].filter(Boolean).join(' · ') || '관련성 점수', score, mode: 'direct', tags });
+        trace.set(m.id, { reason: [ctxLocHit && `장소 맥락: ${ctxLoc}`, earlyQuery && temporalBias >= 0.05 && '처음 쪽 먼저', latestQuery && temporalBias >= 0.05 && '최신 먼저', rareHits.length && `드문 낱말: ${rareHits.map(r => r.word).join(', ')}`, conceptHits.length > oneHits.length && '같은 뜻의 말', oneHits.length && `한 글자 낱말: ${oneHits.map(r => r.word).join(', ')}`, cool < 0.8 && '연달아 실려 순서를 미룸', m.retired && '지나간 기억', gate < 0.8 && '어디에나 닮은 흔한 결이라 덜 믿음', era < 1 && '그때의 일이라 조금 뒤로', entityHit && '인물 일치', hintHit && '검색 힌트', presenceHit && '현재 장면의 인물', lex >= 0.035 && '어휘 일치', cos >= settings.minCosine && '문맥 유사도'].filter(Boolean).join(' · ') || '관련성 점수', score, mode: 'direct', tags });
     }
 
     // 물음에 내용이 있는데 이름만 겹친 기억 — 같은 사람의 다른 기억이 내용으로 맞았을 때만 그 뒤로 민다.
@@ -7854,7 +7902,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
     }
 
     candidates.sort((a, b) => b.score - a.score);
-    // EM-LLM 에피소드 인접 확장 + MAGMA 인과/시간 방향 탐색:
+    // 앞뒤 턴 함께 보기:
     // 최상위 앵커 사건이 잡혔을 때, 같은 인물·같은 지식 경계의 인접 턴(±1~2턴)에서 원인("왜")·직전("전에")·직후("뒤에") 기억을 함께 끌어올린다.
     if (candidates.length && (whyQuery || beforeQuery || afterQuery)) {
         const anchor = candidates[0];
@@ -7880,17 +7928,15 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
                 } else {
                     candidates.push({ m, score: boostScore, vec: decodeVec(m.vec) });
                 }
-                trace.set(m.id, { reason: dt < 0 ? '에피소드 인접 원인·직전 장면' : '에피소드 인접 결과·직후 장면', mode: 'association', via: anchor.m.id, score: boostScore, tags: ['episodic'] });
+                trace.set(m.id, { reason: dt < 0 ? '바로 앞 장면' : '바로 뒤 장면', mode: 'association', via: anchor.m.id, score: boostScore, tags: ['episodic'] });
             }
             candidates.sort((a, b) => b.score - a.score);
         }
     }
     if (settings.associativeRecall) {
         const seeds = candidates.filter(c => c.score >= Math.max(0.18, (candidates[0]?.score || 0) * 0.75)).slice(0, 3);
-        // HippoRAG 2-hop PPR 연상: 시드 기억에 연결된 태그·힌트·단서를 다리로 1~2홉 탐색하고,
-        // 시드에 없던 질문의 나머지 조건을 채워 주는 다리 기억을 상위권(시드 바로 아래)에 배치한다 (지식 경계 엄격 격리).
-        const hasBridgeCues = seeds.some(s => (s.m.tags?.length || 0) + (s.m.hints?.length || 0) + (s.m.cues?.length || 0) > 0);
-        if (hasBridgeCues) {
+        // 먼저 잡힌 기억에서 꼬리표 · 단서 · 요약 속 낱말을 타고 한두 다리 건너 이어진 기억을 함께 싣는다 (같은 앎의 범위 안에서만)
+        {
             const graphQueryTokens = new Set([...topicForms, ...qConcepts].filter(t => t && !LEX_FUNC_LOW.has(t) && !isTemporalMeta(t)));
             const links = findAssociations(eligible.filter(m => !m.retired), seeds, {
                 limit: 3,
@@ -7898,6 +7944,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
                 canonicalName: keyOfEntity,
                 queryTokens: graphQueryTokens,
                 docTermsOf: (id) => lexW.docs.get(id)?.words || null,
+                extraCuesOf: summaryLinks,
             });
             for (const link of links) {
                 if (triggered.some(m => m.id === link.m.id) || steppedOut.has(link.m.id)) continue;
@@ -7905,7 +7952,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
                 if (existing && existing.score >= link.score) continue;
                 if (existing) existing.score = link.score;
                 else candidates.push({ m: link.m, score: link.score, vec: decodeVec(link.m.vec) });
-                trace.set(link.m.id, { reason: `${link.hops === 2 ? '2홉 그래프 연상' : '연결 단서'}: ${link.cues.join(', ')}`, mode: 'association', via: link.via, score: link.score, hops: link.hops, tags: [link.hops === 2 ? 'graph-2hop' : 'graph-1hop'] });
+                trace.set(link.m.id, { reason: `${link.hops === 2 ? '두 다리 건너 이어진 기억' : '연결 단서'}: ${link.cues.join(', ')}`, mode: 'association', via: link.via, score: link.score, hops: link.hops, tags: [link.hops === 2 ? 'graph-2hop' : 'graph-1hop'] });
             }
             candidates.sort((a, b) => b.score - a.score);
         }
@@ -8355,6 +8402,8 @@ function currentRecallQuery() {
  * "형"이 "인형·형태"에 걸리지 않게 낱말 경계를 보고, 누구에게나 쓰는 말(너·당신)과 여러 사람을 가리키는 호칭은 쓰지 않는다. 반환: 인물 열쇠 집합
  */
 /** 한 글자 이름씨로 겹낱말 끝을 맞출 때 쓰지 않는 말 (대명사 · 의존명사 · 부사 · 맞장구) */
+// 한 글자로 줄어든 용언 꼴 ("뭐 해" · "이리 와") — 겹낱말 끝("화해 · 평화")과 견주지 않는다
+const ONE_CHAR_VERB = new Set(['해', '돼', '봐', '줘', '와', '가', '써', '서', '자', '펴', '켜', '져', '쳐']);
 const ONE_CHAR_SKIP = new Set(['그', '이', '저', '것', '거', '걸', '게', '건', '수', '때', '데', '줄', '중', '말', '일', '한', '두', '세', '네', '더', '다', '안', '못', '왜', '뭐', '뭘', '날', '널', '난', '넌', '내', '너', '나', '또', '좀', '잘', '곧', '늘', '참', '꽤', '막', '딱', '응', '어', '아', '야', '음', '흠', '예', '채', '척', '듯', '뿐', '쯤', '셈', '바', '곳', '등', '분', '번', '개', '명', '살', '년', '월', '시', '대', '권', '잔', '장', '벌', '층', '호', '쪽', '편', '측', '앞', '뒤', '위', '밑', '옆', '속', '밖']);
 /** 한 글자 한자로 겹낱말 끝을 맞출 때 쓰지 않는 말 (때 · 사람 · 크기 · 방향처럼 어디에나 붙는 글자) */
 const CJK_ONE_CHAR_SKIP = new Set(['日', '月', '年', '天', '夜', '时', '時', '人', '事', '手', '心', '目', '口', '家', '门', '門', '话', '話', '声', '聲', '色', '气', '氣', '力', '次', '回', '番', '点', '點', '面', '边', '邊', '方', '处', '處', '样', '樣', '种', '種', '大', '小', '老', '新', '旧', '舊', '好', '长', '長', '短', '高', '低', '多', '少', '早', '晚', '快', '慢', '冷', '热', '熱', '中', '前', '后', '後', '今', '本', '分', '物', '者', '子']);
@@ -9141,7 +9190,7 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
         lines.push(hasDistant
             ? '## Recalled Moments (relevant to now — background only: most replies need none of these on the page, and a moment already brought up once is not brought up again. Entries marked "ago in-story" are the distant past, never the present scene)'
             : '## Recalled Moments (relevant to now — background only: most replies need none of these on the page, and a moment already brought up once is not brought up again)');
-        // Lost-in-the-Middle Bookend 배치: 핵심 상위 기억을 맨 앞(초두)과 맨 끝(최신)에 두고, 보조 기억을 가운데 배치.
+        // 가운데 놓인 글은 모델이 잘 놓친다 — 가장 맞는 기억을 맨 앞과 맨 끝에, 나머지를 가운데에 둔다.
         // 인용(excerptLimit)은 원래 관련도 순위 기준으로 상위 기억에 우선 배정한다.
         const orderedRecall = bookendOrder(recall.map((m, origIdx) => ({ m, origIdx })));
         orderedRecall.forEach(({ m, origIdx }) => lines.push(formatMemoryLine(m, quotesOn && origIdx < excerptLimit, parts.storyAges, parts.turnNow, banned)));
@@ -11134,19 +11183,19 @@ function renderRecallDiagnostics() {
     const includedRows = diag.rows.filter(r => r.included);
     const hasBookend = includedRows.length >= 4;
     const pathwayLabels = {
-        'graph-2hop': ['2홉 그래프 연상', 'is-graph'],
+        'graph-2hop': ['두 다리 연상', 'is-graph'],
         'graph-1hop': ['1홉 연상', 'is-graph'],
-        episodic: ['에피소드 인접', 'is-ep'],
+        episodic: ['앞뒤 턴', 'is-ep'],
         ctx: ['장소 맥락', 'is-ctx'],
-        'time-early': ['이중 시간 · 초반', 'is-time'],
-        'time-now': ['이중 시간 · 최신', 'is-time'],
+        'time-early': ['처음 쪽 먼저', 'is-time'],
+        'time-now': ['최신 먼저', 'is-time'],
     };
     const activeEngineBadges = [];
-    if (hasBookend) activeEngineBadges.push(['Bookend 우선 배치', 'is-bookend']);
-    if (diag.rows.some(r => (r.tags || []).includes('graph-2hop'))) activeEngineBadges.push(['2홉 PPR 연상', 'is-graph']);
-    if (diag.rows.some(r => (r.tags || []).includes('episodic'))) activeEngineBadges.push(['에피소드 인접 확장', 'is-ep']);
-    if (diag.rows.some(r => (r.tags || []).includes('ctx'))) activeEngineBadges.push(['장소 맥락 색인', 'is-ctx']);
-    if (diag.rows.some(r => (r.tags || []).some(t => t.startsWith('time-')))) activeEngineBadges.push(['이중 시간 라우팅', 'is-time']);
+    if (hasBookend) activeEngineBadges.push(['앞뒤 우선 배치', 'is-bookend']);
+    if (diag.rows.some(r => (r.tags || []).includes('graph-2hop'))) activeEngineBadges.push(['두 다리 연상', 'is-graph']);
+    if (diag.rows.some(r => (r.tags || []).includes('episodic'))) activeEngineBadges.push(['앞뒤 턴 함께', 'is-ep']);
+    if (diag.rows.some(r => (r.tags || []).includes('ctx'))) activeEngineBadges.push(['장소로 찾음', 'is-ctx']);
+    if (diag.rows.some(r => (r.tags || []).some(t => t.startsWith('time-')))) activeEngineBadges.push(['때 맞춤', 'is-time']);
     if (activeEngineBadges.length) {
         const strip = $('<div class="memoria__recall-engine-strip" aria-label="이번 턴 작동한 회상 경로"></div>').appendTo(view);
         for (const [text, cls] of activeEngineBadges) strip.append($(`<span class="memoria__path-chip ${cls}"></span>`).text(text));
@@ -11158,7 +11207,7 @@ function renderRecallDiagnostics() {
         item.append($('<span class="memoria__badge"></span>').text(row.included ? '주입' : '제외'));
         const detail = $('<div></div>').appendTo(item);
         const chips = [];
-        if (hasBookend && (rank === 0 || rank === 1)) chips.push([rank === 0 ? 'Bookend 1위·선두' : 'Bookend 2위·말미', 'is-bookend']);
+        if (hasBookend && (rank === 0 || rank === 1)) chips.push([rank === 0 ? '맨 앞 자리' : '맨 끝 자리', 'is-bookend']);
         for (const t of row.tags || []) if (pathwayLabels[t]) chips.push(pathwayLabels[t]);
         if (chips.length) {
             const chipRow = $('<div class="memoria__recall-tags"></div>').appendTo(detail);

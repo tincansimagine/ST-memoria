@@ -1009,38 +1009,38 @@
             </section>
 
             <!-- ===== 도구 ===== -->
-            <!-- ===== 검사 ===== -->
+            <!-- ===== 대조 ===== -->
             <section class="memoria__panel" data-panel="audit">
-                <p class="memoria__hint memoria-au-status" id="memoria_audit_status" role="status"></p>
+                <p class="memoria-au-status" id="memoria_audit_status" role="status"></p>
                 <div class="memoria__section">
                     <div class="memoria__section-head">
                         <div>
                             <h4>어긋난 곳 자동 감지</h4>
-                            <p>답이 몇 개 쌓일 때마다 한 번, 최근 답들을 기록(요약·장면 기록·인물·설정)과 견주어 어긋난 곳을 찾아요. 근거 문장을 기록에서 실제로 찾은 것만 ‘근거 확인’으로 보여 줘요.</p>
+                            <p>답이 몇 개 쌓일 때마다 한 번, 최근 답들을 기록(요약 · 장면 기록 · 인물 · 설정)과 맞대어 어긋난 곳을 찾아요. 기록 쪽 문장을 서고에서 실제로 찾은 것만 ‘기록에서 찾음’으로 보여 줘요.</p>
                         </div>
                     </div>
-                    <div id="memoria_audit_drift"></div>
+                    <div class="memoria-au-body" id="memoria_audit_drift"></div>
                 </div>
                 <div class="memoria__section">
                     <div class="memoria__section-head">
                         <div>
-                            <h4>요약 손질</h4>
-                            <p>요약끼리 범위가 겹치거나 날짜·이름이 어긋난 곳을 먼저 찾아요 (호출 없음). 내용이 원문과 맞는지는 아래에서 AI로 확인할 수 있어요.</p>
+                            <h4>요약 손질 · 채점</h4>
+                            <p>요약의 범위 · 날짜 · 이름을 먼저 확인해요 (호출 없음). 내용이 맞는지는 ‘채점’으로 물어볼 수 있어요.</p>
                         </div>
                         <div class="memoria__compact-actions">
-                            <button type="button" class="memoria-au-btn" id="memoria_audit_recheck" title="대화와 서고를 다시 읽고 점검해요 (호출 없음)"><i class="fa-solid fa-rotate"></i><span>다시 확인</span></button>
+                            <button type="button" class="memoria-au-btn is-ghost" id="memoria_audit_recheck" title="대화와 서고를 다시 읽고 점검해요 (호출 없음)"><i class="fa-solid fa-rotate"></i><span>다시 확인</span></button>
                         </div>
                     </div>
-                    <div id="memoria_audit_sums"></div>
+                    <div class="memoria-au-body" id="memoria_audit_sums"></div>
                 </div>
                 <div class="memoria__section">
                     <div class="memoria__section-head">
                         <div>
                             <h4>잊은 것 찾기</h4>
-                            <p>원문이 밀려난 옛 장면을 서고가 아직 기억하는지 훑어요. 잊은 것만 남고, 눌러서 바로 메워요.</p>
+                            <p>원문이 더는 보이지 않는 옛 장면을 몇 곳씩 훑어, 서고만으로 기억하지 못하는 일을 찾아요. 까닭에 맞춰 기억으로 적거나 · 늘 싣거나 · 고쳐요.</p>
                         </div>
                     </div>
-                    <div id="memoria_audit_forgot"></div>
+                    <div class="memoria-au-body" id="memoria_audit_forgot"></div>
                 </div>
             </section>
 

@@ -399,6 +399,8 @@ const VERB_N_ADNOM = { 숨긴: '숨기', 감춘: '감추', 만든: '만들', 보
 const AUX_TAIL = /^(.+?)(?:어버리|아버리|어주|아주|어두|아두|어놓|아놓|어내|아내)$/;
 // 어미 없는 두 글자 "-해" 가운데 용언인 것 (나머지 "이해 · 오해 · 새해 · 항해 · 피해"는 이름씨)
 const HAE_TWO = new Set(['말해', '전해', '변해', '정해', '원해', '향해', '구해', '행해']);
+// 받침 없는 한 글자 줄기 가운데 용언으로 풀지 않는 것 (잡음씨 · 지시어 · 가벼운 용언)
+const ONE_SYL_SKIP = new Set(['이', '하', '되', '그', '저', '어', '아', '여', '거', '애', '의']);
 export function verbStems(word) {
     const w = String(word || '').toLowerCase();
     if (!/^[가-힣]{2,}$/.test(w)) return [];
@@ -497,7 +499,7 @@ export function verbStems(word) {
         const j = sylOf(r.slice(-1));
         // "-ㄴ다"류: 받침 ㄴ을 푼다 ("지낸다고" → 지내, "싸운다면" → 싸우)
         if (/^다/.test(end) && j?.jong === 4) { light(r.slice(0, -1) + sylMake(j.cho, j.jung)); return [...out]; }
-        if ([...r].length >= 2 || (VERB_ONLY_ENDS.has(end) && j && j.jong !== 0)) { light(r); return [...out]; }
+        if ([...r].length >= 2 || (VERB_ONLY_ENDS.has(end) && j && (j.jong !== 0 || !ONE_SYL_SKIP.has(r)))) { light(r); return [...out]; }
     }
     const eo = w.match(/^(.+)[어아](?:서|도|야)?$/);
     if (eo && !EO_NOUNS.has(w)) {
