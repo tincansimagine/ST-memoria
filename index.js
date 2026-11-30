@@ -7454,7 +7454,28 @@ function autoHideEnd(store = getStore()) {
 function visibleFrom(store = getStore()) {
     const settings = getSettings();
     const recent = chat.length - Math.max(24, (Number(settings.preserveRecent) || 0) + 2);
-    return settings.autoHide ? Math.max(autoHideEnd(store) + 1, recent) : chat.length - 24;
+    const fit = fitsContextFrom();
+    // 숨김을 켰어도 답이 수십 개 쌓이기 전에는 아무것도 숨기지 않는다 — 그동안은 원문이 전부 보인다
+    if (settings.autoHide) return Math.max(autoHideEnd(store) + 1, fit == null ? recent : Math.min(recent, fit));
+    return fit == null ? chat.length - 24 : Math.min(chat.length - 24, fit);
+}
+
+/**
+ * 숨기지 않은 채팅에서, 컨텍스트 한도 안에 넉넉히 들어가 원문이 확실히 보이는 첫 메시지 번호 (한도를 모르면 null).
+ * 한도의 45%까지만 센다 — 나머지는 카드 · 프리셋 · 로어북 · 장부의 몫이다. 짧은 채팅은 처음부터 다 보이므로,
+ * 그 구간의 요약과 회상은 원문을 한 번 더 말하는 것일 뿐이다 (같은 일을 두 번 읽으면 답이 그 일을 되풀이한다).
+ */
+function fitsContextFrom() {
+    const max = Number(getContext()?.maxContext) || 0;
+    if (!(max > 0)) return null;
+    let room = max * 0.45, i = chat.length - 1;
+    for (; i >= 0; i--) {
+        const m = chat[i];
+        if (!m || m.is_system) continue;
+        room -= roughTokens(m.mes || '') + 8;
+        if (room < 0) break;
+    }
+    return i + 1;
 }
 
 /** 자동 숨김을 맞춘다: 숨길 범위는 숨기고, 그 밖인데 이 확장이 숨겨 둔 것은 되돌린다 (예전 판이 더 많이 숨겼거나 요약이 걷혔을 때) */
@@ -9305,7 +9326,8 @@ async function buildPacketSections(query, supervisorPlan) {
     // 자동 숨김을 쓰면 최근 메시지(보존 구간)는 원문 그대로 컨텍스트에 있다 — 그 구간만 다루는
     // 요약은 원문과 겹치므로 싣지 않는다. 숨겨진 옛 구간의 요약만 원문을 대신한다.
     let preservedFromTurn = Infinity;
-    if (settings.autoHide) {
+    // 숨기지 않는 채팅도, 컨텍스트 한도를 알고 원문이 그 안에 넉넉히 들어가면 같다 (한도를 모르면 예전처럼 다 싣는다)
+    if (settings.autoHide || fitsContextFrom() != null) {
         const keepFrom = visibleFrom(store);
         for (const t of store.turns) {
             if (t.mesId >= keepFrom && t.turnIndex < preservedFromTurn) preservedFromTurn = t.turnIndex;
@@ -9713,7 +9735,7 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
     if (parts.locks.length) {
         // "지금 일어나는 일"이 아니라 "깔려 있는 압력"임을 명시 — 모델이 서약 소재를
         // 매 턴 억지로 무대에 올리거나 성급히 해소해 버리는 과잉 반응 방지
-        stable.push('## Pledges (what the story must keep — a secret stays known only to the people its entry names, an open thread stays open. An entry may describe something from long ago; it is kept, not happening now: standing pressure in the background, not events happening right now; never rush to stage or resolve them. A [foreshadow] entry is a setup waiting for its payoff: let it surface when the story is ready, not before)');
+        stable.push('## Pledges (what the story keeps — a secret stays with the people its entry names, an open thread stays open. These are standing background, kept rather than happening now; they surface when the scene reaches them, at the pace of the story. A [foreshadow] entry waits for its payoff)');
         for (const l of parts.locks) {
             const feel = normLockKind(l.kind) === 'feeling' && (l.cause || l.needs) ? ` (${[l.cause ? `from: ${l.cause}` : '', l.needs ? `would ease if: ${l.needs}` : ''].filter(Boolean).join('; ')})` : '';
             entry('Pledges', l.id || l.summary, `- [${normLockKind(l.kind)}] ${l.summary}${feel}${l.latest?.text ? ` — now: ${l.latest.text}` : ''}`);
@@ -9721,7 +9743,7 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
     }
     // 어긴 약속 · 새어 나간 비밀: 풀린 서약은 장부에서 빠지지만, 어긴 것은 그 일을 당한 사람의 마음에 남는다 — 다시 무대에 올리라는 뜻이 아니라 대하는 태도에 배어 있게
     if (parts.broken?.length) {
-        stable.push('## Broken (promises someone failed or went back on, secrets let out against their keeper — already over, but the people it was owed to have not forgotten: let it color how they treat the one who broke it, without restaging it)');
+        stable.push('## Broken (promises broken and secrets let out — already over, but remembered by the people it was owed to: it colors how they treat the one who broke it)');
         for (const l of parts.broken) entry('Broken', l.id, `- [${normLockKind(l.kind)}] ${l.summary}${l.resolution ? ` — ${l.resolution}` : ''}`);
     }
     if (parts.plans?.length) {
@@ -9742,8 +9764,8 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
         const hasDistant = parts.storyAges
             && recall.some(m => (parts.storyAges.get(m.turnIndex) ?? 0) >= 30);
         lines.push(hasDistant
-            ? '## Recalled Moments (relevant to now — background only: most replies need none of these on the page, and a moment already brought up once is not brought up again. Entries marked "ago in-story" are the distant past, never the present scene)'
-            : '## Recalled Moments (relevant to now — background only: most replies need none of these on the page, and a moment already brought up once is not brought up again)');
+            ? '## Recalled Moments (background relevant to now — bring one onto the page only where the scene calls for it, and once is enough. Entries marked "ago in-story" are the distant past, not the present scene)'
+            : '## Recalled Moments (background relevant to now — bring one onto the page only where the scene calls for it, and once is enough)');
         // 가운데 놓인 글은 모델이 잘 놓친다 — 가장 맞는 기억을 맨 앞과 맨 끝에, 나머지를 가운데에 둔다.
         // 인용(excerptLimit)은 원래 관련도 순위 기준으로 상위 기억에 우선 배정한다.
         const orderedRecall = bookendOrder(recall.map((m, origIdx) => ({ m, origIdx })));
@@ -9769,7 +9791,7 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
     }
     const sources = (parts.sources || []).slice(0, sourceLimit === Infinity ? (parts.sources || []).length : sourceLimit);
     if (sources.length) {
-        lines.push('## Source Excerpts (background reference from imported documents — everything above outranks these; never force them into the scene)');
+        lines.push('## Source Excerpts (background reference from imported documents — everything above outranks these; use only what fits the scene)');
         for (const s of sources) lines.push(`- [${s.title}] ${cleanMultiline(s.text, 900)}`);
     }
     // 장소·날짜가 하나도 적히지 않았어도, 시계가 돌았으면 "지금이 언제인지"는 반드시 싣는다
@@ -9811,7 +9833,7 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
     }
     if (parts.feelings?.length && stateLimit > 0) {
         // 지금 사이 — 장면에 함께 있는 사람들의 인연 읽기와 가장 늦은 전환점. 고정 장부의 관계선보다 새것이다
-        lines.push('## Between Them Now (people sharing this scene: how each tie reads and its latest pivot, newer than Bonds where the two differ — let it color manner and choices, and never announce it)');
+        lines.push('## Between Them Now (people sharing this scene: how each tie reads and its latest pivot, newer than Bonds where the two differ — it shows in manner and choices, not in statements)');
         for (const f of parts.feelings) {
             const r = f.read || {}, reads = [r.word ? `"${r.word}"` : '', tieTypesText(r.types)].filter(Boolean).join(', ');
             const turned = f.now ? `latest pivot (${f.way}): ${f.was ? `${f.was} → ` : ''}${f.now}${f.why ? `, because ${f.why}` : ''}` : '';
@@ -9859,11 +9881,11 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
         }
     }
     if (parts.minds?.length && protectedLimit > 0 && stateLimit > 0) {
-        lines.push('## On Their Minds (what each one privately carries — it may color how they act and what they leave unsaid; no one else knows it, and it is never spoken as written)');
+        lines.push('## On Their Minds (what each one privately carries — it colors how they act and what they leave unsaid; no one else knows it, and it stays unspoken)');
         for (const m of parts.minds) lines.push(`- ${m.name}: ${m.lines.join(' / ')}`);
     }
     if (parts.misbeliefs?.length && protectedLimit > 0 && stateLimit > 0) {
-        lines.push('## Quiet Misreadings (background lens only — NEVER voice, monologue, or drag this in unless the scene directly touches it. When relevant, let it color a brief hesitation, word choice, or boundary; most replies should ignore it completely. Drop it once the scene plainly disproves it.)');
+        lines.push('## Quiet Misreadings (a background lens — where the scene directly touches it, it colors a brief hesitation, a word choice, a boundary; otherwise it stays out of the reply. Drop it once the scene plainly disproves it.)');
         for (const x of parts.misbeliefs) lines.push(clean(`- ${x.name} still assumes: ${x.m.summary} (does not know otherwise yet)`));
     }
     if (parts.trackerLine && stateLimit > 0) lines.push(parts.trackerLine);
@@ -9875,7 +9897,7 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
     if (parts.voices?.length && stateLimit > 0) {
         // 요약은 서술자 말투로 쓰이고 옛 원문은 숨겨진다 — 장면에 있는 인물이 실제로 했던 말을 몇 줄 보여
         // 말투를 붙잡아 둔다. 견본일 뿐 대사가 아니다: 그대로 다시 쓰게 두면 말버릇이 된다.
-        lines.push('## Voices (lines these characters really said earlier — match how they sound; never repeat or paraphrase the lines themselves)');
+        lines.push('## Voices (lines these characters really said earlier — a sample of how they sound; write new lines in that voice)');
         for (const v of parts.voices) lines.push(`- ${v.name}: ${v.lines.map(l => `"${l}"`).join(' / ')}`);
     }
     if (parts.driftNotes?.length && stateLimit > 0) lines.push(...parts.driftNotes); // 검사가 찾은 어긋남 — 최근 대화 가까이에 둔다
