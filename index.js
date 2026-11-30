@@ -45,7 +45,7 @@ import { showArchiveLibrary } from './library-ui.mjs';
 import * as Ties from './ties-engine.mjs';
 import { yeonHtml, yeonView, tiePickerHtml, typeChipsHtml, typeName, clampZoom } from './yeon-view.mjs';
 import { withDeadline, parsePhraseList, stripPhrases, hasPhrase, collectEchoPhrases, wordStem, looseStem, pickBundleValues, resolveBundleName, switchBundle, saveBundle, deleteBundle, renameBundle, exportBundle, parseBundleFile, diffStableEntries, shouldRefreeze, createActivityLog, findRivalExtensions, splitClosedLine, sleepStaleThreads, pickPledges, stripOpenLines, THREAD_KINDS, recallRest, pushRecallHistory, isEndedValue, ungroundedFigures, roughTokens, tallyUsage, usageTotals, groundedIn, soundsHedged, noteThreadSightings, threadTouched, rareQueryWords, findConflicts, seemsRefusal, looksBlocked, strayHidden, pickTranscript, transcriptTerms, crossScriptPairs, crossScriptSame, pickPledgesToCheck, ensembleLabel, firstOf, listOf, joinValue, clampScore, splitPair, jsonRepairVariants, normalizeRecordLabels, BOND_KINDS, bondKindOf, summaryHoles, spanWindows, TIC_TYPES, readTicPicks, keptMilestones, sameTrait, mergeTraits, startsWithFieldLabel, looksLikeAlias, looksLikeAge, storyOnly, endsMidSentence, mergeLoss, sameText, cardVoicesMany, contentWords, verbStems, conceptTags, wordsOf, jaStems, cjkStop, enStems, enStop, koCommon, isNoSpaceCjk, toSimp, isStopWord, evalKoCue, setSimpMode, adnominalStems, bookendOrder, hanCanon, extractFuriganaForms, phoneticKey } from './craft-engine.mjs';
-import { isOocText, looksOocReply, attributeQuote, addressTermsIn, tallyAddress, pickAddressLines, personNowLine, detectSpeechShift, lineSpeechRegister } from './stage-engine.mjs';
+import { isOocText, looksOocReply, attributeQuote, addressTermsIn, tallyAddress, pickAddressLines, personNowLine, detectSpeechShift, speechRegistersIn } from './stage-engine.mjs';
 import { parseStoryDate, storyDatesOf, isIsoDate, trackerText, trackerLineOf, pickBeats, beatLines, veilLeaks } from './calendar-engine.mjs';
 import { peopleList, matchPerson, personPage, nameSuggestions, planMerge, pairKey, WIPE_KINDS, wipeCounts, NOW_ORDER, strayPeople, mentions } from './people-engine.mjs';
 import { readerSystem, readerUser, readerKey, needsReading, packBatches, replyBudget, readReply, trimItems, READER_LANGS } from './reader-engine.mjs';
@@ -4776,22 +4776,24 @@ function compactBondLog(row) {
 
 /** 관계선 한 줄 — 현재 단계와 근거, 부르는 말, 말하지 못한 것, 지나온 길 */
 /**
- * 사이마다의 말씨 표본. 이 교환에 나온 사람이 (내 인물까지) 둘뿐일 때만, 그 사람이 남긴 말을 상대에게 한 말로 센다 —
- * 셋 이상이면 누구에게 한 말인지 알 수 없으니 세지 않는다. 관계선(말한 사람 → 들은 사람)에 최근 12개까지 둔다. 모델 호출 없음.
+ * 사이마다의 말씨 표본. 기록한 턴마다 답의 대사를 훑어, 누가 누구에게 한 말인지 가려지는 것만 센다 (모델 호출 없음).
+ * 한 턴에 한 사이마다 표본 하나 (그 턴에 더 많았던 쪽). 관계선(말한 사람 → 들은 사람)에 최근 12개까지 둔다.
+ * rows: [{ turn, by, to, reg }] — 이름은 서고의 이름으로 맞춘 것
  */
-function noteSpeechBetween(store, cast, turnIndex) {
-    const me = entityKey(name1);
-    const people = [...new Set([...cast.map(c => entityKey(c?.name)).filter(Boolean), me].filter(Boolean))];
-    if (people.length !== 2) return;
-    for (const c of cast) {
-        const from = entityKey(c?.name);
-        if (!c?.line || !from || from === me) continue;
-        const reg = lineSpeechRegister(c.line);
-        if (reg === 'neutral') continue;
-        const to = people.find(p => p !== from);
-        const b = (store.bonds || []).find(x => !x.disabled && entityKey(x.from) === from && entityKey(x.to) === to);
+function noteSpeechBetween(store, rows) {
+    const tally = new Map();
+    for (const r of rows) {
+        const from = entityKey(canonEntityName(store, r.by)), to = entityKey(canonEntityName(store, r.to));
+        if (!from || !to || from === to) continue;
+        const k = `${r.turn}|${from}|${to}`, t = tally.get(k) || { turn: r.turn, from, to, polite: 0, casual: 0 };
+        t[r.reg]++;
+        tally.set(k, t);
+    }
+    for (const t of tally.values()) {
+        if (t.polite === t.casual) continue;
+        const b = (store.bonds || []).find(x => !x.disabled && entityKey(canonEntityName(store, x.from)) === t.from && entityKey(canonEntityName(store, x.to)) === t.to);
         if (!b) continue;
-        b.said = [...(b.said || []).filter(x => x.turn !== turnIndex), { turn: turnIndex, reg }].slice(-12);
+        b.said = [...(b.said || []).filter(x => x.turn !== t.turn), { turn: t.turn, reg: t.polite > t.casual ? 'polite' : 'casual' }].sort((a, c) => a.turn - c.turn).slice(-12);
     }
 }
 
@@ -5919,7 +5921,16 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     }
     if (settings.characterTracking) {
         for (const c of (extracted.characters || [])) upsertCharacter(store, c, turn.turnIndex);
-        noteSpeechBetween(store, extracted.characters || [], turn.turnIndex);
+        // 사이마다 말씨 — 사서가 고른 한 줄이 아니라, 묶어 기록한 턴 하나하나의 답에서 직접 센다
+        try {
+            const said = [];
+            for (const u of units) {
+                if (!u?.text || !u.turn) continue;
+                const hosted = !!hostCard;
+                for (const r of speechRegistersIn(u.text, { author: narrated || hosted ? '' : canonEntityName(store, u.charLabel), people, partner: soloChat && !narrated && !hostCard ? canonEntityName(store, u.userLabel) : '' })) said.push({ turn: u.turn.turnIndex, ...r });
+            }
+            noteSpeechBetween(store, said);
+        } catch (e) { console.debug(`[${MODULE_NAME}] 말씨 세기 실패`, e); }
     }
     if (settings.eventTracking) {
         for (const e of (extracted.milestones || [])) upsertMilestone(store, e, turn.turnIndex);
@@ -7499,10 +7510,12 @@ function visibleFrom(store = getStore()) {
  * 한도의 45%까지만 센다 — 나머지는 카드 · 프리셋 · 로어북 · 장부의 몫이다. 짧은 채팅은 처음부터 다 보이므로,
  * 그 구간의 요약과 회상은 원문을 한 번 더 말하는 것일 뿐이다 (같은 일을 두 번 읽으면 답이 그 일을 되풀이한다).
  */
+const FIT_SURE_TOKENS = 24000;
 function fitsContextFrom() {
     const max = Number(getContext()?.maxContext) || 0;
     if (!(max > 0)) return null;
-    let room = max * 0.45, i = chat.length - 1;
+    // 한도가 아주 큰 모델(수십만 토큰)에서는 글이 들어가 있어도 먼 앞쪽은 흐리게 읽힌다 — 확실히 읽히는 만큼만 센다
+    let room = Math.min(max * 0.45, FIT_SURE_TOKENS), i = chat.length - 1;
     for (; i >= 0; i--) {
         const m = chat[i];
         if (!m || m.is_system) continue;
@@ -9559,6 +9572,7 @@ async function buildPacketSections(query, supervisorPlan) {
     const driftNotes = driftNoteLines(store.audit, chat, mesHashOf, settings.driftNote !== false);
     // 지금 사이: 장면에 함께 있는 사람들끼리의 인연 읽기와 가장 늦은 전환점 몇 줄 — 얼려 둔 관계선보다 새것이라 매 턴 바뀌는 구간에 싣는다 (모델 호출 없음)
     const feelings = standRowsOf(store, new Set([...sceneNames, meName ? entityKey(meName) : ''].filter(Boolean)), Math.max(0, Math.min(6, Math.round(Number(settings.feelingLines ?? 3) || 0))));
+    for (const f of feelings) { const b = (store.bonds || []).find(x => !x.disabled && entityKey(x.from) === entityKey(f.from) && entityKey(x.to) === entityKey(f.to)); const sp = speechBetween(b?.said); if (sp) f.speech = sp.current; }
     // 최근에 어긴 약속 · 새어 나간 비밀 — 그 일을 당한 사람은 잊지 않는다 (120턴 안, 셋까지)
     const broken = store.locks.filter(l => l.status === 'resolved' && l.outcome === 'broken' && store.turnCounter - (l.resolvedTurn ?? -999) <= 120)
         .sort((a, b) => (b.resolvedTurn ?? 0) - (a.resolvedTurn ?? 0)).slice(0, 3);
@@ -9789,10 +9803,11 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
     const lines = [];
     // 얼린 장부를 따로 실으면 서약이 먼 위쪽으로 올라가 힘이 빠진다 — 지금 지켜야 할 비밀만은 최근 대화 옆에도 짧게 남긴다
     if (stableMode) {
-        const quiet = parts.locks.filter(l => ['keep_secret', 'knowledge_gap'].includes(normLockKind(l.kind))).slice(0, 4);
+        const quiet = parts.locks.filter(l => ['keep_secret', 'knowledge_gap'].includes(normLockKind(l.kind)))
+            .sort((a, b) => (Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))) || ((b.turnIndex || 0) - (a.turnIndex || 0))).slice(0, 4);
         if (quiet.length) {
             lines.push('## Still Secret (each stays with the people its entry names)');
-            for (const l of quiet) lines.push(clean(`- ${cleanStr(l.summary, 160)}`));
+            for (const l of quiet) lines.push(clean(`- ${cleanStr(l.summary, 160)}${l.latest?.text ? ` — now: ${cleanStr(l.latest.text, 100)}` : ''}`));
         }
     }
     const quotesOn = withExcerpts && parts.recallQuotes !== false;
@@ -9879,7 +9894,8 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
         for (const f of parts.feelings) {
             const r = f.read || {}, reads = [r.word ? `"${r.word}"` : '', tieTypesText(r.types)].filter(Boolean).join(', ');
             const turned = f.now ? `latest pivot (${f.way}): ${f.was ? `${f.was} → ` : ''}${f.now}${f.why ? `, because ${f.why}` : ''}` : '';
-            lines.push(clean(`- ${f.from} → ${f.to}: ${[reads, turned].filter(Boolean).join('; ')}`));
+            const speech = stableMode && f.speech ? `speaks to them: ${f.speech} speech` : '';
+            lines.push(clean(`- ${f.from} → ${f.to}: ${[reads, turned, speech].filter(Boolean).join('; ')}`));
         }
     }
     if (parts.deadlines?.length && stateLimit > 0) {
@@ -11938,7 +11954,7 @@ const BUDGET_GROUPS = [
     { key: 'summary', label: '요약', match: /^(Story So Far|Turning Points|Recalled Chapter)\b/i },
     { key: 'world', label: '도감', match: /^(Cast|Bonds|Notable Items|Canon|How They Address|Voices|Back in the Scene|Between Them Now|Source Excerpts)\b/i },
     { key: 'recall', label: '회상', match: /^(Recalled Moments|Key Past Moments|Original Lines|Hidden Knowledge|On Their Minds|Quiet Misreadings)\b/i },
-    { key: 'scene', label: '장면·서약', match: /^(Scene Now|People in the Scene|Status Board|Pledges|Broken|Promises with a Date|Direction)\b/i },
+    { key: 'scene', label: '장면·서약', match: /^(Scene Now|People in the Scene|Status Board|Pledges|Broken|Promises with a Date|Direction|Still Secret|Archive Updates)\b/i },
     { key: 'guide', label: '안내', match: /.*/ },
 ];
 

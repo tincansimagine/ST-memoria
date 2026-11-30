@@ -190,6 +190,27 @@ function attributeQuote(text, quote, { author = "", people, partner = "" }) {
   const to = by ? calledIn(span.bit, people, by, lowc(by) === lowc(author) ? partner : "") || (lowc(by) === lowc(author) && partner && !crowded ? partner : "") : "";
   return { by, to, found: true };
 }
+/**
+ * 한 글 안의 대사마다 누가 누구에게 어떤 말씨로 했는지 (모델 호출 없음). 말한 사람이나 들은 사람을 가릴 수 없는 대사, 말씨가 드러나지 않는 대사는 뺀다.
+ * 들은 사람은 대사 안의 부름말로, 부름말이 없으면 글쓴이가 상대 한 사람에게 한 말일 때만(다른 사람이 서술에 없을 때) 그 상대로 본다.
+ * 반환: [{ by, to, reg: "polite" | "casual" }]
+ */
+function speechRegistersIn(text, { author = "", people, partner = "" }) {
+  const src = String(text ?? ""), out = [];
+  if (!src) return out;
+  const crowded = crowdedNarration(src, people, [author, partner]);
+  for (const span of dialogueSpans(src)) {
+    const reg = lineSpeechRegister(span.bit);
+    if (reg === "neutral") continue;
+    const by = speakerOfSpan(src, span, people, author, crowded);
+    if (!by) continue;
+    // 다른 사람이 함께 있는 장면에서는 이름으로 부른 말만 센다 — "선배님" 같은 호칭만으로는 누구를 불렀는지 알 수 없다
+    const solo = !crowded && lowc(by) === lowc(author) ? partner : "";
+    const to = calledIn(span.bit, people, by, solo) || solo;
+    if (to && lowc(to) !== lowc(by)) out.push({ by, to, reg });
+  }
+  return out;
+}
 const WORD = '[^\\s,.!?…~"“”「」『』]';
 const HEAD_RE = new RegExp(`^\\s*(${WORD}{1,12}(?:\\s${WORD}{1,10})?)\\s*[,!…~]`, "u");
 const TAIL_RE = new RegExp(`[,…]\\s*(${WORD}{1,12}(?:\\s${WORD}{1,10})?)\\s*[.!?~…]*\\s*$`, "u");
@@ -428,6 +449,7 @@ export {
   dueLabel,
   isOocText,
   lineSpeechRegister,
+  speechRegistersIn,
   looksOocReply,
   personNowLine,
   pickAddressLines,
