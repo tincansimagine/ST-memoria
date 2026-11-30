@@ -2340,7 +2340,7 @@ select.mm-yn-whof { width: 100%; min-height: 36px; max-width: none; }
 /* 관계선 카드: 지금 단계는 짙게 채운 딱지 */
 #memoria_settings .memoria__bond-card .memoria__char-head > .memoria__badge { background: var(--text); border-color: var(--text); color: var(--bg); font-weight: 700; }
 
-/* ⟦icons:start⟧ — tools/icons.mjs 가 짓는 덩어리입니다. 손으로 고치지 말고 node tools/icons.mjs 를 돌리세요. */
+/* ⟦icons:start⟧ */
 #memoria_settings .fa-trash::before,
 #memoria_settings .fa-pen::before,
 #memoria_settings .fa-pen-to-square::before,
@@ -2792,7 +2792,7 @@ body[data-memoria-paper="dark"] :is(#memoria_settings, .memoria-pop) :is(.memori
     #memoria_settings .memoria__branch-actions .menu_button { width: 100%; justify-content: center; }
 }
 
-/* ⟦armor:start⟧ — tools/armor.mjs 가 짓는 덩어리입니다. 손으로 고치지 말고 위쪽 규칙을 고친 뒤 node tools/armor.mjs 를 돌리세요. */
+/* ⟦armor:start⟧ */
 #memoria_settings .inline-drawer-content :where(button, .menu_button, select, textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="range"])), #memoria_tie_picker :where(button, select, input) { box-shadow: none !important; text-shadow: none !important; filter: none !important; text-transform: none !important; border-radius: 0 !important; margin: 0 !important; }
 :is(#memoria_settings, #memoria_tie_picker) .memoria__perspective select { width: 100% !important; min-width: 0 !important; }
 :is(#memoria_settings, #memoria_tie_picker) .memoria__source-button { border: 0 !important; background: none !important; color: inherit !important; padding: 0 3px !important; cursor: pointer !important; }
