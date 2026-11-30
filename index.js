@@ -4549,6 +4549,11 @@ function trimWas(rel, depth = 3) {
     return { ...rel, was: trimWas(rel.was, depth - 1) };
 }
 
+/** 특성 칸이 넘치면 처음 적힌 셋(바탕)과 가장 최근 것들을 남긴다 — 앞에서부터 자르면 초반 특성만 남아, 이야기가 드러낸 새 면이 들어올 자리가 없다 */
+function capTraits(list, max = 10) {
+    return list.length <= max ? list : [...list.slice(0, 3), ...list.slice(-(max - 3))];
+}
+
 function upsertCharacter(store, c, turnIndex) {
     const norm = (s) => entityKey(s); // 다른 칸들과 같은 이름 맞추기 — 전각 · 반각, 띄어쓰기만 다른 이름이 카드를 둘 열지 않게
     const findCard = (n) => store.characters.find(x =>
@@ -4622,7 +4627,7 @@ function upsertCharacter(store, c, turnIndex) {
             if (c[field]) existing[field] = c[field];
         }
         if (c.traits?.length) {
-            existing.traits = mergeTraits(existing.traits, c.traits, 10);
+            existing.traits = capTraits(mergeTraits(existing.traits, c.traits, 99));
         }
     }
     if (!existing.locked) {
@@ -5062,7 +5067,7 @@ function mergeCharacterCards(store, keep, absorb) {
     for (const field of ['role', 'age', 'occupation', 'appearance', 'voice']) {
         if (!keep[field] && absorb[field]) keep[field] = absorb[field];
     }
-    keep.traits = mergeTraits(keep.traits, absorb.traits || [], 10);
+    keep.traits = capTraits(mergeTraits(keep.traits, absorb.traits || [], 99));
     if (!keep.core && absorb.core) { keep.core = absorb.core; keep.coreTurn = absorb.coreTurn ?? null; }
     for (const l of (absorb.lines || [])) addCharacterLine(keep, l.text, l.turn || 0);
     keep.growth = [...(keep.growth || []), ...(absorb.growth || [])]
@@ -8590,7 +8595,7 @@ function recallHistoryFor(chatId) {
     return recallHistory.chatId === chatId ? recallHistory.list : [];
 }
 function noteRecallHistory(chatId, at, ids) {
-    recallHistory = { chatId, list: pushRecallHistory(recallHistoryFor(chatId), at, ids) };
+    recallHistory = { chatId, list: pushRecallHistory(recallHistoryFor(chatId), at, ids, 8) };
 }
 
 /** 직전 주입에 실린 회상 기억 목록 (다음 응답에서 반영 여부를 채점) */
@@ -9155,7 +9160,11 @@ async function buildPacketSections(query, supervisorPlan) {
         const seen = new Map(), drop = new Set();
         for (const l of [...locks].sort((a, b) => (b.turnIndex || 0) - (a.turnIndex || 0))) {
             if (normLockKind(l.kind) !== 'feeling' || l.manual || l.pinned) continue;
-            const k = entityKey(l.owner || '') || '_';
+            // 누구의 마음인가 — 적힌 주인이 없으면(사서는 대개 비워 둔다) 글에서 가장 먼저 나오는 인물로 본다
+            const low = String(l.summary || '').toLowerCase();
+            const named = l.owner ? null : store.characters.map(c => ({ c, at: Math.min(...[c.name, ...(c.aliases || [])].filter(n => n && String(n).length >= 2).map(n => { const i = low.indexOf(String(n).toLowerCase()); return i < 0 ? Infinity : i; }), Infinity) }))
+                .filter(x => x.at < Infinity).sort((x, y) => x.at - y.at)[0]?.c;
+            const k = entityKey(l.owner || named?.name || '') || '_';
             seen.set(k, (seen.get(k) || 0) + 1);
             if (seen.get(k) > 2) drop.add(l.id);
         }
@@ -9641,6 +9650,7 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
     const chars = (parts.characters || []).slice(0, charLimit === Infinity ? parts.characters?.length || 0 : charLimit);
     if (chars.length) {
         stable.push('## Cast (who they are — how they began, their voice, and what the story has changed; where the story has changed someone, that is how they are now)');
+        stable.push('(Traits and voice are the grain of a person, not a script: how warm, guarded or blunt they are in a given line follows where the bond stands now and what this moment holds — shifting by degrees, never a sudden swap of personality.)');
         // 온전한 인물 노트는 장면에 있는 인물(고정 장부에서는 가장 최근에 움직인 넷)에게만
         // 누가 장면에 있는지는 글을 쓰는 모델이 지금 대화를 보고 가린다 — Memoria가 이름으로 짐작해 카드를 줄이지 않는다
         // (짐작이 빗나가면 정작 장면에 들어온 사람이 한 줄로만 실렸다). 자리가 모자라면 예산 단계가 인물 수를 줄인다

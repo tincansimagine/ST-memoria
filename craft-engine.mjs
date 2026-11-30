@@ -1119,6 +1119,9 @@ export function recallRest(history, id, { before = Infinity, direct = false, ech
         if ((h.ids || []).includes(id)) runs++;
     }
     let factor = Math.pow(step, runs);
+    // 쉬고 나면 곧바로 되살아나 같은 화제를 몇 턴마다 다시 꺼내게 하던 것 — 그보다 앞선 답들에서도 여러 번 실렸으면 조금 더 쉰다
+    const earlier = (history || []).filter(h => (h?.at ?? -1) < before).slice(0, -span).filter(h => (h.ids || []).includes(id)).length;
+    if (earlier >= 2) factor *= Math.pow(0.85, earlier - 1);
     if (echoed && runs) factor *= 0.7;
     return direct ? Math.max(factor, 0.9) : factor;
 }
