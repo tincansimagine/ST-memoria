@@ -510,7 +510,8 @@ export function verbStems(word) {
     }
     // ㅂ 불규칙 모음 연결 ("도와 · 추워 · 구워 · 무거워") 및 르 불규칙 ("불러 · 몰라 · 잘라 · 흘러") — 모음조화(ㅏ/ㅗ→라, 그 외→러)와 외래어(달러·컬러·킬러·딜러 등) 제외
     const bw = w.match(/^(.+)[워와](?:서|도|야|요)?$/);
-    if (bw) { const h = sylOf(bw[1].slice(-1)); if (h && h.jong === 0 && h.jung !== 20) add(bw[1].slice(0, -1) + sylMake(h.cho, h.jung, 17)); }
+    // "-와"로 잇는 ㅂ 불규칙은 돕다 · 곱다 둘뿐이다 — 나머지 "…와"는 명사에 붙은 조사다 ("친구와"를 "친굽"으로 읽지 않는다)
+    if (bw && (!/와(?:서|도|야|요)?$/.test(w) || /^(?:도|고)$/.test(bw[1]))) { const h = sylOf(bw[1].slice(-1)); if (h && h.jong === 0 && h.jung !== 20) add(bw[1].slice(0, -1) + sylMake(h.cho, h.jung, 17)); }
     const RL_LOAN = new Set(['달러', '컬러', '킬러', '딜러', '셀러', '롤러', '힐러', '필러', '쿨러', '텔러', '볼러', '스텔라', '빌라', '콜라', '벨라']);
     const rl = !RL_LOAN.has(w) && w.match(/^(.+)([러라])(?:서|도|야|요)?$/);
     if (rl) {
@@ -1422,7 +1423,7 @@ export function measuresIn(text) {
     return out;
 }
 
-const NEGATION_RE = /(못\s?하|못\S|않|없|아니|안\s|\bnot\b|n't\b|\bnever\b|\bno longer\b|\bcannot\b|\bwithout\b)/i;
+const NEGATION_RE = /((?:^|\s)못(?:\s|[하한해했할])|\S지\s?못|않|없|아니|안\s|\bnot\b|n't\b|\bnever\b|\bno longer\b|\bcannot\b|\bwithout\b)/i;
 export function negated(text) {
     return NEGATION_RE.test(String(text ?? ''));
 }
@@ -1432,7 +1433,7 @@ export function stripNegation(text) {
     return String(text ?? '')
         .replace(/\s*지\s*(?:않|못)\S*/g, '')
         .replace(/(^|\s)(?:안|못)\s+/g, '$1')
-        .replace(/\s*(?:않|못하|없|아니)\S*/g, '')
+        .replace(/\s*(?:않|못[하한해했할]|없|아니)\S*/g, '')
         .replace(/\b(?:can't|cannot|won't|don't|doesn't|didn't|isn't|aren't|wasn't|weren't|not|never|no longer)\b/gi, ' ')
         .replace(/n't\b/gi, '');
 }

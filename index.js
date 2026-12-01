@@ -3978,6 +3978,9 @@ function validLine(line, userText, assistantText) {
 }
 
 /** 빈 값 · 'null' · '없음' 같은 말은 null 로 */
+/** 꼬리표 — 사서가 보여 준 그대로 "[m3]"처럼 대괄호째 돌려줘도 받는다 */
+const tagOf = (v) => String(v ?? '').replace(/[\[\]\s]/g, '').toLowerCase();
+
 function naStr(v, max) {
     const t = cleanStr(v, max);
     return (!t || /^(n\/?a|null|none|unknown|불명|없음|-)$/i.test(t)) ? null : t;
@@ -4024,7 +4027,7 @@ function sanitizeExtraction(raw, userText, assistantText, { memoryCap = 12 } = {
             n: Number.isInteger(Number(m?.n)) ? Number(m.n) : null, // 묶어 기록할 때: 몇 번째 교환에서 나온 기억인지
             excerpt: validExcerpt(firstOf(m, 'quote', 'excerpt', 'line'), userText, assistantText),
             importance: clampScore(m?.importance, 0.5),
-            entities: listOf(firstOf(m, 'entities', 'characters', 'people', 'who')).map(e => cleanStr(e, 60)).filter(Boolean).slice(0, 6),
+            entities: listOf(firstOf(m, 'entities', 'characters', 'people', 'who')).map(e => naStr(e, 60)).filter(Boolean).slice(0, 6),
             tags: listOf(m?.tags).map(toSnake).filter(Boolean).slice(0, 6),
             hints: listOf(firstOf(m, 'recall', 'cues', 'keywords', 'hints')).map(h => cleanStr(h, 40)).filter(Boolean).slice(0, 12),
             cueRev: 1,
@@ -4032,9 +4035,9 @@ function sanitizeExtraction(raw, userText, assistantText, { memoryCap = 12 } = {
             aspect: MEMORY_ASPECTS.includes(String(m?.aspect || '').toLowerCase()) ? String(m.aspect).toLowerCase() : null,
             follows: listOf(m?.follows).map(x => String(x).replace(/[\[\]\s]/g, '').toLowerCase()).filter(Boolean).slice(0, 3),
             visibility: normVisibility(firstOf(m, 'visibility', 'privacy')),
-            owner: cleanStr(m?.owner, 60) || null,
+            owner: naStr(m?.owner, 60),
             // 누가 아는가 — 소유자 말고도 이 비밀·속사정을 아는 인물 (공개 기억에는 의미가 없다)
-            knowers: listOf(firstOf(m, 'known_by', 'knownBy', 'known_to', 'knowers')).map(e => cleanStr(e, 60)).filter(Boolean).slice(0, 6),
+            knowers: listOf(firstOf(m, 'known_by', 'knownBy', 'known_to', 'knowers')).map(e => naStr(e, 60)).filter(Boolean).slice(0, 6),
             // 짐작만 하는 사람 · 온전히 기억하지 못하는 사람 · 인용한 말을 한 사람과 들은 사람
             guessers: listOf(firstOf(m, 'guess_by', 'guessBy', 'suspected_by')).map(e => cleanStr(e, 60)).filter(Boolean).slice(0, 4),
             dim: (Array.isArray(m?.forgets) ? m.forgets : []).map(f => ({ who: cleanStr(f?.who, 60), level: f?.level === 'none' ? 'none' : 'partial', kept: naStr(f?.kept, 160) })).filter(f => f.who).slice(0, 4),
@@ -4052,7 +4055,7 @@ function sanitizeExtraction(raw, userText, assistantText, { memoryCap = 12 } = {
     }
     // 이번에 옛 비밀을 알게 된 사람 ([k1] 꼬리표) · 장면 카드 (이번 교환을 순서대로)
     out.learned = (Array.isArray(raw?.learned) ? raw.learned : [])
-        .map(o => ({ tag: String(o?.tag || '').trim().toLowerCase(), who: cleanStr(o?.who, 60), guess: o?.guess === true, said: cleanStr(o?.said, 120) }))
+        .map(o => ({ tag: tagOf(o?.tag), who: naStr(o?.who, 60), guess: o?.guess === true, said: cleanStr(o?.said, 120) }))
         .filter(o => /^k\d{1,2}$/.test(o.tag) && o.who).slice(0, 6);
     // 장소의 생김새 — 이름과 짧은 구절 몇 개 (없으면 null)
     out.place = (() => {
@@ -4074,7 +4077,7 @@ function sanitizeExtraction(raw, userText, assistantText, { memoryCap = 12 } = {
     out.settledOutcome = {};
     out.settledPledges = listOf(firstOf(raw, 'settled', 'resolved', 'closed'))
         .map(t => {
-            const tag = String((t && typeof t === 'object' ? t.tag : t) || '').trim().toLowerCase();
+            const tag = tagOf(t && typeof t === 'object' ? t.tag : t);
             const how = t && typeof t === 'object' ? cleanStr(t.how, 200) : '';
             const said = t && typeof t === 'object' ? cleanStr(t.said, 120) : '';
             const end = t && typeof t === 'object' ? normOutcome(t.outcome) : null; // 지킴 · 어김 · 없던 일 · 바뀜
@@ -4085,13 +4088,13 @@ function sanitizeExtraction(raw, userText, assistantText, { memoryCap = 12 } = {
         }).filter(Boolean).slice(0, 8);
     // 진전: 아직 열려 있지만 이번 교환에서 움직인 떡밥 — "지금은 어디까지 왔는지" 한 구절
     out.movedPledges = listOf(firstOf(raw, 'moved', 'progress'))
-        .map(t => ({ tag: String(t?.tag || '').trim().toLowerCase(), now: cleanStr(t?.now, 160), dueIn: parseDurationDays(t?.due) }))
+        .map(t => ({ tag: tagOf(t?.tag), now: cleanStr(t?.now, 160), dueIn: parseDurationDays(t?.due) }))
         .filter(t => /^p\d{1,2}$/.test(t.tag) && (t.now || t.dueIn > 0)).slice(0, 6);
 
     // 지나간 기억: 프롬프트에 준 [m1] 꼬리표 가운데 이번 교환으로 더는 맞지 않게 된 것.
     // "지금은 어떤지" 한 구절이 없는 항목은 받지 않는다 — 근거 없이 기억을 물리지 않는다.
     out.outdated = listOf(firstOf(raw, 'outdated', 'stale', 'obsolete'))
-        .map(o => ({ tag: String(o?.tag || '').trim().toLowerCase(), now: cleanStr(o?.now, 160), said: cleanStr(o?.said, 120) }))
+        .map(o => ({ tag: tagOf(o?.tag), now: cleanStr(o?.now, 160), said: cleanStr(o?.said, 120) }))
         .filter(o => /^m\d{1,2}$/.test(o.tag) && o.now).slice(0, 6);
 
     // 옛 기억에 붙일 단서 — [c1] 꼬리표별로
@@ -4119,7 +4122,7 @@ function sanitizeExtraction(raw, userText, assistantText, { memoryCap = 12 } = {
         const value = cleanStr(joinValue(firstOf(r, 'value', 'fact', 'text')), 200);
         if (!key || !value) continue;
         out.worldRules.push({
-            scope: RULE_SCOPES.includes(r?.scope) ? r.scope : 'session',
+            scope: RULE_SCOPES.includes(String(r?.scope || '').trim().toLowerCase()) ? String(r.scope).trim().toLowerCase() : 'session',
             scopeName: cleanStr(r?.scope_name, 60) || null,
             key, value,
         });
@@ -4139,7 +4142,7 @@ function sanitizeExtraction(raw, userText, assistantText, { memoryCap = 12 } = {
         if (normWhen(s?.when)) { out.offPresent = (out.offPresent || 0) + 1; continue; }
         out.entityStates.push({
             entity, slot, value,
-            claim: s?.claim === 'belief' ? 'belief' : 'objective',
+            claim: String(s?.claim || '').trim().toLowerCase() === 'belief' ? 'belief' : 'objective',
             owner: cleanStr(s?.owner, 60) || null,
             said: cleanStr(s?.said, 160),
         });
@@ -7030,7 +7033,7 @@ function looksBack(text) {
  * 말끝(-ㄹ래 · -줘)으로 가리던 것을 이것으로 바꿨다: 말끝으로 가리면 평서문("소파가 푹신하네")은 그대로 뚫리고,
  * 정작 떠올라야 할 것("복숭아 깎아 줄래?"의 알레르기, "문 잠그고 들어가자"의 금기)이 막혔다.
  */
-const INTIMATE_RE = /성기|음경|귀두|고환|사정했|사정하|사정시|사정을|사정 |정액|쿠퍼액|삽입|피스톤|추삽|구강성교|펠라|성교|성관계|섹스|자위|수음|애무|유두|젖꼭지|엉덩이|항문|후장|전립선|질내|질 안|보지|자지|발기|절정|오르가|신음|알몸|나체|속옷|브래지어|팬티|벗기|벗게|벗겨|핥|빨아|결박|\b(?:sex|cock|dick|penis|pussy|vagina|anal|orgasm|cum|came inside|ejaculat|blowjob|handjob|nipple|naked|nude|underwear|panties|thrust|moan|masturbat|erection|foreplay)\w*|セックス|性器|射精|挿入|愛撫|乳首|喘|全裸|下着|絶頂|自慰|勃起|性交|阴茎|射精|插入|爱抚|乳头|呻吟|裸体|内衣|高潮|自慰|勃起/i;
+const INTIMATE_RE = /성기|음경|귀두|고환|사정했|사정할|사정하[고며려자]|사정시|사정감|정액|쿠퍼액|삽입|피스톤|추삽|구강성교|펠라|성교|성관계|섹스|자위|수음|애무|유두|젖꼭지|엉덩이|항문|후장|전립선|질내|질 안|(?<![가-힣])(?:보지|자지)[가를에는도의로이]?(?![가-힣])(?!\s*(?:못|않|말|마))|발기|절정|오르가|신음|알몸|나체|속옷|브래지어|팬티|벗기|벗게|벗겨|핥|빨아(?:들|올|당|댔|대[며고는])|결박|\b(?:sex|cock|dick|penis|pussy|vagina|anal|orgasm|cum|came inside|ejaculat|blowjob|handjob|nipple|naked|nude|underwear|panties|thrust|moan|masturbat|erection|foreplay)\w*|セックス|性器|射精|挿入|愛撫|乳首|喘|全裸|下着|絶頂|自慰|勃起|性交|阴茎|射精|插入|爱抚|乳头|呻吟|裸体|内衣|高潮|自慰|勃起/i;
 // 어느 글에나 나오는 풀이말 줄기 — 이것이 맞았다고 내용이 맞은 것은 아니다
 const COMMON_VERB_STEM = new Set(['하', '되', '있', '없', '이', '아니', '가', '오', '보', '주', '받', '같', '말하', '알', '모르', '싶', '않', '못하', '나', '내', '두', '놓', '지', '들', '만들', '생기', '나오', '들어가', '나가', '보이', '대하', '위하', '그러', '이러', '어떻', '그렇', '좋', '싫', '크', '작', '많', '적']);
 // 옛일을 짚는 말씨 — "했던 · 줬었는데 · 그랬잖아 · 아직도 · 생각나". 눈앞의 것을 말한 낱말이라도 이런 말이면 옛 장면을 찾는 것이다
@@ -7836,8 +7839,9 @@ function visibleFrom(store = getStore()) {
     const recent = chat.length - Math.max(24, (Number(settings.preserveRecent) || 0) + 2);
     const fit = fitsContextFrom();
     // 숨김을 켰어도 답이 수십 개 쌓이기 전에는 아무것도 숨기지 않는다 — 그동안은 원문이 전부 보인다
-    if (settings.autoHide) return Math.max(autoHideEnd(store) + 1, fit == null ? recent : Math.min(recent, fit));
-    return fit == null ? chat.length - 24 : Math.min(chat.length - 24, fit);
+    // 컨텍스트에 들어가는 첫 메시지를 알면 그것이 기준이다 — 창이 작아 최근 24개도 다 못 들어가는데 24개가 보인다고 치면, 잘려 나간 구간이 요약 · 회상에서도 빠져 통째로 빈다
+    if (settings.autoHide) return Math.max(autoHideEnd(store) + 1, fit == null ? recent : fit);
+    return fit == null ? chat.length - 24 : fit;
 }
 
 /**
@@ -8998,7 +9002,8 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
                 // 낱말 겹침은 틀만 같은 기억(거의 같은 글)을 가릴 때만 — 같은 사람 이야기라 이름이 겹치는 것까지 닮음으로 치면 그 사람의 다른 기억이 밀려난다
                 const cs = cosine(c.vec, s.vec), ts = tokenSim(c.m.id, s.m.id);
                 const sim = ts >= 0.5 ? Math.max(cs, ts) : cs;
-                maxSim = Math.max(maxSim, sim);
+                // 화면에 보여 싣지 않을 기억과 닮았다고 깎지 않는다 — 지금 장면이 옛일을 다시 꺼냈을 때 정작 그 옛 기억이 밀려났다
+                if (!stillSeen(s.m)) maxSim = Math.max(maxSim, sim);
                 // 같은 턴의 사실상 동일한 기억(원문 에피소드 vs 사서의 사건 기억)은 하나만 싣는다
                 if (s.m.turnIndex === c.m.turnIndex && sim > 0.82) { sameTurnDupe = true; break; }
                 // 턴 기록에서 만든 기억(episode_raw)과 사서가 따로 적은 기억은 같은 일을 말만 바꿔 적는다 — 벡터로는 덜 닮아 보여 둘 다 실리고 자리를 두 칸 썼다
@@ -9018,11 +9023,13 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
         turnCount[picked.m.turnIndex] = (turnCount[picked.m.turnIndex] || 0) + 1;
     }
     // 또렷이 맞은 기억이 있으면, 그에 한참 못 미치는 군더더기(이름만 겹친 기억 등)는 자리가 남아도 싣지 않는다
-    const lead = selected[0]?.score || 0;
+    // 기준은 실을 기억 가운데 으뜸 — 화면에 보여 어차피 빼는 기억이 기준이 되면, 그 장면 낱말과 꼭 맞는 그 점수에 눌려 화면 밖 옛 기억이 다 잘린다
+    const leadAt = selected.findIndex(c => !stillSeen(c.m));
+    const lead = leadAt >= 0 ? selected[leadAt].score : 0;
     if (lead >= 0.5) {
-        for (let i = selected.length - 1; i >= 1; i--) {
+        for (let i = selected.length - 1; i > leadAt; i--) {
             const c = selected[i];
-            if (c.state || c.linked || c.lastingKeep) continue;
+            if (c.state || c.linked || c.lastingKeep || stillSeen(c.m)) continue;
             const cut = lead * (c.topicHit ? 0.42 : RECALL_KEEP_RATIO);
             if (c.score < cut) selected.splice(i, 1);
         }

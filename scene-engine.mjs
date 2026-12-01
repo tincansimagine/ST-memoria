@@ -16,8 +16,8 @@
 
 const EMOJI_RX = /[\p{Extended_Pictographic}️‍]/gu;
 const CLOCK_RX = /(?:\d{1,2}\s*[:：]\s*\d{2})|(?:오전|오후|새벽|아침|낮|점심|저녁|밤|자정|정오)\s*\d{0,2}\s*시?|\b\d{1,2}\s*(?:am|pm)\b|\d{1,2}\s*시(?:\s*\d{1,2}\s*분)?/i;
-const DATE_RX = /\d{1,4}\s*년|\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,2}\s*일\s*째|\b(?:day|d)\s*[-#]?\s*\d+\b|\d{4}[-./]\d{1,2}[-./]\d{1,2}|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}\b|\(\s*[월화수목금토일]\s*\)|[월화수목금토일]요일/i;
-const WEATHER_RX = /-?\d{1,2}\s*(?:°|℃|도\b)|맑음|흐림|비\b|눈\b|눈발|안개|소나기|폭우|폭설|바람|구름|쌀쌀|무더|sunny|cloudy|rain|snow|fog|storm|clear|overcast/i;
+const DATE_RX = /\d{1,4}\s*년|\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,3}\s*일\s*(?:째|차)|\b(?:day|d)\s*[-#]?\s*\d+\b|\d{4}[-./]\d{1,2}[-./]\d{1,2}|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}\b|\(\s*[월화수목금토일]\s*\)|[월화수목금토일]요일/i;
+const WEATHER_RX = /-?\d{1,2}\s*(?:°|℃|도(?![가-힣]))|맑음|흐림|(?<![가-힣])(?:비|눈)(?![가-힣])|눈발|안개|소나기|폭우|폭설|바람|구름|쌀쌀|무더|sunny|cloudy|rain|snow|fog|storm|clear|overcast/i;
 const PLACE_RX = /→|->|⇒|➡|📍|🏠|🏰|🗺/;
 const LABEL_RX = /^[>*_\-•·|\s]*(?:[\p{Extended_Pictographic}️‍]\s*)*([^:：\n]{1,14})\s*[:：]\s*(.+)$/u;
 const LABEL_KINDS = [

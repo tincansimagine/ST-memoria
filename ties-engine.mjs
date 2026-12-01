@@ -286,8 +286,9 @@ export function standingRows(pivots, bonds, inScene, key = norm, max = 3) {
   for (const p of pivots || []) {
     if (!HEARTFELT.has(p.way) || !p.with || !p.now || !inScene(p.who) || !inScene(p.with)) continue;
     const k = pair(p.who, p.with), old = rows.get(k), turn = p.turn ?? -1;
-    if (old?.now && (old.turn ?? -1) > turn) continue;
-    rows.set(k, { from: old?.from || p.who, to: old?.to || p.with, read: old?.read || {}, way: p.way, was: p.was || '', now: p.now, why: p.why || '', turn: Math.max(turn, old?.turn ?? -1) });
+    // 전환점끼리만 견준다 — 인연 읽기의 턴(old.turn)과 섞어 견주면 첫 전환점이 그 턴을 물려받아, 뒤에 오는 더 새 전환점이 밀려난다
+    if (old?.now && (old.pt ?? -1) > turn) continue;
+    rows.set(k, { from: old?.from || p.who, to: old?.to || p.with, read: old?.read || {}, way: p.way, was: p.was || '', now: p.now, why: p.why || '', pt: turn, turn: Math.max(turn, old?.turn ?? -1) });
   }
   return [...rows.values()].sort((a, b) => b.turn - a.turn || a.from.localeCompare(b.from) || a.to.localeCompare(b.to)).slice(0, Math.max(0, max));
 }
