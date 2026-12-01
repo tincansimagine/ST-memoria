@@ -110,12 +110,30 @@ export function phraseStem(word) {
  * "고양이를" · "고양이가" · "고양이"가 모두 같은 줄기가 된다 (한 번만 떼면 "고양이를"은 "고양이", "고양이"는 "고양"이 되어 어긋난다).
  * 한 글자 이름은 줄기로 남기지 않는다 — 그런 이름은 인물 이름 축이 따로 맞춘다.
  */
+/*
+ * 받침에 맞는 조사인가 — "은 · 을 · 이 · 과 · 으로 · 이랑 · 이야…"는 받침 뒤에만, "는 · 를 · 가 · 와 · 랑 · 야 · 라고…"는 받침 없는 글자 뒤에만 온다.
+ * 이것을 안 보면 낱말 끝 글자가 조사로 잘린다 ("사과" → 사, "바다" → 바, "아이" → 아) — 잘린 한 글자가 딴 낱말의 줄기와 겹친다
+ */
+const TAIL_NEEDS_JONG = new Set(['은', '을', '이', '과', '으로', '이랑', '이야', '이다', '이란', '이라는', '이라고', '이에요', '이었지', '이었어', '으로부터', '다']);
+const TAIL_NEEDS_OPEN = new Set(['는', '를', '가', '와', '랑', '야', '라는', '라고', '예요', '였지', '였어']);
+function tailFits(stem, tail) {
+    const c = stem.charCodeAt(stem.length - 1) - 0xAC00;
+    if (c < 0 || c >= 11172) return true;
+    const jong = c % 28;
+    if (TAIL_NEEDS_JONG.has(tail)) return jong !== 0;
+    if (TAIL_NEEDS_OPEN.has(tail)) return jong === 0;
+    if (tail === '로') return (jong === 0 || jong === 8) && !stem.endsWith('으');   // "집으로"의 "로"만 떼어 "집으"를 남기지 않는다
+    return true;
+}
+
 export function wordStem(word) {
     let w = String(word || '').toLowerCase();
     if (!/^[가-힣]{3,}$/.test(w)) return w;
+    let ones = 0;
     for (let guard = 0; guard < 3; guard++) {
-        const p = KO_PARTICLES.find(x => w.endsWith(x) && [...w].length - x.length >= 2);
+        const p = KO_PARTICLES.find(x => w.endsWith(x) && [...w].length - x.length >= 2 && tailFits(w.slice(0, -x.length), x) && !(x.length === 1 && ones));
         if (!p) break;
+        if (p.length === 1) ones++;
         w = w.slice(0, -p.length);
     }
     return w;
@@ -126,9 +144,12 @@ const LOOSE_TAILS = ['이었지', '이었어', '이에요', '에게서', '한테
 export function looseStem(word) {
     let w = String(word || '').toLowerCase();
     if (!/^[가-힣]{2,}$/.test(w)) return w;
+    let ones = 0;
     for (let guard = 0; guard < 3; guard++) {
-        const p = LOOSE_TAILS.find(x => w.endsWith(x) && [...w].length - x.length >= 1);
+        // 한 글자 조사는 한 번만 뗀다 — 거듭 떼면 낱말의 끝 글자까지 나간다 ("고양이를" → 고양이 → 고양)
+        const p = LOOSE_TAILS.find(x => w.endsWith(x) && [...w].length - x.length >= 1 && tailFits(w.slice(0, -x.length), x) && !(x.length === 1 && ones));
         if (!p) break;
+        if (p.length === 1) ones++;
         w = w.slice(0, -p.length);
     }
     // 높임 "님"은 뜻을 바꾸지 않는다 — "편집장님 · 선배님 · 사장님"은 "편집장 · 선배 · 사장"과 같은 사람이다 (손님 · 스님 같은 두 글자 말은 그대로)
@@ -294,9 +315,13 @@ export function wordsOf(text) {
     return out;
 }
 /** 일본어 한자 + 히라가나 꼴의 한자 뿌리 ("隠し · 隠す" → 隠) 및 표기유레 정규화 (リンゴ=りんご · コンピューター=コンピュータ · ヴァイオリン=バイオリン) */
+const ZH_FUSED = new Set(['为了', '除了', '不过', '经过', '通过', '难过', '罢了', '算了', '极了', '完了', '好了', '对了', '太过', '超过', '记住', '站住', '忍不住', '看着', '跟着', '接着', '随着', '沿着', '朝着', '顺着']);
 export function jaStems(word) {
     const s = String(word || '');
     const out = [];
+    // 중국어: 한두 글자 동사에 붙은 了 · 着 · 过 · 完 · 掉 · 住 를 뗀다 ("哭了" → 哭) — 낱말 가르기가 이 둘을 한 덩이로 내놓아 뜻이 같은 말끼리 못 만났다
+    const zh = /^(\p{Script=Han}{1,2})[了着过完掉住]$/u.exec(s);
+    if (zh && !ZH_FUSED.has(s)) out.push(zh[1]);
     const m = s.match(/^(\p{Script=Han}{1,3})\p{Script=Hiragana}{1,2}$/u);
     if (m) out.push(m[1]);
     if (/[\u30A1-\u30FC]/.test(s)) {
@@ -381,6 +406,11 @@ export function enStop(w) { return EN_STOP.has(w); }
  * 반환: 낱말 자신과 다른 후보들 (없으면 빈 배열)
  */
 const HANGUL0 = 0xAC00;
+const FUSE_CHO = new Set([...'쳐셔져려겨켜혀펴텨춰꿔눠줘둬뤄숴']);
+const EU_DROP = new Set([...'파빠퍼뻐']);
+const FUSE_NOUNS = new Set(['배려', '염려', '격려', '고려', '장려', '독려', '우려', '심려', '아빠', '오빠', '양파', '대파', '소파', '스파', '좌파', '우파', '종파', '전파', '음파', '뇌파', '간파', '돌파', '격파', '아파트']);
+const UN_NOUNS = new Set(['행운', '기운', '불운', '비운', '천운', '악운', '가운', '서운', '겨울', '거울', '서울', '방울', '저울', '개울', '여울', '구울']);
+const L_DROP = new Map([['사', '살'], ['아', '알'], ['우', '울'], ['여', '열'], ['파', '팔'], ['만드', '만들'], ['노', '놀'], ['드', '들'], ['거', '걸'], ['미', '밀'], ['다', '달'], ['머', '멀'], ['주', '줄'], ['느', '늘'], ['부', '불'], ['무', '물'], ['끄', '끌'], ['떠', '떨'], ['푸', '풀'], ['버', '벌'], ['나', '날'], ['도', '돌'], ['조', '졸'], ['비', '빌'], ['터', '털'], ['흔드', '흔들'], ['이끄', '이끌'], ['매다', '매달'], ['시드', '시들']]);
 const sylOf = (ch) => { const c = ch.charCodeAt(0) - HANGUL0; return c >= 0 && c < 11172 ? { cho: Math.floor(c / 588), jung: Math.floor((c % 588) / 28), jong: c % 28 } : null; };
 const sylMake = (cho, jung, jong = 0) => String.fromCharCode(HANGUL0 + (cho * 21 + jung) * 28 + jong);
 // 과거 표지(받침 ㅆ) 뒤에 오는 어미 — 긴 것부터
@@ -519,6 +549,23 @@ export function verbStems(word) {
         const yang = h && (h.jung === 0 || h.jung === 8); // ㅏ · ㅗ 양성모음은 '-라', 음성모음은 '-러'
         if (h && h.jong === 8 && (rl[2] === '라' ? yang : !yang)) light(rl[1].slice(0, -1) + sylMake(h.cho, h.jung, 0) + '르');
     }
+    {
+        // 모음이 줄어든 이음꼴 ("다쳐서" → 다치, "마셔" → 마시, "가져" → 가지, "바꿔" → 바꾸, "나눠서" → 나누) — 지난 일 꼴에서만 풀던 것
+        const fu = w.match(/^(.+)(?:서|도|야|요)?$/), body = w.replace(/(?:서|도|야|요)$/, '');
+        const tail = body.slice(-1), tj = sylOf(tail);
+        if (fu && [...body].length >= 2 && tj && tj.jong === 0 && !FUSE_NOUNS.has(body) && !/[하으]려$/.test(body)) {
+            const to = { 6: 20, 14: 13, 9: 8 }[tj.jung];
+            if (to !== undefined && FUSE_CHO.has(tail)) light(body.slice(0, -1) + sylMake(tj.cho, to));
+            // ㅡ 탈락 ("아파" → 아프, "바빠서" → 바쁘, "슬퍼" → 슬프, "기뻐" → 기쁘, "배고파" → 배고프)
+            if (EU_DROP.has(tail)) light(body.slice(0, -1) + sylMake(tj.cho, 18));
+        }
+        // ㅂ 불규칙 꾸밈꼴 ("추운 · 추울" → 춥, "무서운" → 무섭, "어려운" → 어렵, "가까운" → 가깝)
+        const bn = w.match(/^(.+)[운울]$/);
+        if (bn && !UN_NOUNS.has(w)) { const h = sylOf(bn[1].slice(-1)); if (h && h.jong === 0 && h.jung !== 20) add(bn[1].slice(0, -1) + sylMake(h.cho, h.jung, 17)); }
+        // ㄹ 탈락 ("사는 · 아는 · 우는 · 만드는 · 파는" → 살 · 알 · 울 · 만들 · 팔) — 받침 없는 이름씨에 "는"이 붙은 것과 꼴이 같아, 자주 쓰는 ㄹ 용언만
+        const rd = w.match(/^(.+)(?:는|니|세요|시는|신|십니다)$/);
+        if (rd && L_DROP.has(rd[1])) add(L_DROP.get(rd[1]));
+    }
     // 맨 "-ㄴ다" ("지낸다" · "흥얼거린다" · "한다") 및 1~2음절 원형 "-다" ("걷다 · 듣다 · 돕다 · 짓다 · 붓다 · 열다 · 숨다")
     if (w.endsWith('다') && w.length >= 2) {
         const r = w.slice(0, -1), j = sylOf(r.slice(-1));
@@ -537,30 +584,30 @@ export function verbStems(word) {
  * 일본어 · 중국어는 쪼갠 낱말(喧嘩 · 争吵)과 뜻이 좁은 한 글자(隠 · 逃 · 偷 · 哭)로 넣는다. 과장 표현에 잘 쓰이는 한 글자(死 · 碎)와 두 말에서 뜻이 갈리는 글자(欠)는 넣지 않는다.
  */
 const CONCEPT_TERMS = {
-    fight: ['싸우', '싸움', '다투', '다툼', '말다툼', '말싸움', '언쟁', '실랑이', '몸싸움', '시비', 'fight', 'argu', 'quarrel', '喧嘩', '口論', '言い争', '揉め', '争吵', '吵架', '争执', '吵'],
-    music: ['노래', '자장가', '흥얼', '콧노래', '멜로디', '선율', '가락', '휘파람', '연주', 'song', 'sang', 'hum', 'humm', 'lullab', 'melod', '歌', '子守唄', '鼻歌', 'メロディ', '演奏', '唱歌', '歌曲', '摇篮曲', '哼', '旋律'],
-    fond: ['좋아하', '짝사랑', '호감', '설레', '반하', '연모', '사모', '사랑하', 'crush', 'fond', '好き', '片思い', '惚れ', '喜欢', '暗恋', '心动'],
+    fight: ['싸우', '싸움', '다투', '다툼', '말다툼', '말싸움', '언쟁', '실랑이', '몸싸움', '시비', 'fight', 'argu', 'quarrel', '喧嘩', '口論', '争', '揉', '争吵', '吵架', '争执', '吵'],
+    music: ['노래', '자장가', '흥얼', '콧노래', '멜로디', '선율', '가락', '휘파람', '연주', 'song', 'sang', '=hum', '=humming', '=hummed', 'lullab', 'melod', '歌', '子守唄', '鼻歌', 'メロディ', '演奏', '唱歌', '歌曲', '摇篮曲', '旋律', '=piano', '피아노', '바이올린', '=violin', '=guitar'],
+    fond: ['좋아하', '짝사랑', '호감', '설레', '반하', '연모', '사모', '사랑하', 'crush', 'fond', '好き', '片思い', '惚', '喜欢', '暗恋', '心动', '动心'],
     dislike: ['싫어하', '미워하', '질색', '혐오', '꺼리', 'hate', 'dislik', 'loath'],
     debt: ['빚', '채무', '빌리', '갚', '외상', '이자', 'debt', 'owe', 'loan', '借金', '欠债', '欠钱', '债', '借钱'],
-    fear: ['무섭', '무서워', '두렵', '두려', '공포', '겁', '떨리', '악몽', '트라우마', 'afraid', 'fear', 'scare', 'terrif', 'nightmare', '怖', '恐怖', '怯え', '悪夢', '害怕', '恐惧', '噩梦', '怕'],
-    hurt: ['흉터', '상처', '다치', '부상', '화상', 'scar', 'wound', 'injur', 'hurt', '怪我', '火傷', '負傷', '受伤', '伤口', '伤疤', '烫伤'],
+    fear: ['무섭', '무서워', '두렵', '두려', '공포', '겁', '악몽', '트라우마', 'afraid', 'fear', 'scare', 'terrif', 'nightmare', '怖', '恐怖', '怯', '悪夢', '害怕', '恐惧', '噩梦', '怕'],
+    hurt: ['흉터', '상처', '다치', '부상', '화상', '=scar', '=scarred', 'wound', 'injur', 'hurt', '怪我', '火傷', '負傷', '受伤', '伤口', '伤疤', '烫伤'],
     drink: ['마시', '홍차', '커피', '우유', '음료', 'drink', 'tea', 'coffee', '飲', '喝'],
     alcohol: ['술', '소주', '맥주', '와인', '위스키', '막걸리', '칵테일', '회식', '술자리', '음주', '알코올', '과음', '숙취', '취하', '술을', '술이', '술은', '술도', '술만', 'alcohol', 'whiskey', 'whisky', 'beer', 'wine', 'liquor', 'vodka', 'drunk', 'お酒', '飲酒', '酔い', '酒', '喝酒', '醉'],
-    dwell: ['지내', '머물', '머무르', '거처', '숙소', '묵', '살아', '살고', '살던', '살았', '살다', '이사', '거주', 'lodg', 'live', 'lived', 'living', 'reside', '住', '暮ら', '居住', '搬家'],
-    gift: ['선물', '건네', '맡기', '증표', 'gift'],
-    vow: ['약속', '맹세', '서약', '다짐', '기약', 'promis', 'vow', 'swor', 'swear', 'oath', '約束', '誓', '约定', '承诺', '发誓'],
+    dwell: ['지내', '머물', '머무르', '거처', '숙소', '묵', '살아', '살고', '살던', '살았', '살다', '이사', '거주', 'lodg', '=lived', 'reside', '住', '暮ら', '居住', '搬家'],
+    gift: ['선물', '증표', 'gift'],
+    vow: ['약속', '맹세', '서약', '다짐', '기약', 'promis', 'vow', '=swear', '=swore', '=sworn', 'oath', '約束', '誓', '约定', '承诺', '发誓'],
     secret: ['비밀', '숨기', '감추', '몰래', '들키', 'secret', 'hide', 'hid', 'conceal', '秘密', '隠', '内緒', '藏', '隐瞒', '偷偷'],
     lie: ['거짓말', '거짓', '속이', 'liar', 'lied', 'deceiv', '嘘', '騙', '撒谎', '谎', '骗'],
     death: ['죽', '죽음', '사망', '숨졌', '숨진', '목숨', 'die', 'dead', 'death', 'kill', '死ん', '亡くな', '去世', '死亡', '身亡', '遇害'],
     kiss: ['키스', '입맞추', '입맞춤', '뽀뽀', 'kiss'],
-    cry: ['울', '눈물', '흐느끼', '훌쩍', 'cry', 'cried', 'tear', 'sob', '泣', '涙', '哭', '眼泪', '流泪'],
+    cry: ['울', '눈물', '흐느끼', '훌쩍', 'cry', 'cried', '=tears', '=tearful', '=teary', 'sob', '泣', '涙', '哭', '眼泪', '流泪'],
     anger: ['화내', '화나', '분노', '짜증', '격분', 'angry', 'anger', 'furious', 'rage', '怒', '激怒', '生气', '愤怒', '发火'],
     part: ['떠나', '작별', '이별', '헤어지', 'farewell', 'goodbye'],
     meet: ['만나', '만남', '재회', '마주치', 'meet', 'met', 'reunit'],
-    break: ['깨뜨리', '깨지', '깨져', '깨졌', '부수', '부서지', '부서져', '망가지', '망가져', '박살', 'smash', 'shatter', 'break', 'broke', '壊', '砕', '破損', '割れ', '打碎', '摔碎', '打破', '砸'],
+    break: ['깨뜨리', '깨지', '깨져', '깨졌', '=부수', '=부숴', '부서지', '부서져', '망가지', '망가져', '박살', 'smash', 'shatter', 'break', 'broke', '壊', '砕', '破損', '割れ', '打碎', '摔碎', '打破', '砸'],
     seafood: ['해산물', '해물', '갑각류', '새우', '대하', '꽃게', '대게', '킹크랩', '조개', '오징어', '문어', '낙지', '전복', '가리비', '홍합', '랍스터', '바닷가재', '생선', '횟집', '어패류', '초밥', 'seafood', 'shellfish', 'shrimp', 'prawn', 'lobster', 'crab', 'clam', 'oyster', 'mussel', 'squid', 'octopus', '海鮮', '海老', 'エビ', '蟹', '牡蠣', '海鲜', '虾', '螃蟹', '龙虾', '扇贝'],
     caffeine: ['커피', '카페인', '에스프레소', '아메리카노', '라떼', '카푸치노', '모카', '원두', 'coffee', 'caffeine', 'espresso', 'americano', 'latte', 'コーヒー', 'カフェイン', '咖啡', '咖啡因'],
-    cook: ['요리', '음식', '수프', '스튜', '국물', '끓이', '볶', '반찬', '레시피', 'cook', 'soup', 'stew', 'meal', 'bake', '料理', '做饭', '煮', '汤'],
+    cook: ['요리', '수프', '스튜', '국물', '끓이', '볶', '반찬', '레시피', 'cook', 'soup', 'stew', 'bake', '料理', '做饭', '煮', '汤'],
     vessel: ['돛단배', '범선', '선박', '보트', '요트', '나룻배', '함선', '군함', '갑판', '항해', '유람선', '여객선', '페리', '배멀미', '뱃멀미', 'boat', 'sail', 'vessel', 'ferry', 'cruise', 'seasick', 'フェリー', '船酔い', '遊覧船', '晕船', '渡轮'],
     escape: ['도망', '달아나', '도주', '탈출', '탈옥', '도피', '쫓기', 'flee', 'fled', 'escap', '逃', '脱出', '逃走', '逃跑', '逃脱'],
     sick: ['열병', '병들', '앓', '감기', '고열', '기침', '몸살', '병상', 'sick', 'fever', 'illness'],
@@ -568,7 +615,7 @@ const CONCEPT_TERMS = {
     poison: ['독초', '독약', '독살', '맹독', '독침', 'poison', 'venom', 'toxin'],
     combat: ['결투', '전투', '교전', '습격', '매복', '검술', 'duel', 'battle', 'ambush', 'combat'],
     weapon: ['장검', '단검', '검집', '칼날', '단도', '목검', '화살', '권총', '총알', 'sword', 'dagger', 'blade', 'pistol'],
-    magic: ['마법', '마력', '저주', '결계', '마도서', '주술', 'magic', 'spell', 'curse'],
+    magic: ['마법', '마력', '저주', '결계', '마도서', '주술', 'magic', '=spell', '=spells', '=spellbook', 'curse'],
     betray: ['배신', '배반', '밀고', '첩자', '스파이', '내통', 'betray', 'traitor'],
     forgive: ['사과하', '용서', '화해', '뉘우치', '참회', 'forgiv', 'apolog', 'reconcil', '謝', '許', '謝罪', '道歉', '原谅'],
     confess: ['고백', '청혼', '프로포즈', '구혼', 'confess', 'propos'],
@@ -577,17 +624,17 @@ const CONCEPT_TERMS = {
     steal: ['훔치', '도둑', '소매치기', '절도', '약탈', 'steal', 'stole', 'thief', '盗', '泥棒', '偷', '小偷', '扒手'],
     prison: ['감옥', '감금', '결박', '수갑', '족쇄', '포박', '지하감옥', 'prison', 'captiv', 'shackl', '牢', '地下牢', '監禁', '投獄', '监狱', '地牢', '关押'],
     sleep: ['불면', '잠들', '선잠', '숙면', '졸리', '낮잠', 'insomnia', 'asleep', 'nap'],
-    letter: ['편지', '서신', '쪽지', '전보', '봉투', '답장', '유서', 'envelop'],
-    jewelry: ['반지', '은반지', '금반지', '목걸이', '팔찌', '귀걸이', '브로치', '펜던트', 'necklac', 'pendant'],
-    money: ['금화', '은화', '동전', '지폐', '현상금', '몸값', '전당포', '흥정', 'coin', 'bounty', 'ransom'],
+    letter: ['편지', '서신', '쪽지', '전보', '봉투', '답장', '유서', '=envelope', '=envelop', '일기장', '=diary', '=letter', '=letters'],
+    jewelry: ['=반지', '결혼반지', '약혼반지', '커플링', '은반지', '금반지', '목걸이', '팔찌', '귀걸이', '브로치', '펜던트', 'necklac', 'pendant', '=bracelet', '=earring'],
+    money: ['금화', '은화', '동전', '지폐', '현상금', '몸값', '전당포', '흥정', '=coin', 'bounty', 'ransom', '월세', '전세금'],
     storm: ['천둥', '번개', '벼락', '폭풍', '태풍', '폭설', '우박', 'thunder', 'lightn', 'storm'],
-    fire: ['화재', '불길', '불타', '불꽃', '모닥불', '캠프파이어', '불멍', '화염', '화로', '불씨', '방화', '잿더미', '전소', 'arson', 'blaze', 'campfire', 'bonfire', 'flame', '炎', '焚き火', '火事', '火焰', '篝火', '火灾'],
-    water: ['수영', '익사', '잠수', '깊은물', '물속', '바닷가', '바다', '호수', '강물', 'swim', 'drown', 'dive', '泳', '溺', '游泳', '溺水'],
-    height: ['고소공포', '전망대', '절벽', '낭떠러지', '추락', 'acrophobia', 'cliff', 'ledge', '高所', '崖', '悬崖'],
+    fire: ['화재', '불길', '불타', '불꽃', '모닥불', '캠프파이어', '불멍', '화염', '화로', '불씨', '=방화', '방화범', '잿더미', '전소', 'arson', '=blaze', 'campfire', 'bonfire', 'flame', '炎', '焚き火', '火事', '火焰', '篝火', '火灾', '=burn', '=burned', '=burnt', '화상'],
+    water: ['수영', '익사', '잠수', '깊은물', '물속', '바닷가', '바다', '호수', '강물', 'swim', 'drown', '=dive', '泳', '溺', '游泳', '溺水'],
+    height: ['고소공포', '전망대', '절벽', '낭떠러지', '추락', 'acrophobia', 'cliff', '=ledge', '高所', '崖', '悬崖'],
     allergy: ['알레르기', '알러지', '두드러기', 'allergy', 'allergic', 'hives', 'アレルギー', '过敏'],
     peach: ['복숭아', '백도', 'peach', '桃', '桃子'],
     nuts: ['땅콩', '견과', '아몬드', '호두', '피스타치오', '캐슈넛', 'peanut', 'almond', 'walnut', 'hazelnut', 'ピーナッツ', 'ナッツ', '花生', '坚果'],
-    pollen: ['꽃가루', '화분증', '벚꽃', '개나리', '진달래', '꽃밭', 'pollen', 'sakura', 'cherry blossom', '花粉', '桜', '樱花'],
+    pollen: ['꽃가루', '화분증', '벚꽃', '개나리', '진달래', '꽃밭', 'pollen', 'sakura', '=blossom', '=blossoms', '花粉', '桜', '樱花'],
     dog: ['강아지', '반려견', '유기견', '애견', '멍멍', '견공', 'puppy', 'dog', 'hound', '犬', '子犬', '狗', '小狗'],
     cat: ['고양이', '길고양이', '길냥', '냥이', '반려묘', 'kitten', 'cat', '猫', '小猫'],
     bug: ['벌레', '곤충', '거미', '바퀴벌레', '나방', '지네', 'bug', 'insect', 'spider', 'cockroach', '虫', '蜘蛛', 'ゴキブリ', '虫子', '蟑螂'],
@@ -595,16 +642,18 @@ const CONCEPT_TERMS = {
     blood: ['선혈', '출혈', '유혈', '피투성이', '코피', '피가', '피를', '베였', '베여', 'blood', 'bleed', 'bled', 'hematophob', '血', '出血', '流血'],
     meat_veg: ['삼겹살', '스테이크', '소고기', '돼지고기', '갈비', '불고기', '육류', '채식', '비건', '베지테리언', 'steak', 'pork', 'beef', 'meat', 'vegan', 'vegetarian', '肉', 'ステーキ', '焼肉', 'ベジタリアン', '素食', '烤肉'],
     sweet: ['설탕', '시럽', '바닐라', '카라멜', '단맛', 'sugary', 'vanilla', 'caramel', 'バニラ', '香草'],   // '달콤 · sweet · 甘い · 甜'은 빼 둔다 — "달콤한 목소리 · sweetheart"처럼 맛이 아닌 데 더 자주 쓰인다
-    dance: ['춤', '춤추', '무도회', '왈츠', '연회', 'dance', 'waltz', 'ballroom'],
-    funeral: ['무덤', '묘지', '묘비', '장례', '추모', '영정', 'tomb', 'funeral', 'graveyard'],
+    dance: ['춤', '춤추', '무도회', '왈츠', '=연회', '연회장', 'dance', 'waltz', 'ballroom'],
+    funeral: ['=무덤', '묘지', '묘비', '장례', '추모', '영정', '=tomb', '=tombstone', 'funeral', 'graveyard'],
 };
 const CONCEPT_EXACT = new Map(), CONCEPT_PREFIX = new Map();
 for (const [key, terms] of Object.entries(CONCEPT_TERMS)) {
     for (const t of terms) {
-        const short = [...t].length < 2 || /^[a-z]{1,3}$/.test(t);
-        const bag = short ? CONCEPT_EXACT : CONCEPT_PREFIX, k = short ? t : t.slice(0, 2);
+        // "=낱말"은 그 낱말과 꼭 같을 때만 — 앞머리만 같은 딴 낱말(scar ↔ scarf · scared, 반지 ↔ 반지하, 무덤 ↔ 무덤덤)을 끌어오지 않게. 줄기를 미리 뽑아 넣으니 활용 · 복수는 그대로 잡힌다
+        const exact = t.startsWith('='), w = exact ? t.slice(1) : t;
+        const short = exact || [...w].length < 2 || /^[a-z]{1,3}$/.test(w);
+        const bag = short ? CONCEPT_EXACT : CONCEPT_PREFIX, k = short ? w : w.slice(0, 2);
         if (!bag.has(k)) bag.set(k, []);
-        bag.get(k).push(short ? key : [t, key]);
+        bag.get(k).push(short ? key : [w, key]);
     }
 }
 /** 줄기 모음에 든 개념 묶음 조각 ("~c:fight" …) */
