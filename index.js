@@ -6907,26 +6907,24 @@ function commonVerbForm(t) {
 /** 뜻보다 문법 구실을 하는 이름씨 — 드문 낱말로 치지 않는다 ("나올 동안 · 하나 꺼내") */
 const FUNC_NOUN = new Set(['동안', '하나', '둘', '잠깐', '잠시', '정도', '때문', '다음', '이후', '이전', '도중', '가운데', '대신', '만큼', '대로', '쪽', '번', '조금', '약간', '그냥', '일단', '우선', '먼저', '나중', '금방', '방금', '아까', '이따']);
 
-/** 지금 하자는 말 · 해 달라는 말인가 — 권하기(-ㄹ래 · -ㄹ까 · -자), 부탁(-줘 · -줄래), 하겠다는 말(-ㄹ게). 옛일을 짚거나(했던 · 또 · 다시) 사실을 묻는 말(왜 · 언제 · 얼마)은 아니다 */
-function isNowTalk(text) {
+/** 지난 일을 돌아보는 말끝인가 — "뺏어 갔을 때 · 울었던 · 그랬잖아 · 먹었는데". 방금 일("흘렸어 · 말랐어")은 치지 않는다 */
+function looksBack(text) {
     const t = String(text || '');
-    if (!t.trim() || SAID_BEFORE_RE.test(t) || PAST_QUERY_RE.test(t)) return false;
-    if (/(?:^|[^가-힣])(?:또|다시|저번|지난|왜|언제|어디서|누가|누구|얼마|몇|어떻게\s*됐|뭐였|뭐라고\s*했)/.test(t) || /[았었였했](?:어|다|지|네|는데|잖|나|니|냐|더라)/.test(t)) return false;
-    // 지문 한 줄("(휴대폰을 집어 들고 시간을 확인한다)" · "*의자를 빼고 앉는다*")도 지금 하는 일이다
-    if (/^\s*(?:\([^()]*\)|\*[^*]+\*|（[^（）]*）)\s*$/.test(t)) return true;
-    const jong = (ch) => (ch && ch >= '가' && ch <= '힣' ? (ch.charCodeAt(0) - 0xAC00) % 28 : -1);
-    for (const clause of t.split(/[.?!~…,，\n"“”]+/)) {
-        const w = (clause.trim().split(/\s+/).pop() || '').replace(/[^가-힣]/g, '');
-        if (w.length < 2) continue;
-        const last = w[w.length - 1], prev = w[w.length - 2];
-        if (/(?:줘|줄래|주라|주세요|주실래요|줄래요)$/.test(w)) return true;
-        // "-ㄹ까"는 넣지 않는다 — 권하는 말("먹을까")이기도 하지만 궁금해하는 말("괜찮을까")이기도 하다
-        if ((last === '래' || last === '게') && jong(prev) === 8) return true;                           // 쉴래 · 할게
-        if (/(?:래요|게요)$/.test(w) && jong(w[w.length - 3]) === 8) return true;                         // 바를래요 · 할게요
-        if (/^(?:먹자|가자|자자|하자|쉬자|보자|놀자|씻자|나가자|들어가자|일어나자)$/.test(w) || /하자$/.test(w)) return true;
+    for (let i = 0; i < t.length - 1; i++) {
+        const ch = t[i];
+        if (ch < '가' || ch > '힣' || ch === '있' || ch === '겠' || (ch.charCodeAt(0) - 0xAC00) % 28 !== 20) continue; // 받침 ㅆ (았 · 었 · 갔 · 했 …)
+        if (/^(?:을\s?때|던|었|잖|는데|더라|었을)/.test(t.slice(i + 1, i + 5))) return true;
     }
     return false;
 }
+
+/**
+ * 살을 맞대는 장면의 기억인가 — 그런 기억은 지금 장면이 그런 장면이거나, 옛일을 짚거나 묻는 말일 때만 싣는다.
+ * 일상 말에 든 물건 이름 하나("소파 · 핸드크림 · 베개")로 그 물건이 나온 그런 장면이 실리면 평범한 장면이 그쪽으로 끌려간다.
+ * 말끝(-ㄹ래 · -줘)으로 가리던 것을 이것으로 바꿨다: 말끝으로 가리면 평서문("소파가 푹신하네")은 그대로 뚫리고,
+ * 정작 떠올라야 할 것("복숭아 깎아 줄래?"의 알레르기, "문 잠그고 들어가자"의 금기)이 막혔다.
+ */
+const INTIMATE_RE = /성기|음경|귀두|고환|사정했|사정하|사정시|사정을|사정 |정액|쿠퍼액|삽입|피스톤|추삽|구강성교|펠라|성교|성관계|섹스|자위|수음|애무|유두|젖꼭지|엉덩이|항문|후장|전립선|질내|질 안|보지|자지|발기|절정|오르가|신음|알몸|나체|속옷|브래지어|팬티|벗기|벗게|벗겨|핥|빨아|결박|\b(?:sex|cock|dick|penis|pussy|vagina|anal|orgasm|cum|came inside|ejaculat|blowjob|handjob|nipple|naked|nude|underwear|panties|thrust|moan|masturbat|erection|foreplay)\w*|セックス|性器|射精|挿入|愛撫|乳首|喘|全裸|下着|絶頂|自慰|勃起|性交|阴茎|射精|插入|爱抚|乳头|呻吟|裸体|内衣|高潮|自慰|勃起/i;
 // 어느 글에나 나오는 풀이말 줄기 — 이것이 맞았다고 내용이 맞은 것은 아니다
 const COMMON_VERB_STEM = new Set(['하', '되', '있', '없', '이', '아니', '가', '오', '보', '주', '받', '같', '말하', '알', '모르', '싶', '않', '못하', '나', '내', '두', '놓', '지', '들', '만들', '생기', '나오', '들어가', '나가', '보이', '대하', '위하', '그러', '이러', '어떻', '그렇', '좋', '싫', '크', '작', '많', '적']);
 // 옛일을 짚는 말씨 — "했던 · 줬었는데 · 그랬잖아 · 아직도 · 생각나". 눈앞의 것을 말한 낱말이라도 이런 말이면 옛 장면을 찾는 것이다
@@ -8333,9 +8331,9 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
         }
     }
     const isCasualChat = CASUAL_SMALLTALK_RE.test(queryLower);
-    // 지금 하자는 말 · 해 달라는 말("핸드크림 바를래? · 수건 좀 꺼내 놔줘 · 소파에 누워서 쉴래?") — 옛일을 짚지도 묻지도 않는다.
-    // 이런 말에 든 물건 이름 하나로 그 물건이 나온 옛 장면(대개 가장 센 장면)이 실리면 일상 장면이 그쪽으로 끌려간다
-    const nowTalk = !continuing && isNowTalk(queryLower);
+    // 지금 장면이 살을 맞대는 장면인가(내 말 · 직전 답의 끝), 옛일을 짚거나 사실을 묻는 말인가 — 둘 다 아니면 그런 장면의 기억은 싣지 않는다
+    const heatedNow = INTIMATE_RE.test(queryLower) || INTIMATE_RE.test(sceneTail(String(sceneText || ''), 600));
+    const backAsk = pastQuery || SAID_BEFORE_RE.test(queryLower) || looksBack(queryLower) || /(?:^|[^가-힣])(?:왜|언제|어디서|어디다|누가|누구|얼마|몇\s|어땠|무슨\s*일|뭐였|뭐라고)|어떻게\s*됐|\b(?:why|when|where|who|what happened|how did)\b|なぜ|いつ|どこで|誰が|为什么|什么时候|在哪|谁/i.test(queryLower);
     const stillAsk = /아직도|여전히|이제는|이젠|still\b|anymore|any longer/.test(queryLower);
     // 단서가 몇 개의 기억에 달려 있는지 — 여러 기억에 두루 달린 단서("음식 · 날씨 · 방법")는 하나 맞았다고 그 기억을 가리키는 것이 아니다
     const hintDf = new Map();
@@ -8530,8 +8528,8 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
         const tLexHit = Boolean(tLex && lex >= 0.05 && lexContentHit(lexW, m.id, tLex, everywhereOn ? tailSkip : commonNames, everywhereOn ? 2 : 1));
         // "아직도 치마만 입어야 해?" — 지금도 그런지를 묻는 말은 그 낱말이 든 가장 최근 기록을 찾는 것이다. 낱말 하나만 맞아도 후보로 둔다 (최신 쪽이 앞선다)
         const hasSignal = (lex >= 0.035 && (namedHere || ((wordHits >= 2 || (stillAsk && wordHits >= 1)) && lexContentHit(lexW, m.id, qLex, saidSkip)))) || tLexHit || whoHit || hintSure || rareSure || conceptSure;
-        // 지금 하자는 말에는 옛 기억을 싣지 않는다 — 늘 따라붙는 것(알레르기 · 금기)은 그대로. 드문 낱말을 끼고 낱말 둘이 맞은 기억만 남긴다
-        if (nowTalk && !m.lasting && !(rareHits.length && lexContentHit(lexW, m.id, qLex, saidSkip, 2))) continue;
+        // 살을 맞대는 장면의 기억은 지금이 그런 장면이거나 옛일을 짚는 · 묻는 말일 때만 (알레르기 · 금기 · 사람 같은 그 밖의 기억은 낱말 하나로도 그대로 떠오른다)
+        if (!heatedNow && !backAsk && !earlyQuery && !m.lasting && INTIMATE_RE.test(String(m.summary || ''))) continue;
         // 입력 없이 이어 받을 때는 장면 글이 물음 노릇을 한다 — 내 말이 아니니 드문 낱말 하나 · 단서 하나로는 싣지 않고, 서고에 흔하지 않은 낱말이 여럿 닿은 기억만
         if (continuing && !lexContentHit(lexW, m.id, qLex, tailSkip, everywhereOn ? 3 : 2)) continue;
         if (!hasSignal && !(hereHit && cos >= settings.minCosine * 0.5)) {
