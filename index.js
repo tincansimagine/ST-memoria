@@ -6913,7 +6913,7 @@ function looksBack(text) {
     for (let i = 0; i < t.length - 1; i++) {
         const ch = t[i];
         if (ch < '가' || ch > '힣' || ch === '있' || ch === '겠' || (ch.charCodeAt(0) - 0xAC00) % 28 !== 20) continue; // 받침 ㅆ (았 · 었 · 갔 · 했 …)
-        if (/^(?:을\s?때|던|었|잖|는데|더라|었을)/.test(t.slice(i + 1, i + 5))) return true;
+        if (/^(?:을\s?때|던|었|잖|는데|더라|었을|지[?？\s.!]|지$|더라)/.test(t.slice(i + 1, i + 5))) return true;
     }
     return false;
 }
@@ -8268,9 +8268,9 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
     // 끝이 어떻게 됐는지를 묻는 말("결국 어떻게 됐더라 · 그래서 어떻게 됐어") — 그 일의 나중 쪽 기록이 답이다. "예전에 보냈던"의 '예전'에 끌려 처음 쪽을 앞세우면 안 된다
     const outcomeAsk = /결국|어떻게\s*(?:됐|되었|된)|그래서\s*어떻게|끝내\s|in the end|what became of|how did (?:it|that) (?:end|turn out)|結局|どうなった|后来|最后怎么/i.test(queryLower);
     const latestRaw = /(?:가장\s*최근|제일\s*최근|지금|현재|요즘|방금|최근에|아직도|여전히|이제는|이젠|이제\s*와서|still\b|anymore|any longer|most recent|latest|right now|currently|nowadays|最近|现在|今)/i.test(queryLower);
-    // 예전과 지금을 함께 말하면("이제 단 커피도 마셔? 예전엔 아메리카노만 마시더니") 견주는 말이다 — 어느 쪽도 앞세우지 않는다 (물린 옛 사실보다 지금 사실이 앞선다)
+    // 예전과 지금을 함께 말하면("이제 단 커피도 마셔? 예전엔 아메리카노만 마시더니") 견주는 말이다 — '예전'에 끌려 처음 쪽을 앞세우지 않는다
     const earlyQuery = earlyRaw && !latestRaw && !outcomeAsk;
-    const latestQuery = (latestRaw && !earlyRaw) || outcomeAsk;
+    const latestQuery = latestRaw || outcomeAsk; // 견주는 말은 지금 쪽을 묻는 것이다 ("이제 … 마셔?") — 옛 사실은 그 뒤에 온다
     const beforeQuery = !continuing && /(?:직전|하기\s*전|기\s*전|(?<![예이])전에|앞서|before|prior to|just before|直前|之前)/i.test(queryLower); // "예전에 · 이전에"의 '전에'는 직전을 묻는 말이 아니다
     const afterQuery = !continuing && /(?:직후|난\s*뒤|한\s*뒤|고\s*난\s*뒤|그\s*뒤|그\s*후|이후에|afterwards|following|直後|之后|以后)/i.test(queryLower);
     const whyQuery = !continuing && /(?:왜|어쩌다|이유|까닭|때문|무슨\s*일|why|how come|what caused|reason|なぜ|なんで|どうして|为什么|为何)/i.test(queryLower);
@@ -8338,7 +8338,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
     const isCasualChat = CASUAL_SMALLTALK_RE.test(queryLower);
     // 지금 장면이 살을 맞대는 장면인가(내 말 · 직전 답의 끝), 옛일을 짚거나 사실을 묻는 말인가 — 둘 다 아니면 그런 장면의 기억은 싣지 않는다
     const heatedNow = INTIMATE_RE.test(queryLower) || INTIMATE_RE.test(sceneTail(String(sceneText || ''), 600));
-    const backAsk = pastQuery || SAID_BEFORE_RE.test(queryLower) || looksBack(queryLower) || /(?:^|[^가-힣])(?:왜|언제|어디|어딨|누가|누구|얼마|몇\s|어땠|무슨\s*일|뭐였|뭐라고)|어떻게\s*됐|\b(?:why|when|where|who|what happened|how did)\b|なぜ|いつ|どこで|誰が|为什么|什么时候|在哪|谁/i.test(queryLower);
+    const backAsk = pastQuery || SAID_BEFORE_RE.test(queryLower) || looksBack(queryLower) || /(?:^|[^가-힣])(?:왜|언제|어디|어딨|누가|누구|얼마|몇\s|어땠|무슨|무엇|뭐가|뭐를|뭘|뭐였|뭐라고|뭐지|뭐야)|어떻게\s*됐|\b(?:why|when|where|who|what happened|how did)\b|なぜ|いつ|どこで|誰が|为什么|什么时候|在哪|谁/i.test(queryLower);
     const stillAsk = /아직도|여전히|이제는|이젠|still\b|anymore|any longer/.test(queryLower);
     // 단서가 몇 개의 기억에 달려 있는지 — 여러 기억에 두루 달린 단서("음식 · 날씨 · 방법")는 하나 맞았다고 그 기억을 가리키는 것이 아니다
     const hintDf = new Map();
@@ -8820,8 +8820,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
         candidates.sort((x, y) => y.score - x.score);
     }
     // 어렴풋이 걸린 기억에서는 건너가지 않는다 — 건너간 기억까지 줄줄이 엉뚱해진다
-    // 건너가기는 옛일을 짚거나 묻는 말일 때만 — 지금 눈앞의 것을 말한 것("이 토스트 맛있다")에는 그 낱말의 기억 하나면 되고, 거기서 이어진 딴 장면까지 실을 까닭이 없다
-    if (settings.associativeRecall && (backAsk || earlyQuery || latestQuery) && (candidates[0]?.score || 0) >= 0.45) {
+    if (settings.associativeRecall && (candidates[0]?.score || 0) >= 0.45) {
         // 아직 원문으로 보이는 기억에서는 건너가지 않는다 — 그 일은 눈앞의 글에 있고, 거기서 낱말 몇 개로 이어진 옛 기억만 장부에 남아 엉뚱해 보인다
         const seeds = candidates.filter(c => !stillSeen(c.m) && c.score >= Math.max(0.18, (candidates[0]?.score || 0) * 0.75)).slice(0, 3);
         // 먼저 잡힌 기억에서 꼬리표 · 단서 · 요약 속 낱말을 타고 한두 다리 건너 이어진 기억을 함께 싣는다 (같은 앎의 범위 안에서만)
@@ -8842,7 +8841,8 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
                 if (triggered.some(m => m.id === link.m.id) || steppedOut.has(link.m.id)) continue;
                 // 살을 맞대는 장면의 기억은 건너가서도 싣지 않는다 (지금이 그런 장면이거나 옛일을 짚는 · 묻는 말일 때만)
                 if (!heatedNow && !backAsk && !earlyQuery && !link.m.lasting && INTIMATE_RE.test(String(link.m.summary || ''))) continue;
-                if (Number.isFinite(directFloor)) link.score = Math.min(link.score, directFloor - 0.005);
+                // (다만 맨 위 기억의 절반 아래로는 누르지 않는다 — 그 아래는 군더더기로 잘려, 두 다리 건너야 닿는 답이 통째로 빠진다)
+                if (Number.isFinite(directFloor)) link.score = Math.min(link.score, Math.max(directFloor - 0.005, (candidates[0]?.score || 0) * RECALL_KEEP_RATIO + 0.01));
                 const existing = candidates.find(c => c.m.id === link.m.id);
                 if (existing && existing.score >= link.score) continue;
                 if (existing) { existing.score = link.score; existing.linked = true; }
