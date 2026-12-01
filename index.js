@@ -8809,7 +8809,8 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
         candidates.sort((x, y) => y.score - x.score);
     }
     // 어렴풋이 걸린 기억에서는 건너가지 않는다 — 건너간 기억까지 줄줄이 엉뚱해진다
-    if (settings.associativeRecall && (candidates[0]?.score || 0) >= 0.45) {
+    // 건너가기는 옛일을 짚거나 묻는 말일 때만 — 지금 눈앞의 것을 말한 것("이 토스트 맛있다")에는 그 낱말의 기억 하나면 되고, 거기서 이어진 딴 장면까지 실을 까닭이 없다
+    if (settings.associativeRecall && (backAsk || earlyQuery || latestQuery) && (candidates[0]?.score || 0) >= 0.45) {
         // 아직 원문으로 보이는 기억에서는 건너가지 않는다 — 그 일은 눈앞의 글에 있고, 거기서 낱말 몇 개로 이어진 옛 기억만 장부에 남아 엉뚱해 보인다
         const seeds = candidates.filter(c => !stillSeen(c.m) && c.score >= Math.max(0.18, (candidates[0]?.score || 0) * 0.75)).slice(0, 3);
         // 먼저 잡힌 기억에서 꼬리표 · 단서 · 요약 속 낱말을 타고 한두 다리 건너 이어진 기억을 함께 싣는다 (같은 앎의 범위 안에서만)
@@ -8824,8 +8825,13 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
                 // 요약 속 낱말로 잇는 것은 먼저 잡힌 기억이 또렷이 맞았을 때만 — 어렴풋이 걸린 기억에서 건너가면 엉뚱한 기억이 딸려 온다
                 extraCuesOf: (candidates[0]?.score || 0) >= 0.5 ? ((m) => summaryLinks(m, subjectWords(eligible))) : null,
             });
+            // 건너가서 닿은 기억은 물음의 내용과 직접 맞은 기억보다 앞서지 않는다 — "식탁에서 연고 발라 준 거"에 그 일(직접 맞음)보다 두 다리 건넌 딴 장면이 위에 실렸다
+            const directFloor = candidates.filter(c => c.topicHit && !c.linked).slice(0, 4).reduce((mn, c) => Math.min(mn, c.score), Infinity);
             for (const link of links) {
                 if (triggered.some(m => m.id === link.m.id) || steppedOut.has(link.m.id)) continue;
+                // 살을 맞대는 장면의 기억은 건너가서도 싣지 않는다 (지금이 그런 장면이거나 옛일을 짚는 · 묻는 말일 때만)
+                if (!heatedNow && !backAsk && !earlyQuery && !link.m.lasting && INTIMATE_RE.test(String(link.m.summary || ''))) continue;
+                if (Number.isFinite(directFloor)) link.score = Math.min(link.score, directFloor - 0.005);
                 const existing = candidates.find(c => c.m.id === link.m.id);
                 if (existing && existing.score >= link.score) continue;
                 if (existing) { existing.score = link.score; existing.linked = true; }
@@ -8871,7 +8877,8 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
                 // 같은 턴의 사실상 동일한 기억(원문 에피소드 vs 사서의 사건 기억)은 하나만 싣는다
                 if (s.m.turnIndex === c.m.turnIndex && sim > 0.82) { sameTurnDupe = true; break; }
                 // 턴 기록에서 만든 기억(episode_raw)과 사서가 따로 적은 기억은 같은 일을 말만 바꿔 적는다 — 벡터로는 덜 닮아 보여 둘 다 실리고 자리를 두 칸 썼다
-                if (s.m.turnIndex === c.m.turnIndex && ts >= 0.3 && ((s.m.tags || []).includes('episode_raw') !== (c.m.tags || []).includes('episode_raw'))) { sameTurnDupe = true; break; }
+                // (턴 기록은 그 턴을 통째로 줄인 것이고 사서의 기억은 그 조각이다 — 글이 얼마나 닮았든 같은 턴의 것은 한쪽만 싣는다)
+                if (s.m.turnIndex === c.m.turnIndex && Number.isFinite(c.m.turnIndex) && c.m.turnIndex > 0 && ((s.m.tags || []).includes('episode_raw') !== (c.m.tags || []).includes('episode_raw'))) { sameTurnDupe = true; break; }
             }
             if (sameTurnDupe) continue;
             const val = lambda * c.score - (1 - lambda) * maxSim;
