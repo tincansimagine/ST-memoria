@@ -197,10 +197,13 @@ export function isNoSpaceCjk(text) {
  * 번체 → 간체 (자주 쓰는 글자만, 한 글자씩) — 번체로 쓴 채팅과 간체로 쓴 물음 · 기억이 같은 낱말로 맞게.
  * 저장된 글은 바꾸지 않고, 낱말 · 조각 · 이름 열쇠를 만들 때만 쓴다. 가나가 든 일본어 글에는 쓰지 않는다 (일본 한자는 따로 쓴다)
  */
+import { T2S_MORE, JP2S_MORE, EN_IRREG_MORE, EN_STOP_MORE } from './lexicon-data.mjs';
 const T2S = new Map(`燈灯 裡里 裏里 鑰钥 鎖锁 門门 開开 關关 間间 樓楼 橋桥 車车 馬马 鳥鸟 魚鱼 龍龙 樹树 葉叶 藥药 麵面 餅饼 湯汤 鹽盐 燭烛 煙烟 風风 雲云 電电 霧雾 島岛 嶺岭 廳厅 廟庙 獄狱 劍剑 槍枪 鎧铠 傷伤 醫医 癒愈 殺杀 屍尸 禮礼 約约 諾诺 語语 話话 說说 讀读 寫写 聽听 見见 觀观 買买 賣卖 錢钱 銀银 鐵铁 銅铜 鋼钢 鏡镜 書书 畫画 圖图 這这 誰谁 麼么 嗎吗 個个 們们 為为 與与 從从 對对 給给 讓让 問问 請请 謝谢 許许 願愿 覺觉 發发 髮发 現现 尋寻 歸归 離离 別别 會会 護护 幫帮 綁绑 毀毁 燒烧 滅灭 愛爱 戀恋 歡欢 厭厌 憤愤 淚泪 聲声 樂乐 詞词 紙纸 筆笔 寶宝 環环 鍊链 帶带 傘伞 櫃柜 鐘钟 錶表 歲岁 節节 溫温 熱热 陰阴 晝昼 夢梦 憶忆 舊旧 長长 遠远 輕轻 軟软 強强 貧贫 貴贵 勝胜 戰战 鬥斗 陳陈 張张 劉刘 楊杨 趙赵 黃黄 吳吴 鄭郑 孫孙 馮冯 蘇苏 盧卢 蔣蒋 韓韩 閻阎 顧顾 瑤瑶 嵐岚 衛卫 頭头 臉脸 腳脚 體体 東东 雖虽 機机 處处 號号 員员 學学 習习 題题 實实 驗验 經经 歷历 準准 備备 義义 務务 華华 麗丽 鳳凤 鎮镇 鄉乡 縣县 國国 區区 帳帐 兩两 莊庄 園园 閣阁 盜盗 竊窃 騙骗 謊谎 偽伪 戲戏 劇剧 藝艺 術术 錄录 記记 該该 認认 識识 誤误 試试 訴诉 證证 幾几 塊块 條条 隻只 雙双 頂顶 層层 齊齐 雜杂 難难 親亲 媽妈 爺爷 兒儿 婦妇 師师 傳传 統统 隊队 軍军 將将 營营 職职 業业 價价 貨货 賬账 債债 費费 貸贷 錯错 補补 換换 後后 邊边 進进 過过 還还 運运 達达 遞递 遲迟 適适 選选 連连 涼凉 凍冻 飯饭 飲饮 餓饿 飽饱 雞鸡 豬猪 貓猫 蝦虾 龜龟 蟲虫 鴿鸽 鷹鹰 鶴鹤 獅狮 陽阳 濕湿 漢汉 灣湾 灘滩 礦矿 鍋锅 盤盘 壺壶 繩绳 線线 網网 紅红 綠绿 藍蓝 點点 盞盏 騰腾 總总 廚厨 並并 紮扎 錘锤 衝冲 擊击 鬱郁 蓋盖 鹹咸 聞闻 顏颜 純纯 復复 憐怜 蕭萧 輩辈 歎叹 嘆叹 聯联 擔担 憂忧 驚惊 懼惧 嚇吓 夠够 喚唤 啞哑 鬧闹 賴赖 暫暂 敵敌 揮挥 獲获 誘诱 罰罚 審审 時时 來来 無无 氣气 樣样 種种 當当 應应 動动 結结 斷断 壞坏 懷怀 隱隐 沒没 館馆 鏈链 裝装 續续 終终 際际 報报 謎谜 爐炉 飾饰 遺遗 諒谅 獨独 擁拥 繃绷 療疗 畢毕 項项 紀纪 慶庆 閃闪 懸悬 墜坠 菸烟 紋纹 彈弹 監监 銬铐 謀谋 據据 兇凶 偵侦 詛诅 靈灵 縫缝 贈赠 鑽钻`.split(' ').map(p => [p[0], p[1]]));
+for (const p of T2S_MORE.split(' ')) if (p && !T2S.has(p[0])) T2S.set(p[0], p[1]);   // 공개 표(OpenCC)로 빈 곳을 채운다 — 손으로 고른 것이 먼저다
 const HAS_T2S = new RegExp(`[${[...T2S.keys()].join('')}]`);
 // 일본 신자체 → 간체자 기준표 (한·중·일 3각 한자 매칭 전용 — 원문 저장 글은 절대 바꾸지 않고 검색 키에만 보조로 쓴다)
 const JP2S = new Map(`剣剑 桜樱 駅驿 売卖 読读 気气 図图 変变 広广 転转 軽轻 鉄铁 銭钱 薬药 楽乐 焼烧 帰归 聴听 戦战 蔵藏 隠隐 絵绘 紙纸 経经 総总 線线 続续 実实 発发 辺边 満满 黙默 両两 霊灵 歴历 労劳 録录 払拂 脳脑 拝拜 弁辩 予预 鍵键 鎖锁 門门 開开 関关 鏡镜 書书 銀银 銅铜 鋼钢 傷伤 殺杀 語语 話话 説说 買买 問问 謝谢 願愿 覚觉 現现 離离 護护 壊坏 涙泪 鳴鸣 鳥鸟 魚鱼 馬马 車车 橋桥 島岛 雲云 電电 霧雾 葉叶 夢梦 憶忆 長长 遠远 強强 貧贫 貴贵 勝胜 頭头 顔颜 東东 機机 処处 員员 習习 題题 験验 準准 備备 義义 華华 麗丽 郷乡 県县 帳帐 園园 騙骗 偽伪 戯戏 劇剧 芸艺 術术 記记 認认 識识 誤误 試试 訴诉 証证 塊块 條条 隻只 層层 斉齐 雑杂 難难 親亲 児儿 婦妇 師师 伝传 統统 隊队 軍军 営营 職职 業业 価价 貨货 債债 費费 貸贷 錯错 補补 換换 後后 進进 過过 還还 運运 達达 遅迟 適适 選选 連连 涼凉 凍冻 飯饭 飲饮 餓饿 飽饱 鶏鸡 亀龟 鶴鹤 陽阳 漢汉 鉱矿 鍋锅 盤盘 縄绳 紅红 緑绿 藍蓝 鬱郁 蓋盖 鹹咸 聞闻 復复 憐怜 輩辈 嘆叹 聯联 憂忧 驚惊 懼惧 喚唤 頼赖 敵敌 揮挥 獲获 誘诱 罰罚 審审 時时 無无 様样 種种 応应 動动 結结 懐怀 館馆 終终 際际 報报 謎谜 飾饰 悪恶 竜龙 拡扩 検检 権权 険险 厳严 単单 団团 闘斗 訳译 揺摇 覧览 齢龄 贈赠 髪发 獄狱 歯齿`.split(' ').map(p => [p[0], p[1]]));
+for (const p of JP2S_MORE.split(' ')) if (p && !JP2S.has(p[0]) && !T2S.has(p[0])) JP2S.set(p[0], p[1]);
 const HAN_CANON_ALL = new Map([...T2S, ...JP2S]);
 /** 일본 신자체 · 번체 · 간체를 하나의 한자 기준 키로 맞춘다 (원문은 건드리지 않는다) */
 export function hanCanon(text) {
@@ -368,6 +371,7 @@ const EN_IRREG = {
 };
 const EN_SKIP = new Set(['this', 'thus', 'plus', 'news', 'lens', 'chaos', 'series', 'species', 'always', 'sometimes', 'perhaps', 'across', 'almost', 'does', 'goes', 'yes', 'ours', 'yours', 'hers', 'theirs',
     'nothing', 'something', 'anything', 'everything', 'morning', 'evening', 'during', 'ceiling', 'wedding', 'pudding', 'speed', 'breed', 'greed', 'indeed', 'sacred', 'hundred', 'naked', 'wicked', 'beloved']);
+for (const p of EN_IRREG_MORE.split(' ')) { const [k, v] = p.split(':'); if (k && v && !EN_IRREG[k]) EN_IRREG[k] = v; }
 export function enStems(word) {
     const w = String(word || '').toLowerCase();
     if (!/^[a-z]{3,}$/.test(w)) return [];
@@ -412,6 +416,7 @@ const EN_STOP = new Set(['the', 'and', 'for', 'are', 'but', 'not', 'you', 'all',
     // 일상 대화에 늘 나오는 말 — 드문 낱말로 읽혀 아무 기억이나 끌어오지 않게
     'myself', 'yourself', 'himself', 'herself', 'someone', 'anyone', 'everyone', 'something', 'anything', 'everything', 'nothing', 'because', 'before', 'between', 'without', 'really', 'maybe', 'already', 'actually',
     'today', 'tonight', 'yesterday', 'tomorrow', 'going', 'went', 'gone', 'came', 'said', 'told', 'asked', 'looked', 'thing', 'things', 'these', 'those', 'other', 'another', 'much', 'many', 'even', 'well', 'down', 'through', 'though', 'around', 'each', 'both', 'such', 'most', 'little', 'right', 'good', 'okay', 'yeah', 'sure', 'want', 'wanted', 'think', 'thought', 'look', 'tell', 'need']);
+for (const w of EN_STOP_MORE.split(' ')) if (w) EN_STOP.add(w);
 export function enStop(w) { return EN_STOP.has(w); }
 
 /*
