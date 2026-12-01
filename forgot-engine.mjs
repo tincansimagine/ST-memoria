@@ -10,7 +10,7 @@ const clip = (s, n) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 export const FORGOT_CAUSE = Object.freeze({
     unfiled: { label: '기록 안 됨', fix: 'file', tip: '그 장면을 기록할 때 빠졌어요 — 메우면 그 장면의 기억으로 적어요' },
     dropped: { label: '요약에서 빠짐', fix: 'file', tip: '턴 기록에는 있었는데 요약으로 합쳐지며 빠졌어요 — 메우면 따로 기억으로 적어요' },
-    unrecalled: { label: '안 떠오름', fix: 'pin', tip: '기억은 있는데 이 일을 물었을 때 떠오르지 않았어요 — 메우면 늘 장부에 실어요' },
+    unrecalled: { label: '안 떠오름', fix: 'cue', tip: '기억은 있는데 이 일을 물었을 때 떠오르지 않았어요 — 메우면 그 물음의 낱말을 이 기억의 단서로 달아, 그 일을 꺼낼 때 떠오르게 해요 (늘 싣지는 않아요)' },
     misread: { label: '잘못 적힘', fix: 'edit', tip: '그 기억이 장부에 올랐는데도 다르게 답했어요 — 메우면 기억 글을 고쳐요' },
 });
 

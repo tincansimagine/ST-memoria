@@ -1693,12 +1693,33 @@ async function fileForgotten(h) {
     return true;
 }
 
+/** 물음 · 사실의 낱말 가운데 기억 글에 없는 것을 그 기억의 단서로 단다 (이름 · 흔한 말은 뺀다). 반환: 단 낱말 수 */
+function cueFromQuestion(store, m, h) {
+    const names = new Set((store.characters || []).flatMap(c => [c.name, ...(c.aliases || [])]).map(n => String(n || '').toLowerCase()).filter(Boolean));
+    const isName = (w) => [...names].some(n => n.includes(w) || w.startsWith(n) || (n.length === 3 && w.startsWith(n.slice(1))));
+    const have = `${m.summary || ''} ${(m.hints || []).join(' ')}`.toLowerCase();
+    const add = [];
+    for (const raw of contentWords(`${h.ask || ''} ${h.fact || ''}`)) {
+        const w = looseStem(raw);
+        if ([...w].length < 2 || isName(w) || isStopWord(w) || koCommon(w) || have.includes(w) || add.includes(w)) continue;
+        add.push(w);
+    }
+    const picked = add.sort((a, b) => b.length - a.length).slice(0, 5);
+    if (picked.length) {
+        m.hints = [...(m.hints || []), ...picked].slice(0, 16);
+        m.cvec = memoryCueText(m).length >= 4 ? encodeVec(embedText(memoryCueText(m))) : '';
+        m.acvec = null;
+    }
+    return picked.length;
+}
+
 /** 메우기 — 까닭에 맞는 일을 한다. 반환: 했는가 */
 async function mendForgotten(h) {
     const store = getStore();
     const m = h.src?.kind === 'memory' ? store.memories.find(x => x.id === h.src.id && !x.disabled) : null;
     const fix = FORGOT_CAUSE[h.cause]?.fix;
-    if (fix === 'pin' && m) { m.pinned = true; h.done = 'pinned'; return true; }
+    // 안 떠오른 기억은 고정하지 않는다 — 고정하면 무슨 말에든 그 기억이 답마다 실린다. 물었던 말의 낱말을 단서로 달아, 그 일을 꺼낼 때 떠오르게 한다
+    if (fix === 'cue' && m) { cueFromQuestion(store, m, h); h.done = 'cued'; return true; }
     if (fix === 'edit' && m) {
         const ctx = getContext();
         const edited = await scrollingPopup(ctx, `기억 고치기 — 그 장면에서는: ${escapeHtml(h.fact)}`, ctx.POPUP_TYPE.INPUT, m.summary, { rows: 4 });
@@ -11154,6 +11175,19 @@ function reconcileWithChat({ keepFutureMes = false } = {}) {
         store.castRev = 2;
         changed = true;
         if (cleaned) logActivity('update', `인물 카드 ${cleaned}장에서 겹친 특성 · 밀려 적힌 칸을 정리했어요`);
+    }
+    // 예전 판은 「잊은 것 찾기」에서 안 떠오른 기억을 메울 때 그 기억을 고정했다 (무슨 말에든 답마다 실렸다) — 고정을 풀고 단서로 바꾼다
+    if ((store.forgot?.fixRev || 0) < 1 && store.forgot) {
+        let undone = 0;
+        for (const h of store.forgot.holes || []) {
+            if (h.done !== 'pinned') continue;
+            const m = h.src?.kind === 'memory' ? store.memories.find(x => x.id === h.src.id) : null;
+            if (m && m.pinned) { m.pinned = false; cueFromQuestion(store, m, h); undone++; }
+            h.done = 'cued';
+        }
+        store.forgot.fixRev = 1;
+        changed = true;
+        if (undone) logActivity('update', `「잊은 것 찾기」가 고정해 둔 기억 ${undone}개의 고정을 풀고, 물음의 낱말을 단서로 달았어요`);
     }
     if ((store.castRev || 0) < 3) {
         const cleaned = cleanSwallowedFields(store);
