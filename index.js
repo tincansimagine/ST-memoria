@@ -4478,7 +4478,14 @@ function removeDerivedForTurn(store, turnIndex) {
 }
 
 function upsertWorldRule(store, rule, turnIndex) {
-    const idx = store.worldRules.findIndex(r => r.scope === rule.scope && (r.scopeName || '') === (rule.scopeName || '') && r.key === rule.key);
+    let idx = store.worldRules.findIndex(r => r.scope === rule.scope && (r.scopeName || '') === (rule.scopeName || '') && r.key === rule.key);
+    if (idx < 0) {
+        // 열쇠 이름만 다르게 붙여 같은 설정을 또 적은 것 — 값이 거의 같은 살아 있는 줄이 있으면 그 줄을 다시 확인한 것으로 친다 (같은 설정이 여러 줄로 쌓여 옛 핵심 설정을 밀어내지 않게)
+        const val = String(rule.value || '');
+        const twin = val.length >= 8 ? store.worldRules.find(r => r.expired == null && r.scope === rule.scope && (r.scopeName || '') === (rule.scopeName || '')
+            && Math.max(textOverlap(r.value || '', val), stemOverlap(r.value || '', val)) >= 0.8 && Math.min(String(r.value || '').length, val.length) / Math.max(String(r.value || '').length, val.length) >= 0.6) : null;
+        if (twin) { if ((twin.turnIndex || 0) <= turnIndex) twin.turnIndex = turnIndex; return; }
+    }
     if (idx < 0) {
         store.worldRules.push({ id: uuidv4(), ...rule, turnIndex, valueTurn: turnIndex, createdTurn: turnIndex, prev: null, prevTurn: null, hist: [] });
         return;
@@ -5419,7 +5426,11 @@ function standingMemoriesNear(store, text, beforeTurn, cap = 8) {
         const byGram = g.size >= 8 ? [...g].filter(x => grams.has(x)).length / g.size : 0;
         return Math.max(byWord, byGram);
     };
-    return store.memories
+    // 이 교환에 나온 사람이 품고 있는 오해는 낱말이 안 겹쳐도 올린다 — 오해를 푸는 말은 그 오해의 낱말을 되풀이하지 않아, 풀린 오해가 "아직 그렇게 안다"로 남았다
+    const live = (m) => !m.retired && !m.disabled && !m.manual && !m.pinned && (m.turnIndex || 0) > 0 && m.turnIndex < beforeTurn;
+    const held = store.memories.filter(m => m.misbelief && live(m) && m.owner && String(m.owner).length >= 2 && nameIn(hay, String(m.owner).toLowerCase()))
+        .sort((a, b) => ((a.checkedTurn ?? -1) - (b.checkedTurn ?? -1)) || ((b.turnIndex || 0) - (a.turnIndex || 0))).slice(0, 4);
+    const near = store.memories
         .filter(m => (STANDING_KINDS.has(m.kind) || m.misbelief) && !m.retired && !m.disabled && !m.manual && !m.pinned
             && (m.turnIndex || 0) > 0 && m.turnIndex < beforeTurn && !(m.tags || []).includes('episode_raw'))
         // 요약 언어가 채팅과 다른 기억은 채팅 말 단서 · 회상 단서 · 원문 인용으로도 겹침을 본다 (영어 요약은 한국어 장면과 낱말로 닿지 않는다)
@@ -5431,6 +5442,7 @@ function standingMemoriesNear(store, text, beforeTurn, cap = 8) {
         .sort((a, b) => (b.near + (b.m.shown || 0) * 0.02) - (a.near + (a.m.shown || 0) * 0.02))
         .slice(0, cap)
         .map(x => x.m);
+    return [...held, ...near.filter(m => !held.includes(m))].slice(0, cap);
 }
 
 /** 정리 순서 — 낮을수록 먼저 정리. 턴 원문 기억(episode_raw)은 요약 · 사서의 기억과 겹치므로, 물린 기억은 이미 지나간 일이므로 먼저 */
@@ -5867,7 +5879,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
             d.elapsedDays = elapsedFrom(totalCursor, d.day, d.elapsedDays);
             totalCursor += d.elapsedDays;
         }
-        const mine = extracted.memories.filter(m => (batch ? (m.n === i + 1 || (i === units.length - 1 && !(m.n >= 1 && m.n <= units.length))) : true));
+        const mine = mergeTwinMemories(extracted.memories.filter(m => (batch ? (m.n === i + 1 || (i === units.length - 1 && !(m.n >= 1 && m.n <= units.length))) : true)));
         u.turn.failed = !answered || (!d?.summary && !mine.length);
         u.turn.summary = d?.summary || '';
         u.turn.importance = d?.importance ?? 0.3;
@@ -5877,7 +5889,11 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
         const episodeSummary = (u.turn.summary && !digestIsCopy) ? u.turn.summary : firstSentence(u.text);
         if (digestIsCopy) u.turn.summary = episodeSummary;
         // 사서가 이미 이 턴의 주된 요약을 public 사건/사실 기억으로 뽑아냈다면 같은 내용의 episode_raw를 이중 저장하지 않는다
-        const coveredByMine = mine.some(m => (m.visibility || 'public') === 'public' && textOverlap(episodeSummary, m.summary || '') >= 0.40);
+        // 하나하나와만 견주면, 사서가 그 턴을 기억 여럿으로 나눠 적었을 때 어느 것과도 덜 닮아 턴 기록이 한 겹 더 쌓인다 — 공개 기억을 모은 글이 턴 기록의 절반을 덮으면 그것으로 친다
+        const openMine = mine.filter(m => (m.visibility || 'public') === 'public');
+        const near = (x, y) => Math.max(textOverlap(x, y), stemOverlap(x, y));
+        const coveredByMine = openMine.some(m => near(episodeSummary, m.summary || '') >= 0.40)
+            || (openMine.length >= 2 && near(episodeSummary, openMine.map(m => m.summary || '').join(' ')) >= 0.5);
         if (!coveredByMine) {
             rows.push({
                 unit: u, kind: 'event', summary: episodeSummary, excerpt: rawEpisode === episodeSummary ? null : rawEpisode,
@@ -7194,15 +7210,17 @@ async function summarizeChunks(store, { flushAll = false, onProgress = null, sho
         const staleLines = [
             ...tagStale('s', store.entityStates.filter(x => x.claim !== 'belief' && x.expired == null && !isVolatileSlot(x.slot) && !isEndedValue(x.value)
                 && String(x.entity || '').toLowerCase() !== 'scene' && (x.turnIndex || 0) < fromTurn)
-                .sort((a, b) => (a.turnIndex || 0) - (b.turnIndex || 0)).slice(0, 8), x => `status — ${x.entity}.${x.slot} = ${x.value}`),
+                // 오래 살펴보지 않은 것부터 돌아가며 — 늘 가장 옛 여덟 줄만 올리면 그 뒤의 줄은 영영 점검받지 못한다
+                .sort((a, b) => ((a.checkedTurn ?? -1) - (b.checkedTurn ?? -1)) || ((a.turnIndex || 0) - (b.turnIndex || 0))).slice(0, 8), x => `status — ${x.entity}.${x.slot} = ${x.value}`),
             ...tagStale('i', (settings.itemTracking ? store.items : []).filter(x => !x.disabled && !x.manual && x.dormant == null && (x.updatedTurn || 0) < fromTurn)
-                .sort((a, b) => (a.updatedTurn || 0) - (b.updatedTurn || 0)).slice(0, 4), x => `item — ${x.name}${x.holder ? ` (held by ${x.holder})` : ''}${x.status ? ` [${x.status}]` : ''}`),
+                .sort((a, b) => ((a.checkedTurn ?? -1) - (b.checkedTurn ?? -1)) || ((a.updatedTurn || 0) - (b.updatedTurn || 0))).slice(0, 4), x => `item — ${x.name}${x.holder ? ` (held by ${x.holder})` : ''}${x.status ? ` [${x.status}]` : ''}`),
             // 착각 · 오해는 몇 번 실렸든 올린다 — 풀린 오해가 기록할 때 한 번 놓치면 영영 "아직 그렇게 안다"로 남았다 (오래 살펴보지 않은 것부터)
             ...tagStale('m', [
                 ...store.memories.filter(x => x.misbelief && !x.retired && !x.disabled && !x.pinned && (x.turnIndex || 0) > 0 && x.turnIndex < fromTurn)
                     .sort((a, b) => ((a.checkedTurn ?? -1) - (b.checkedTurn ?? -1)) || ((a.turnIndex || 0) - (b.turnIndex || 0))).slice(0, 3),
                 ...store.memories.filter(x => STANDING_KINDS.has(x.kind) && !x.misbelief && !x.retired && !x.disabled && !x.manual && !x.pinned
-                    && (x.shown || 0) >= 3 && (x.turnIndex || 0) > 0 && x.turnIndex < fromTurn)
+                    // 세 번 넘게 실린 것만 보면 대부분의 기억은 한 번도 점검받지 못한다 — 한 번이라도 실렸거나 무게 있는 기억이면 차례가 온다
+                    && ((x.shown || 0) >= 1 || (x.importance ?? 0) >= 0.7 || x.lasting) && (x.turnIndex || 0) > 0 && x.turnIndex < fromTurn)
                     .sort((a, b) => ((a.checkedTurn ?? -1) - (b.checkedTurn ?? -1)) || ((b.shown || 0) - (a.shown || 0))).slice(0, 6),
             ], x => (x.misbelief ? `mistaken belief of ${x.owner || 'someone'} — ${x.summary}${x.truth ? ` (in truth: ${x.truth})` : ''}` : `memory (${x.kind}) — ${x.summary}`)),
             // 인물 카드의 특성: 특성은 카드를 채울 때 한 번만 받으니, 이야기가 뒤집은 것("이성애자 · 결벽적")이 영영 남는다 — 특성이 많이 쌓인 카드, 오래 살펴보지 않은 카드부터
@@ -7301,7 +7319,7 @@ async function summarizeChunks(store, { flushAll = false, onProgress = null, sho
                     else row.retired = { turn: toTurn, now: '' };
                     aged++;
                 }
-                for (const [tag, row] of staleTags) { if (tag[0] === 'r' || tag[0] === 'm') row.checkedTurn = toTurn; else if (tag[0] === 'p') row.card.traitCheckedTurn = toTurn; }
+                for (const [tag, row] of staleTags) { if (tag[0] === 'r' || tag[0] === 'm' || tag[0] === 's' || tag[0] === 'i') row.checkedTurn = toTurn; else if (tag[0] === 'p') row.card.traitCheckedTurn = toTurn; }
                 if (aged) logActivity('summary', `더는 맞지 않는 상태·물건·기억·세계관·인물 특성 ${aged}개를 주입에서 뺐어요 (서고에는 남아 있고, 되살릴 수 있어요)`);
             }
         } catch (e) {
@@ -7691,7 +7709,11 @@ function consolidationCandidates(store) {
         else scopes.push([m]);
     }
     // 모델 입력 자체도 등급·소유자별로 분리한다. 비밀을 본 모델이 공개 요약에 섞어 쓰지 않게 한다.
-    return (scopes.sort((a, b) => b.length - a.length)[0] || []).slice(0, 120);
+    // 한 번에 120개 — 늘 가장 큰 묶음의 맨 앞 120개만 보면 그 뒤의 기억과 비공개 기억은 영영 정리받지 못한다.
+    // 가장 오래 정리받지 못한 묶음을 고르고(같으면 큰 묶음), 그 안에서도 오래 정리받지 못한 것부터 올린다
+    const waited = (rows) => Math.min(...rows.map(m => m.curatedTurn ?? -1));
+    const pick = scopes.filter(rows => rows.length >= 12).sort((a, b) => (waited(a) - waited(b)) || (b.length - a.length))[0] || scopes.sort((a, b) => b.length - a.length)[0] || [];
+    return [...pick].sort((a, b) => ((a.curatedTurn ?? -1) - (b.curatedTurn ?? -1)) || ((a.turnIndex || 0) - (b.turnIndex || 0))).slice(0, 120).sort((a, b) => (a.turnIndex || 0) - (b.turnIndex || 0));
 }
 
 /** 서고 정리 실행. 반환: {merged, dropped, reweighted} 또는 null(실패/대상 없음) */
@@ -7722,14 +7744,15 @@ async function runConsolidation(store, { review = false, onDraft = null } = {}) 
             : '사서 응답이 비어 있습니다 (추론 모델이 사고에 출력 상한을 다 썼을 수 있습니다 — 설정 탭의 "사고 토큰 여유분"을 늘려 보세요)');
     }
 
+    for (const m of candidates) m.curatedTurn = store.turnCounter;   // 이번에 살펴본 것 — 다음에는 다른 기억 차례
     const stats = { merged: 0, dropped: 0, reweighted: 0 };
     const removeIds = new Set();
     const mergedKeepIds = new Set();
 
     for (const mg of (Array.isArray(plan.merge) ? plan.merge : []).slice(0, 20)) {
-        const keep = idMap.get(String(mg?.keep || '').trim());
+        const keep = idMap.get(tagOf(mg?.keep));
         const absorb = [...new Set(Array.isArray(mg?.absorb) ? mg.absorb : [])]
-            .map(t => idMap.get(String(t || '').trim()))
+            .map(t => idMap.get(tagOf(t)))
             .filter(m => m && m !== keep && !removeIds.has(m.id) && sameKnowledgeScope(keep || {}, m));
         if (!keep || removeIds.has(keep.id) || !absorb.length) continue;
         // 일부만 허용된 병합의 요약에는 제외된 비밀이 섞일 수 있으므로 병합 전체를 거부한다.
@@ -7743,6 +7766,13 @@ async function runConsolidation(store, { review = false, onDraft = null } = {}) 
             keep.tags = [...new Set([...(keep.tags || []), ...(a.tags || [])])].slice(0, 8);
             keep.hints = [...new Set([...(keep.hints || []), ...(a.hints || [])])].slice(0, 12);
             keep.importance = Math.max(keep.importance, a.importance);
+            // 합쳐지는 기억이 들고 있던 것도 잇는다 — 찾기 낱말 · 이어진 기억 · 오래가는 사정 · 원문 인용 · 아는 사람이 합치면서 사라졌다
+            const uni = (x, y, n) => { const v = [...new Set([...(x || []), ...(y || [])])].slice(0, n); return v.length ? v : undefined; };
+            for (const [k, n] of [['cues', 12], ['links', 8], ['knowers', 6], ['unaware', 6], ['keepFrom', 6], ['guessers', 4]]) { const v = uni(keep[k], a[k], n); if (v) keep[k] = v; }
+            if (keep.links) keep.links = keep.links.filter(id => id !== keep.id && id !== a.id);
+            if (a.lasting) keep.lasting = true;
+            if (!keep.aspect && a.aspect) keep.aspect = a.aspect;
+            if (!keep.excerpt && a.excerpt) keep.excerpt = a.excerpt;
             const origins = m => m.sources || store.turns.filter(t => t.mesId === m.mesId).map(t => ({ turnId: t.id, mesHash: t.mesHash }));
             keep.sources = [...new Map([...origins(keep), ...origins(a)].map(s => [s.turnId, s])).values()];
             removeIds.add(a.id);
@@ -7755,12 +7785,12 @@ async function runConsolidation(store, { review = false, onDraft = null } = {}) 
     }
 
     for (const tag of (Array.isArray(plan.drop) ? plan.drop : []).slice(0, 30)) {
-        const m = idMap.get(String(tag || '').trim());
+        const m = idMap.get(tagOf(tag));
         if (m && !removeIds.has(m.id) && !mergedKeepIds.has(m.id)) { removeIds.add(m.id); stats.dropped++; }
     }
 
     for (const rw of (Array.isArray(plan.reweight) ? plan.reweight : []).slice(0, 40)) {
-        const m = idMap.get(String(rw?.id || '').trim());
+        const m = idMap.get(tagOf(rw?.id));
         const imp = Number(rw?.importance);
         if (m && !removeIds.has(m.id) && Number.isFinite(imp)) {
             m.importance = Math.max(0, Math.min(1, imp));
@@ -9752,7 +9782,15 @@ async function buildPacketSections(query, supervisorPlan) {
     }
     const plans = store.locks.filter(l => normLockKind(l.kind) === 'author_plan' && l.status === 'active' && l.veil).slice(-4).map(l => ({ id: l.id, veil: String(l.veil) }));
     // 요약 때 "뒤집혔다 · 끝났다"고 본 세계관 줄은 싣지 않는다 (서고에는 남고, 다시 적히면 돌아온다)
-    const rules = store.worldRules.filter(r => r.expired == null).slice(-8);
+    // 세계관 줄 여덟 — 뒤에서 여덟만 자르면 나중에 붙은 잔 설정이 이야기 첫머리의 뼈대 설정을 밀어낸다. 직접 적은 줄과 가장 먼저 선 셋은 지키고, 나머지 자리를 최근에 확인된 줄로 채운다
+    const rules = (() => {
+        const live = store.worldRules.filter(r => r.expired == null);
+        if (live.length <= 8) return live;
+        const keep = new Set(live.filter(r => r.manual).slice(-8));
+        for (const r of [...live].sort((a, b) => (a.createdTurn ?? a.turnIndex ?? 0) - (b.createdTurn ?? b.turnIndex ?? 0)).slice(0, 3)) if (keep.size < 8) keep.add(r);
+        for (const r of [...live].sort((a, b) => (b.turnIndex || 0) - (a.turnIndex || 0))) { if (keep.size >= 8) break; keep.add(r); }
+        return live.filter(r => keep.has(r));
+    })();
     const scene = getSceneSnapshot(store);
     // 가장 최근 상태창 — 옛 답변이 숨겨지거나 막간이 끼어도 시간·날짜·장소가 이어지게.
     // 다시 생성하는 중이면 지금 다시 쓰는 답변의 상태창은 빼고 그 앞의 것을 알려준다.
@@ -10200,6 +10238,39 @@ function cardPeopleKeys() {
 /** 두 텍스트의 겹침 비율 (0~1) — 짧은 쪽 기준. 단어 일치와 두 글자 조각(bigram) 일치 중
  * 높은 쪽을 쓴다. 한국어 같은 교착어는 조사·어미 탓에 단어가 정확히 일치하지 않으므로
  * ("맞춘"≠"맞추고") bigram 쪽이 같은 사건을 훨씬 잘 알아본다. */
+/**
+ * 한 교환에서 같은 일을 말만 바꿔 두 번 적은 기억을 하나로 — 같은 앎의 범위 · 같은 때의 일 · 같은 갈래(또는 둘 다 사건 쪽)일 때만.
+ * 중요도가 높은(같으면 긴) 쪽의 글을 남기고 단서 · 인물 · 꼬리표 · 아는 사람은 합친다
+ */
+/** 낱말 줄기로 견준 겹침 — 조사 · 어미만 다른 같은 말("잡고 · 잡은", "도겸이 · 도겸은")을 같은 말로 센다 (짧은 쪽 기준) */
+function stemOverlap(a, b) {
+    const bag = (t) => new Set(wordsOf(t).map(w => verbStems(w)[0] || looseStem(w)).filter(w => [...w].length >= 2 || /\p{Script=Han}/u.test(w)));
+    const A = bag(a), B = bag(b);
+    if (A.size < 3 || B.size < 3) return 0;
+    let hit = 0;
+    for (const w of A) if (B.has(w)) hit++;
+    return hit / Math.min(A.size, B.size);
+}
+function mergeTwinMemories(list) {
+    const EVENTISH = new Set(['event', 'relationship', 'item', 'place', 'fact']);
+    const out = [];
+    for (const m of list) {
+        const twin = out.find(k => sameKnowledgeScope(k, m) && (k.when || '') === (m.when || '')
+            && (k.kind === m.kind || (EVENTISH.has(k.kind) && EVENTISH.has(m.kind) && !k.lasting && !m.lasting))
+            && Math.max(textOverlap(k.summary || '', m.summary || ''), stemOverlap(k.summary || '', m.summary || '')) >= 0.65);
+        if (!twin) { out.push(m); continue; }
+        const mi = m.importance ?? 0, ti = twin.importance ?? 0;
+        const keep = mi > ti || (mi === ti && String(m.summary || '').length > String(twin.summary || '').length) ? m : twin, drop = keep === m ? twin : m;
+        const uni = (a, b, n) => [...new Set([...(a || []), ...(b || [])])].slice(0, n);
+        Object.assign(keep, {
+            hints: uni(keep.hints, drop.hints, 12), entities: uni(keep.entities, drop.entities, 6), tags: uni(keep.tags, drop.tags, 6), knowers: uni(keep.knowers, drop.knowers, 6),
+            follows: uni(keep.follows, drop.follows, 3), excerpt: keep.excerpt || drop.excerpt || null, lasting: Boolean(keep.lasting || drop.lasting), aspect: keep.aspect || drop.aspect || null, importance: Math.max(mi, ti),
+        });
+        if (keep === m) out[out.indexOf(twin)] = m;
+    }
+    return out;
+}
+
 function textOverlap(a, b) {
     const overlapMin = (sa, sb) => {
         if (!sa.size || !sb.size) return 0;
