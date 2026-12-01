@@ -343,11 +343,11 @@ const DEFAULT_SETTINGS = Object.freeze({
     authorizeCharPrivate: true,
     defaultPerspective: null, // 첫 실제 채팅의 기존 선택을 한 번 이어받은 뒤 계정 공통값으로 유지
     summaryLanguage: 'auto',  // auto | ko | en | ja | zh | hybrid
-    autoHide: true,           // 요약이 커버한 옛 메시지를 채팅에서 숨겨 토큰 절약 (기록되고 요약된 것만 · 최근 20턴은 늘 보임)
+    autoHide: true,           // 요약이 커버한 옛 메시지를 채팅에서 숨겨 토큰 절약 (기록되고 요약된 것만 · 최근 메시지 20개는 늘 보임)
     preserveRecent: 6,        // 자동 숨김 시 항상 남길 최근 메시지 수 (아래 단계와 상관없이 이만큼은 늘 보인다)
     hideRev: 2,
-    keepTurns: 20,            // 자동 숨김 — 최근 답변은 늘 이만큼 원문으로 보이게 두고,
-    hideUnit: 20,             //   그보다 오래된 답변은 이 수만큼씩 묶어서 숨긴다 (보이는 답변이 20~39개 사이를 오간다)
+    keepTurns: 20,            // 자동 숨김 — 최근 메시지(내 말 · 답 모두)는 늘 이만큼 원문으로 보이게 두고,
+    hideUnit: 20,             //   그보다 오래된 메시지는 이 수만큼씩 묶어서 숨긴다 (보이는 메시지가 20~39개 사이를 오간다)
     characterTracking: true,  // 인물 도감 자동 기록
     lockEditedCharacters: true, // 사용자가 직접 고친 인물 카드는 자동으로 프로필 잠금
     eventTracking: false,     // 이벤트 연표 자동 기록 (결정적 전환점만)
@@ -7745,8 +7745,8 @@ async function maybeConsolidate(store) {
 
 /**
  * 자동 숨김이 숨길 마지막 메시지 번호 (-1 = 숨길 것 없음).
- * 요약이 다룬 것을 다 숨기지 않는다 — 최근 keepTurns개 답변은 늘 원문으로 두고, 그보다 오래된 답변을 hideUnit개씩 묶어서 숨긴다
- * (기본 20·20: 40턴이면 20턴, 60턴이면 40턴을 숨겨 보이는 답변이 20~39개 사이를 오간다. 답변마다 숨김이 바뀌지 않아 프롬프트 캐시도 덜 깨진다).
+ * 요약이 다룬 것을 다 숨기지 않는다 — 최근 keepTurns개 메시지(내 말 · 답 모두)는 늘 원문으로 두고, 그보다 오래된 메시지를 hideUnit개씩 묶어서 숨긴다
+ * (기본 20·20: 메시지 40개면 20개, 60개면 40개를 숨겨 보이는 메시지가 20~39개 사이를 오간다. 답변마다 숨김이 바뀌지 않아 프롬프트 캐시도 덜 깨진다).
  * 요약이 다 덮은 메시지를 전부 숨기면 모델이 최근 몇 개와 요약에만 기대게 되고, 요약이 흔들리면(다시 색인했을 때처럼) 이야기를 통째로 잃는다.
  * 요약이 아직 다루지 않은 것과 최근 preserveRecent개 메시지는 숨기지 않는다.
  */
@@ -7754,14 +7754,18 @@ function autoHideEnd(store = getStore()) {
     const settings = getSettings();
     const covered = summaryCoveredMesId(store);
     if (covered < 0) return -1;
-    const replies = [];
-    chat.forEach((m, i) => { if (m && !m.is_user && !isSideMessage(m) && (!m.is_system || m.extra?.memoria_hidden)) replies.push(i); });
+    // 메시지 수로 센다 — 내 말과 답을 모두 (메모·안내문과 직접 숨긴 것은 빼고, 이 확장이 숨긴 것은 넣고)
+    const shown = [];
+    chat.forEach((m, i) => { if (m && (!m.is_system || m.extra?.memoria_hidden)) shown.push(i); });
     const keep = Math.max(1, Math.round(Number(settings.keepTurns) || 20));
     const unit = Math.max(1, Math.round(Number(settings.hideUnit) || 20));
-    const hideTurns = replies.length > keep ? Math.floor((replies.length - keep) / unit) * unit : 0;
-    if (!hideTurns) return -1;
+    const hideCount = shown.length > keep ? Math.floor((shown.length - keep) / unit) * unit : 0;
+    if (!hideCount) return -1;
+    // 내 말만 숨기고 그 답은 남기는 식으로 짝을 가르지 않는다 — 경계가 내 말이면 그 앞의 답까지만
+    let end = shown[hideCount - 1];
+    while (end >= 0 && chat[end]?.is_user) end--;
     const keepFrom = chat.length - Math.max(1, Number(settings.preserveRecent) || 1);
-    return Math.min(replies[hideTurns - 1], covered, keepFrom - 1);
+    return Math.min(end, covered, keepFrom - 1);
 }
 
 /**
