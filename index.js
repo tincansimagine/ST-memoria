@@ -53,7 +53,7 @@ import { readerSystem, readerUser, readerKey, needsReading, packBatches, replyBu
 import { checkModeOf, checkEveryOf, gradeEveryOf, NOTE_REPLIES, auditHash, sumSecs, whenOf, evidenceRows, readFindings, liveFindings, repliesSince, driftNoteLines, sumChecks, applySumFix, excerptsFor, readGrade, readRepair, repairBad, turnSpans } from './audit-engine.mjs';
 import { PASSAGE_MAX_MESSAGES, passageRange, passageScript, liftedLines, echoedLines, dropLifted, readPassage } from './passage-engine.mjs';
 import { FORGOT_CAUSE, FACT_KINDS, pickScenes, readFacts, readReplies, readJudgments, saidBlank, forgotCause } from './forgot-engine.mjs';
-import { KNOW_DIRECTIVE, LEARN_DIRECTIVE, BEATS_DIRECTIVE, FEELING_DIRECTIVE, WHEN_DIRECTIVE, EVIDENCE_DIRECTIVE, MISBELIEF_DIRECTIVE, PACE_LINES, THREAD_KIND_NOTE, VOICE_LINES, PLAN_HEAD, VEIL_PROMPT } from './directives.mjs';
+import { PLACE_DIRECTIVE, KNOW_DIRECTIVE, LEARN_DIRECTIVE, BEATS_DIRECTIVE, FEELING_DIRECTIVE, WHEN_DIRECTIVE, EVIDENCE_DIRECTIVE, MISBELIEF_DIRECTIVE, PACE_LINES, THREAD_KIND_NOTE, VOICE_LINES, PLAN_HEAD, VEIL_PROMPT } from './directives.mjs';
 import { readStatusBars, statusInline, isPauseDirective, isPauseMessage, buildTimelineRows, filterTimelineRows, timelineMarkdown, timelineCsv, layoutTimelineGraph, verifyIssues, applyVerdicts } from './scene-engine.mjs';
 import { heroHtml, pulseSvg, flowHtml, railHtml, tableHtml, bondMapSvg, bondCardsHtml, statusListHtml, bondLegendHtml, bondPeopleHtml, buildChanges, changesHtml } from './story-view.mjs';
 
@@ -407,6 +407,7 @@ const DEFAULT_SETTINGS = Object.freeze({
     statusInject: true,       // 가장 최근 상태창을 AI에게 알려 시간·날짜·장소를 잇는다
     qrMode: 'side',           // QR·슬래시 명령 메시지: 'side' 코멘트와 막간만 빼기 | 'all' 전부 빼기 | 'keep' 빼지 않기
     replyCheck: false,        // 연속성 검사 — 새 답변이 기록·최근 대화와 어긋나면 ⚠ (답변마다 호출 1회)
+    placeNotes: true,         // 장소의 생김새(배치 · 가구 · 창밖)를 턴 기록에 붙여 받아, 그 장소에 있을 때만 장부에 한 줄로 싣는다 — 사서 지시에 몇 줄이 붙을 뿐 호출은 늘지 않는다
     timeRoles: true,          // 회상 · 꿈 · 전해 들은 이야기는 "그때 일"로 적고 지금 위치 · 상태 · 관계를 바꾸지 않는다 (지시 몇 줄 · 호출은 늘지 않는다)
     evidence: true,           // 상태 변화 · 비밀 · 무거운 기억은 원문에서 옮긴 근거 글귀가 원문에 실제로 있어야 받는다
     recallTune: true,         // 회상 다듬기 — 짧은 입력엔 직전 장면을 함께 보고, 지금 · 지난 일 · 자세한 사실 질문에 따라 비중을 조금씩 바꾼다
@@ -4053,6 +4054,14 @@ function sanitizeExtraction(raw, userText, assistantText, { memoryCap = 12 } = {
     out.learned = (Array.isArray(raw?.learned) ? raw.learned : [])
         .map(o => ({ tag: String(o?.tag || '').trim().toLowerCase(), who: cleanStr(o?.who, 60), guess: o?.guess === true, said: cleanStr(o?.said, 120) }))
         .filter(o => /^k\d{1,2}$/.test(o.tag) && o.who).slice(0, 6);
+    // 장소의 생김새 — 이름과 짧은 구절 몇 개 (없으면 null)
+    out.place = (() => {
+        const p = raw?.place;
+        if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
+        const name = cleanStr(firstOf(p, 'name', 'place', 'where'), 60);
+        const look = listOf(firstOf(p, 'look', 'features', 'details')).map(x => clipStr(x, 60)).filter(x => x && !/^(null|none|n\/a|unknown|없음)$/i.test(x)).slice(0, 4);
+        return name && look.length && !/^(null|none|n\/a|unknown|없음)$/i.test(name) ? { name, look } : null;
+    })();
     out.beats = (Array.isArray(raw?.beats) ? raw.beats : []).slice(0, 8)
         .map(b => ({ text: clipStr(b?.text, 240), major: b?.major === true, with: (Array.isArray(b?.with) ? b.with : []).map(e => cleanStr(e, 60)).filter(Boolean).slice(0, 8),
             quote: validExcerpt(b?.quote, userText, assistantText), by: naStr(b?.by, 60), to: naStr(b?.to, 60) }))
@@ -5598,7 +5607,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     const tieOn = settings.tieNotes !== false; // 인연 읽기(갈래 · 한마디) · 전환점을 함께 받는다
     const timeRoles = settings.timeRoles !== false, evidenceOn = settings.evidence !== false; // 회상 · 꿈 표시 · 중요 기록의 근거 글귀
     const misbeliefOn = settings.misbeliefTracking === true;
-    const extraDirective = `${guard ? KNOW_DIRECTIVE : ''}${privLines.length ? LEARN_DIRECTIVE : ''}${(Number(settings.sceneCards) || 0) > 0 ? BEATS_DIRECTIVE : ''}${FEELING_DIRECTIVE}${timeRoles ? WHEN_DIRECTIVE : ''}${evidenceOn ? EVIDENCE_DIRECTIVE : ''}${tieOn ? TIES_DIRECTIVE : ''}${misbeliefOn ? MISBELIEF_DIRECTIVE : ''}`;
+    const extraDirective = `${guard ? KNOW_DIRECTIVE : ''}${privLines.length ? LEARN_DIRECTIVE : ''}${(Number(settings.sceneCards) || 0) > 0 ? BEATS_DIRECTIVE : ''}${FEELING_DIRECTIVE}${timeRoles ? WHEN_DIRECTIVE : ''}${evidenceOn ? EVIDENCE_DIRECTIVE : ''}${tieOn ? TIES_DIRECTIVE : ''}${misbeliefOn ? MISBELIEF_DIRECTIVE : ''}${settings.placeNotes !== false ? PLACE_DIRECTIVE : ''}`;
     // 여러 인물을 한 카드가 맡는 대화: 카드 이름은 말머리일 뿐이다 — 그 이름으로 인물 카드·상태·기억을 열지 않는다
     const hostCard = hostCardOf(store);
     const hostLine = hostCard ? `The replies labelled "${hostCard}" come from one card that voices several characters. "${hostCard}" is only that label, not a person in the story: give every line and action to the character the text names, and never file a cast card, status, bond, shift or memory entity under "${hostCard}".\n` : '';
@@ -5930,6 +5939,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
             return { text: b.text, ...(b.major ? { major: true } : {}), ...(w.length ? { with: w } : {}), ...(b.quote ? { q: b.quote } : {}), ...(said.by ? { by: said.by } : {}), ...(said.to ? { to: said.to } : {}) };
         });
     } else delete turn.beats;
+    if (extracted.place) turn.place = extracted.place; else delete turn.place;
 
     // 같은 답에서 나온 기억끼리 그 답의 문장을 나눠 갖고 단서를 고른다 (한 턴의 기억들이 같은 단서를 받지 않게)
     const byMes = new Map();
@@ -9377,6 +9387,34 @@ const VOLATILE_SLOTS = new Set(['mood', 'outfit', 'holding', 'activity', 'expres
 function isVolatileSlot(slot) { return VOLATILE_SLOTS.has(canonSlot(slot)); }
 
 /** 상태 보드의 scene 항목에서 현재 장면(장소·날짜·시각)을 골라낸다 */
+/** 장소 이름을 견주는 꼴 — 띄어쓰기 · 문장부호 · 대소문자를 뺀다 */
+const placeKey = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/[\s.,!?'"“”‘’·~\-_()[\]:;/]/g, '');
+/**
+ * 지금 장소의 생김새 — 턴 기록에 붙여 둔 구절을 장소 이름으로 모은다 (턴이 걷히면 함께 걷히고, 따로 맞춰 둘 장부가 없다).
+ * 이름이 같거나 한쪽이 다른 쪽을 품을 때만 같은 곳으로 본다("도겸의 아파트 안방 침대"는 "도겸의 아파트 안방"의 것을 쓴다). 여럿이 맞으면 이름이 꼭 같은 것, 그다음 긴 이름
+ */
+function placeLookFor(store, where) {
+    const key = placeKey(where);
+    if (key.length < 2) return null;
+    const hit = new Map();
+    for (const t of store.turns || []) {
+        const p = t.place;
+        if (t.failed || !p?.name || !Array.isArray(p.look) || !p.look.length) continue;
+        const k = placeKey(p.name);
+        if (k.length < 2 || !(k === key || key.includes(k) || k.includes(key))) continue;
+        const row = hit.get(k) || { name: p.name, look: [] };
+        for (const l of p.look) {
+            const lk = placeKey(l), at = row.look.findIndex(x => placeKey(x) === lk);
+            if (at >= 0) row.look.splice(at, 1);
+            row.look.push(l);
+        }
+        hit.set(k, row);
+    }
+    if (!hit.size) return null;
+    const best = [...hit.entries()].sort((a, b) => (Number(b[0] === key) - Number(a[0] === key)) || b[0].length - a[0].length)[0][1];
+    return { name: best.name, look: best.look.slice(-6) };
+}
+
 function getSceneSnapshot(store) {
     const pick = (slots) => {
         for (let i = store.entityStates.length - 1; i >= 0; i--) {
@@ -10091,7 +10129,7 @@ async function buildPacketSections(query, supervisorPlan) {
     const broken = store.locks.filter(l => l.status === 'resolved' && l.outcome === 'broken' && store.turnCounter - (l.resolvedTurn ?? -999) <= 120)
         .sort((a, b) => (b.resolvedTurn ?? 0) - (a.resolvedTurn ?? 0)).slice(0, 3);
     return trimLedgerShelves({ stateAge, recallIntent, recallShort, recallCentered, broken, feelings, driftNotes, recordLag, returning, bonds, plans, nowIds, address, deadlines, cards, minds, misbeliefs, transcript, trackerLine, voice: String(settings.recallVoice || 'natural'), pace: String(settings.storyPace || 'normal'), voices, banned, styleGuard: settings.styleGuard !== false, recallQuotes: settings.recallQuotes !== false, banTell: settings.banTell === true,
-        publicRecall: publicRecallDeduped, protectedRecall, hiddenProtected, locks, rules, scene, states, characters, milestones, items, summaries, supervisorPlan, narratorMode, turnNow: store.turnCounter, storyAges, storyTotalDays, nowNote, sources: await pickDossierExcerpts(query, recallContext), recallCandidates, trace }, settings);
+        publicRecall: publicRecallDeduped, protectedRecall, hiddenProtected, locks, rules, scene, placeLook: settings.placeNotes !== false ? placeLookFor(store, scene.status?.place || scene.location) : null, states, characters, milestones, items, summaries, supervisorPlan, narratorMode, turnNow: store.turnCounter, storyAges, storyTotalDays, nowNote, sources: await pickDossierExcerpts(query, recallContext), recallCandidates, trace }, settings);
 }
 
 /**
@@ -10440,6 +10478,9 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
         if ((parts.storyTotalDays || 0) >= 1) bits.push(`story clock: day ${parts.storyAges?.today || Math.floor(parts.storyTotalDays) + 1} — about ${humanizeStoryDays(parts.storyTotalDays)} since the story began`);
         const lag = parts.recordLag > 0 && !bar ? ` (recorded ${parts.recordLag} repl${parts.recordLag === 1 ? 'y' : 'ies'} ago — the latest replies in the chat are newer and win)` : '';
         lines.push(`## Scene Now — ${bits.join(' · ')}${lag}`);
+        // 이 장소의 생김새 — 그곳에 있을 때만 한 줄. 없으면 모델이 방 구조와 가구를 갈 때마다 새로 지어낸다
+        const look = parts.placeLook;
+        if (look?.look?.length) lines.push(`(This place as the story has shown it — ${look.name}: ${clipStr(look.look.join(' · '), 200)}. It stays this way unless the story changes it; bring in only what the scene touches.)`);
     }
     if (stableMode) {
         // 안정 구간에서 뺀 "지금 장면에 있는 인물의 외형"은 여기에 싣는다
@@ -13532,6 +13573,7 @@ function renderSettingsPanel() {
     $('#memoria_mind_lines').val(s.mindLines ?? 2);
     $('#memoria_feeling_lines').val(s.feelingLines ?? 3);
     $('#memoria_time_roles').prop('checked', s.timeRoles !== false);
+    $('#memoria_place_notes').prop('checked', s.placeNotes !== false);
     $('#memoria_evidence').prop('checked', s.evidence !== false);
     $('#memoria_recall_tune').prop('checked', s.recallTune !== false);
     $('#memoria_embed_center').prop('checked', s.embedCenter !== false);
@@ -15320,6 +15362,7 @@ function bindUI() {
     $('#memoria_raw_recall').on('change', function () { getSettings().rawRecall = this.checked ? 'auto' : 'off'; saveSettingsDebounced(); updateInjection({ quiet: true }); });
     flagBind('#memoria_tie_notes', 'tieNotes', { reinject: false });
     flagBind('#memoria_time_roles', 'timeRoles', { reinject: false });
+    flagBind('#memoria_place_notes', 'placeNotes', { reinject: true });
     flagBind('#memoria_evidence', 'evidence', { reinject: false });
     flagBind('#memoria_recall_tune', 'recallTune');
     flagBind('#memoria_embed_center', 'embedCenter');
@@ -16755,6 +16798,7 @@ async function showMessageMemories(mesId) {
     const html = `<div class="memoria-pop">
         <h3>#${t.mesId}의 기억 <small>t${t.turnIndex}${t.star ? ' ★' : ''}</small></h3>
         ${t.summary ? `<p>${esc(t.summary)}</p>` : ''}
+        ${t.place?.look?.length ? `<section><h4>장소</h4><p>${esc(t.place.name)} — ${esc(t.place.look.join(' · '))}</p></section>` : ''}
         ${(t.beats || []).length ? `<section><h4>장면 카드</h4><ul>${t.beats.map(b => `<li>${b.major ? '★ ' : ''}${esc(b.text)}${b.q ? ` <small>${b.by ? `${esc(b.by)}: ` : ''}"${esc(b.q)}"</small>` : ''}</li>`).join('')}</ul></section>` : ''}
         <section><h4>기억 ${rows.length}개</h4>${rows.length ? `<ul>${rows.map(m => `<li><small>${KIND_LABELS[m.kind] || m.kind}</small> ${esc(m.summary)}${m.retired ? ' <small>지나감</small>' : ''}</li>`).join('')}</ul>` : '<p class="memoria-pop__meta">없음</p>'}</section>
     </div>`;
