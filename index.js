@@ -2217,14 +2217,21 @@ function summaryLinks(m, subjects = null) {
     const had = summaryLinkMemo.get(m);
     if (had && had.s === m.summary && had.n === (subjects?.size || 0)) return had.v;
     const names = new Set((m.entities || []).map(e => String(e).toLowerCase()));
-    const words = wordsOf(m.summary || '').map(w => { const st = looseStem(w); return [...st].length >= 2 ? st : w; });
-    const keep = words.map(w => [...w].length >= 2 && !names.has(w) && !LEX_FUNC_LOW.has(w) && !enStop(w) && !cjkStop(w) && !verbStems(w).length && !(/^[a-z]+$/.test(w) && w.length < 4));
+    const raws = wordsOf(m.summary || '');
+    const words = raws.map(w => { const st = looseStem(w); return [...st].length >= 2 ? st : w; });
+    // 조사를 떼면 한 글자가 남는 이름씨("펜을 · 펜은" → 펜)는 홀로는 고리가 못 되지만 두 낱말 고리의 뒷말로는 쓴다 — 조사가 붙은 채로 두면 "깃털 펜을"과 "깃털 펜은"이 못 만난다
+    const lone = raws.map(w => { const st = looseStem(w); return st !== w && /^[가-힣]$/.test(st) ? st : ''; });
+    // 꾸미는 꼴("노란 · 낡은 · 깨진")은 움직씨로 풀려도 두 낱말 고리의 앞말로 남긴다 ("노란 우산 · 깨진 가면")
+    const adnominal = (w) => /^[가-힣]{2,}$/.test(w) && ((w.charCodeAt(w.length - 1) - 0xAC00) % 28) === 4;
+    // 등장인물 이름은 고리로 쓰지 않지만, 다른 기억의 주어로 나오는 조연 이름은 쓴다 — 주연 이름은 기억마다 나와 드문 고리 조건에서 저절로 걸러진다
+    const keep = words.map(w => [...w].length >= 2 && (!names.has(w) || subjects?.has(w)) && !LEX_FUNC_LOW.has(w) && !enStop(w) && !cjkStop(w) && (!verbStems(w).length || adnominal(w)) && !(/^[a-z]+$/.test(w) && w.length < 4));
     const v = [];
     for (let i = 0; i < words.length; i++) {
         if (!keep[i]) continue;
         // 두 글자 낱말은 다른 기억의 주어로 나온 것만 (조연 이름 "보람" · "석진") — 아무 두 글자 낱말이나 고리로 쓰면 엉뚱한 기억이 딸려 온다
-        if ([...words[i]].length >= 3 || subjects?.has(words[i])) v.push(words[i]);
+        if (([...words[i]].length >= 3 || subjects?.has(words[i])) && !(adnominal(words[i]) && verbStems(words[i]).length)) v.push(words[i]);
         if (keep[i + 1]) v.push(`${words[i]} ${words[i + 1]}`);
+        else if (lone[i + 1]) v.push(`${words[i]} ${lone[i + 1]}`);
     }
     // 성 한 글자에 부르는 말이 붙은 이름 ("맹 노인" · "홍 대감")
     // 꾸미는 말 · 가리키는 말("그 편지 · 한 사람 · 내 방")은 성이 아니다
@@ -7066,6 +7073,8 @@ function looksBack(text) {
  * 말끝(-ㄹ래 · -줘)으로 가리던 것을 이것으로 바꿨다: 말끝으로 가리면 평서문("소파가 푹신하네")은 그대로 뚫리고,
  * 정작 떠올라야 할 것("복숭아 깎아 줄래?"의 알레르기, "문 잠그고 들어가자"의 금기)이 막혔다.
  */
+/** 바뀌었다고 적은 글 — 지금을 묻는 말에서 같은 일의 옛 기록보다 앞세운다 */
+const CHANGED_RE = /옮겼|옮기|이사했|이사하|바꿨|바꾸었|바뀌었|그만두|그만뒀|관두|떠났|헤어졌|화해했|새로\s|이제는|더는|더 이상|\b(?:now|no longer|moved|left|quit|switched|changed|replaced|made peace|started)\b|辞め|引っ越|替え|変え|始めた|やめ|搬到|搬家|换了|辞职|不再|改成|和好/i;
 const INTIMATE_RE = /성기|음경|귀두|고환|사정했|사정할|사정하[고며려자]|사정시|사정감|정액|쿠퍼액|삽입|피스톤|추삽|구강성교|펠라|성교|성관계|섹스|자위|수음|애무|유두|젖꼭지|엉덩이|항문|후장|전립선|질내|질 안|(?<![가-힣])(?:보지|자지)[가를에는도의로이]?(?![가-힣])(?!\s*(?:못|않|말|마))|발기|절정|오르가|신음|알몸|나체|속옷|브래지어|팬티|벗기|벗게|벗겨|핥|빨아(?:들|올|당|댔|대[며고는])|결박|\b(?:sex|cock|dick|penis|pussy|vagina|anal|orgasm|cum|came inside|ejaculat|blowjob|handjob|nipple|naked|nude|underwear|panties|thrust|moan|masturbat|erection|foreplay)\w*|セックス|性器|射精|挿入|愛撫|乳首|喘|全裸|下着|絶頂|自慰|勃起|性交|阴茎|射精|插入|爱抚|乳头|呻吟|裸体|内衣|高潮|自慰|勃起/i;
 // 어느 글에나 나오는 풀이말 줄기 — 이것이 맞았다고 내용이 맞은 것은 아니다
 const COMMON_VERB_STEM = new Set(['하', '되', '있', '없', '이', '아니', '가', '오', '보', '주', '받', '같', '말하', '알', '모르', '싶', '않', '못하', '나', '내', '두', '놓', '지', '들', '만들', '생기', '나오', '들어가', '나가', '보이', '대하', '위하', '그러', '이러', '어떻', '그렇', '좋', '싫', '크', '작', '많', '적']);
@@ -8431,7 +8440,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
     const earlyRaw = /(?:처음|초반|첫날|첫\s*만남|맨\s*처음|원래|예전|옛날|이전에|전에는|한때|at first|first time|originally|in the beginning|used to|back then|formerly|最初|当初|以前|昔|第一次|从前|原来)/i.test(queryLower);
     // 끝이 어떻게 됐는지를 묻는 말("결국 어떻게 됐더라 · 그래서 어떻게 됐어") — 그 일의 나중 쪽 기록이 답이다. "예전에 보냈던"의 '예전'에 끌려 처음 쪽을 앞세우면 안 된다
     const outcomeAsk = /결국|어떻게\s*(?:됐|되었|된)|그래서\s*어떻게|끝내\s|in the end|what became of|how did (?:it|that) (?:end|turn out)|結局|どうなった|后来|最后怎么/i.test(queryLower);
-    const latestRaw = /(?:가장\s*최근|제일\s*최근|지금|현재|요즘|방금|최근에|아직도|여전히|이제는|이젠|이제\s*와서|(?:^|[^가-힣])이제(?=\s|$)|still\b|anymore|any longer|most recent|latest|right now|currently|nowadays|最近|现在|今)/i.test(queryLower);
+    const latestRaw = /(?:가장\s*최근|제일\s*최근|지금|현재|요즘|방금|최근에|아직도|여전히|이제는|이젠|이제\s*와서|(?:^|[^가-힣])이제(?=\s|$)|still\b|anymore|any longer|most recent|latest|right now|currently|nowadays|these days|lately|at the moment|at present|最近|现在|如今|目前|今|この頃|近頃)/i.test(queryLower);
     // 예전과 지금을 함께 말하면("이제 단 커피도 마셔? 예전엔 아메리카노만 마시더니") 견주는 말이다 — '예전'에 끌려 처음 쪽을 앞세우지 않는다
     const contrastNow = earlyRaw && latestRaw;
     const earlyQuery = earlyRaw && !latestRaw && !outcomeAsk;
@@ -8771,8 +8780,13 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
         // 많이 실린 기억은 조금씩 뒤로 — 연달아 실린 것은 쉬어가기가 미루지만, 몇 턴 건너 한 번씩 계속 불려 나오는 것(센 초반 장면이 비슷한 장면마다 다시 실려
         // 58턴에 열두 번)은 막지 못했다. 네 번째부터 한 번에 4%씩, 많아야 30%. 그 일을 직접 꺼냈거나(드문 낱말 · 단서) 옛일을 묻는 말이면 그대로 둔다
         const worn = (m.shown || 0) > 3 && !m.lasting && !rareStrong && !hintSure && !pastQuery && !earlyQuery ? 1 - Math.min(0.3, ((m.shown || 0) - 3) * 0.04) : 1;
-        const score = (W.c * Math.max(0, cos) + W.lex * lex + W.imp * m.importance + W.rec * recency
-            + (entityHit ? 0.08 + Math.min(0.1, (matchedEntities.length - 1) * 0.05) : 0) + (indirectEntityHit ? 0.04 : 0) + (hintSure ? (ownCue ? (entityHit ? 0.2 : 0.13) : 0.07) : 0) + (presenceHit ? 0.05 : 0) + lastingBonus + rareBoost + quoteBonus + temporalBias) * cool * era * settled * retiredMult * worn;
+        // "요즘 · 지금"을 묻는 말의 최신 가점은 물은 내용에 닿은 기억에만 준다 — 이름만 겹친 딴 이야기의 최신 기억이 그 가점으로 맨 위를 차지했다.
+        // 닿은 기억끼리는 뒤의 것, 그중에서도 바뀌었다고 적은 것("옮겼다 · 그만두고 · now works")을 앞세운다
+        const nowAsk = latestQuery && !earlyQuery && !contrastNow;
+        const timeBias = nowAsk ? (topicHit ? posRatio * 0.15 + (CHANGED_RE.test(String(m.summary || '')) ? 0.04 : 0) : 0) : temporalBias;
+        const recencyUse = nowAsk && nameOnlyRisk ? Math.min(recency, 0.45) : recency;
+        const score = (W.c * Math.max(0, cos) + W.lex * lex + W.imp * m.importance + W.rec * recencyUse
+            + (entityHit ? 0.08 + Math.min(0.1, (matchedEntities.length - 1) * 0.05) : 0) + (indirectEntityHit ? 0.04 : 0) + (hintSure ? (ownCue ? (entityHit ? 0.2 : 0.13) : 0.07) : 0) + (presenceHit ? 0.05 : 0) + lastingBonus + rareBoost + quoteBonus + timeBias) * cool * era * settled * retiredMult * worn;
         const situationalLasting = Boolean(m.lasting && !m.retired && entityHit && !selfOnly && !isCasualChat && !shortQ && !pastQuery && !earlyQuery && substance >= 2);
         if (score < settings.minScore && !situationalLasting) continue;
         candidates.push({ m, score, vec, nameOnlyRisk, topicHit, situationalLasting, whoKeys: matchedEntities.map(keyOfEntity) });
@@ -8934,6 +8948,24 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
     }
     // 바뀐 사실의 앞뒤 잇기 — 사서가 옛 사실을 물릴 때 남긴 표시(물린 턴)로 짝을 찾는다.
     // "처음엔 · 예전엔"을 물었는데 새 사실만 잡혔으면 그것이 밀어낸 옛 사실을, 지금을 물었는데 옛 사실만 잡혔으면 그 뒤의 새 사실을 바로 위에 올린다
+    // 지금을 묻는 말: 같은 사람의 일로, 옛 기록의 낱말을 들고 "바뀌었다"고 적은 뒤의 기록이 있으면 그것이 답이다 —
+    // 옛 기록은 물음의 낱말("알바 · job")을 그대로 들고 있어 점수가 높고, 바뀐 뒤의 기록("편의점을 그만두고 빵집에서 일한다")은 그 낱말이 없어 밀렸다
+    if (candidates.length > 1 && latestQuery && !earlyQuery && !contrastNow) {
+        candidates.sort((x, y) => y.score - x.score);
+        const plainWords = (id) => [...(lexW.docs.get(id)?.words || [])].filter(w => !w.startsWith('~') && [...w].length >= 2 && !LEX_FUNC_LOW.has(w) && !koCommon(w) && !enStop(w) && !cjkStop(w) && !knownNames.includes(w));
+        for (const old of candidates.slice(0, 3)) {
+            if (!old.topicHit || old.m.retired || !(old.m.entities || []).length) continue;
+            const oldWords = new Set(plainWords(old.m.id));
+            const next = candidates.filter(n => n !== old && !n.m.retired && (n.m.turnIndex || 0) > (old.m.turnIndex || 0) && n.score < old.score && n.score >= old.score * 0.55
+                && (n.m.entities || []).some(e => (old.m.entities || []).some(f => keyOfEntity(e) === keyOfEntity(f))) && CHANGED_RE.test(String(n.m.summary || '')) && plainWords(n.m.id).some(w => oldWords.has(w)))
+                .sort((x, y) => (y.m.turnIndex || 0) - (x.m.turnIndex || 0))[0];
+            if (!next) continue;
+            next.score = old.score + 0.01; next.topicHit = true;
+            const tr = trace.get(next.m.id); if (tr) { tr.reason = `${tr.reason ? `${tr.reason} · ` : ''}바뀐 뒤의 기록`; tr.score = next.score; }
+            break;
+        }
+        candidates.sort((x, y) => y.score - x.score);
+    }
     if (candidates.length && (earlyQuery || latestQuery || intent === 'current')) {
         const sameWho = (x, y) => (x.entities || []).some(e => (y.entities || []).some(f => keyOfEntity(e) === keyOfEntity(f)));
         candidates.sort((x, y) => y.score - x.score);

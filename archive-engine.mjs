@@ -104,15 +104,15 @@ export function findAssociations(memories, seeds, { limit = 2, maxHops = 1, cano
         if (!priorSum) continue;
         for (const [id, v] of prior) prior.set(id, v / priorSum);
 
-        // 무게를 고리로, 고리에서 다시 기억으로 네 번 흘린다 (매번 씨앗으로 0.28 되돌림)
-        // 두 번이면 한 다리, 네 번이면 두 다리까지 닿는다
+        // 무게를 고리로, 고리에서 다시 기억으로 흘린다 (매번 씨앗으로 0.28 되돌림)
         const alpha = 0.72;
         let p = new Map(prior);
         const reachedVia = new Map();
         const reachedCues = new Map();
         for (const s of scopeSeeds) reachedVia.set(s.m.id, s.m.id);
 
-        for (let iter = 0; iter < 4; iter++) {
+        // 한 번 흘릴 때마다 기억 → 고리 → 기억으로 한 다리를 간다. 두 다리까지만 — 네 번 흘리면 서너 다리 건넌 기억까지 섞여 자리를 차지했다
+        for (let iter = 0; iter < Math.max(1, Math.min(2, maxHops)); iter++) {
             const bridgeMass = new Map();
             const bridgeOwner = new Map();
             for (const [mid, mass] of p) {
@@ -172,7 +172,8 @@ export function findAssociations(memories, seeds, { limit = 2, maxHops = 1, cano
             if (!cues.length) continue;
 
             // 직접 1홉 공유 여부 + 인물 공유 보너스
-            const directShared = cues.filter(term => cueMap.get(topSeed.m.id)?.has(term));
+            // 씨앗 어느 하나와 고리를 나눠 가졌으면 한 다리다 — 으뜸 씨앗하고만 견주면, 둘째 씨앗의 바로 이웃(물음이 가리키는 답)이 두 다리로 밀려 떨어진다
+            const directShared = cues.filter(term => scopeSeeds.some(s => cueMap.get(s.m.id)?.has(term)));
             const person = (m.entities || []).some(e => seedEntities.has(canonicalName(e)));
             const relWalk = val / maxWalk;
             const isTwoHop = directShared.length === 0;
