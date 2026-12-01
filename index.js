@@ -5226,7 +5226,46 @@ function upsertMilestone(store, e, turnIndex) {
 
 /** 아이템 도감: 이름 기준 병합 — 의미는 새 정보만 채우고 소유자/상태는 최신값으로 */
 function upsertItem(store, it, turnIndex) {
-    const existing = store.items.find(x => x.name.toLowerCase() === it.name.toLowerCase());
+    const lowName = String(it.name || '').trim().toLowerCase();
+    // 소유자 붙임말("윤시온의 · 시온의")만 다르게 적힌 같은 물건은 한 줄로 합친다. 꾸밈말이 다른 것은 합치지 않는다 —
+    // 끝 낱말이 같다고 합치면 "첫 번째 편지 / 두 번째 편지", "토끼 꼬리 플러그 / 여우 꼬리 플러그", "왼쪽 / 오른쪽 가죽 장갑"이 하나가 된다
+    const ownerTokens = (store.characters || [])
+        .flatMap(c => [c.name, ...(c.aliases || [])])
+        .map(n => String(n || '').trim().toLowerCase())
+        .filter(n => n.length >= 2)
+        .sort((a, b) => b.length - a.length);
+    const parseItemName = (raw) => {
+        let s = String(raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        let owner = '';
+        for (const nm of ownerTokens) {
+            for (const pref of [`${nm}의 `, `${nm} `, `${nm}'s `]) {
+                if (s.startsWith(pref)) {
+                    const card = (store.characters || []).find(c => entityKey(c.name) === entityKey(nm) || (c.aliases || []).some(a => entityKey(a) === entityKey(nm)));
+                    owner = card ? entityKey(card.name) : entityKey(nm);
+                    s = s.slice(pref.length).trim();
+                    break;
+                }
+            }
+            if (owner) break;
+        }
+        // 인물 카드에 별칭이 없어도 "윤시온의 휴대폰" ↔ "시온의 휴대폰"처럼 한국어 성+이름/이름 소유격 분리
+        if (!owner) {
+            const pm = s.match(/^([가-힣]{2,4})의\s+(.+)$/);
+            if (pm) { owner = pm[1]; s = pm[2].trim(); }
+        }
+        return { owner, core: s };
+    };
+    // 두 쪽 모두 주인이 적혀 있고 같은 사람일 때만 ("윤시온 · 시온"). 한쪽에 주인이 없으면("도겸의 반지 / 반지") 다른 물건일 수 있다
+    const sameOwner = (a, b) => !!a && !!b && (a === b || (a.length >= 2 && b.length >= 2 && (a.endsWith(b) || b.endsWith(a))));
+    let existing = store.items.find(x => String(x.name || '').trim().toLowerCase() === lowName);
+    if (!existing) {
+        const inc = parseItemName(it.name);
+        existing = store.items.find(x => {
+            const cur = parseItemName(x.name);
+            if (inc.core && inc.core === cur.core && sameOwner(inc.owner, cur.owner)) return true;
+            return false;
+        });
+    }
     if (!existing) {
         store.items.push({
             id: uuidv4(), ...it,
@@ -5758,11 +5797,16 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
         const digestIsCopy = u.turn.summary && u.turn.summary.length > 120 && cleanStr(u.text, 100000).includes(u.turn.summary);
         const episodeSummary = (u.turn.summary && !digestIsCopy) ? u.turn.summary : firstSentence(u.text);
         if (digestIsCopy) u.turn.summary = episodeSummary;
-        rows.push({
-            unit: u, kind: 'event', summary: episodeSummary, excerpt: rawEpisode === episodeSummary ? null : rawEpisode,
-            importance: Math.max(0.25, u.turn.importance - 0.1), entities: hostCard ? [] : [u.charLabel], tags: ['episode_raw'], // 여러 인물을 맡는 카드의 이름은 인물이 아니다
-            visibility: 'public', owner: null, _episode: true,
-        }, ...mine.map(m => ({ ...m, unit: u })));
+        // 사서가 이미 이 턴의 주된 요약을 public 사건/사실 기억으로 뽑아냈다면 같은 내용의 episode_raw를 이중 저장하지 않는다
+        const coveredByMine = mine.some(m => (m.visibility || 'public') === 'public' && textOverlap(episodeSummary, m.summary || '') >= 0.40);
+        if (!coveredByMine) {
+            rows.push({
+                unit: u, kind: 'event', summary: episodeSummary, excerpt: rawEpisode === episodeSummary ? null : rawEpisode,
+                importance: Math.max(0.25, u.turn.importance - 0.1), entities: hostCard ? [] : [u.charLabel], tags: ['episode_raw'], // 여러 인물을 맡는 카드의 이름은 인물이 아니다
+                visibility: 'public', owner: null, _episode: true,
+            });
+        }
+        rows.push(...mine.map(m => ({ ...m, unit: u })));
         // 이 턴 시점의 작중 시간·장소 — 답변에 상태창이 있으면 그대로 (없으면 아래에서 묶음 끝의 장면으로 채운다)
         const ownBar = statusBarsOf(u.mes).slice(-1)[0];
         u.turn.when = ownBar?.when || null;
@@ -7079,7 +7123,7 @@ async function summarizeChunks(store, { flushAll = false, onProgress = null, sho
                     .sort((a, b) => ((a.checkedTurn ?? -1) - (b.checkedTurn ?? -1)) || ((a.turnIndex || 0) - (b.turnIndex || 0))).slice(0, 3),
                 ...store.memories.filter(x => STANDING_KINDS.has(x.kind) && !x.misbelief && !x.retired && !x.disabled && !x.manual && !x.pinned
                     && (x.shown || 0) >= 3 && (x.turnIndex || 0) > 0 && x.turnIndex < fromTurn)
-                    .sort((a, b) => (b.shown || 0) - (a.shown || 0)).slice(0, 6),
+                    .sort((a, b) => ((a.checkedTurn ?? -1) - (b.checkedTurn ?? -1)) || ((b.shown || 0) - (a.shown || 0))).slice(0, 6),
             ], x => (x.misbelief ? `mistaken belief of ${x.owner || 'someone'} — ${x.summary}${x.truth ? ` (in truth: ${x.truth})` : ''}` : `memory (${x.kind}) — ${x.summary}`)),
             // 인물 카드의 특성: 특성은 카드를 채울 때 한 번만 받으니, 이야기가 뒤집은 것("이성애자 · 결벽적")이 영영 남는다 — 특성이 많이 쌓인 카드, 오래 살펴보지 않은 카드부터
             // 꼬리표는 p — t 는 턴 기록의 꼬리표([t12])와 겹친다
@@ -7177,7 +7221,7 @@ async function summarizeChunks(store, { flushAll = false, onProgress = null, sho
                     else row.retired = { turn: toTurn, now: '' };
                     aged++;
                 }
-                for (const [tag, row] of staleTags) { if (tag[0] === 'r' || (tag[0] === 'm' && row.misbelief)) row.checkedTurn = toTurn; else if (tag[0] === 'p') row.card.traitCheckedTurn = toTurn; }
+                for (const [tag, row] of staleTags) { if (tag[0] === 'r' || tag[0] === 'm') row.checkedTurn = toTurn; else if (tag[0] === 'p') row.card.traitCheckedTurn = toTurn; }
                 if (aged) logActivity('summary', `더는 맞지 않는 상태·물건·기억·세계관·인물 특성 ${aged}개를 주입에서 뺐어요 (서고에는 남아 있고, 되살릴 수 있어요)`);
             }
         } catch (e) {
@@ -8267,8 +8311,9 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
     const earlyRaw = /(?:처음|초반|첫날|첫\s*만남|맨\s*처음|원래|예전|옛날|이전에|전에는|한때|at first|first time|originally|in the beginning|used to|back then|formerly|最初|当初|以前|昔|第一次|从前|原来)/i.test(queryLower);
     // 끝이 어떻게 됐는지를 묻는 말("결국 어떻게 됐더라 · 그래서 어떻게 됐어") — 그 일의 나중 쪽 기록이 답이다. "예전에 보냈던"의 '예전'에 끌려 처음 쪽을 앞세우면 안 된다
     const outcomeAsk = /결국|어떻게\s*(?:됐|되었|된)|그래서\s*어떻게|끝내\s|in the end|what became of|how did (?:it|that) (?:end|turn out)|結局|どうなった|后来|最后怎么/i.test(queryLower);
-    const latestRaw = /(?:가장\s*최근|제일\s*최근|지금|현재|요즘|방금|최근에|아직도|여전히|이제는|이젠|이제\s*와서|still\b|anymore|any longer|most recent|latest|right now|currently|nowadays|最近|现在|今)/i.test(queryLower);
+    const latestRaw = /(?:가장\s*최근|제일\s*최근|지금|현재|요즘|방금|최근에|아직도|여전히|이제는|이젠|이제\s*와서|(?:^|[^가-힣])이제(?=\s|$)|still\b|anymore|any longer|most recent|latest|right now|currently|nowadays|最近|现在|今)/i.test(queryLower);
     // 예전과 지금을 함께 말하면("이제 단 커피도 마셔? 예전엔 아메리카노만 마시더니") 견주는 말이다 — '예전'에 끌려 처음 쪽을 앞세우지 않는다
+    const contrastNow = earlyRaw && latestRaw;
     const earlyQuery = earlyRaw && !latestRaw && !outcomeAsk;
     const latestQuery = latestRaw || outcomeAsk; // 견주는 말은 지금 쪽을 묻는 것이다 ("이제 … 마셔?") — 옛 사실은 그 뒤에 온다
     const beforeQuery = !continuing && /(?:직전|하기\s*전|기\s*전|(?<![예이])전에|앞서|before|prior to|just before|直前|之前)/i.test(queryLower); // "예전에 · 이전에"의 '전에'는 직전을 묻는 말이 아니다
@@ -8570,7 +8615,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
         // 때를 묻는 말: "처음/초반" 질의는 앞 턴을, "지금/최근" 질의는 최신 턴을 앞세운다
         const spanDen = Math.max(1, currentTurn);
         const posRatio = Math.max(0, Math.min(1, (m.turnIndex || 0) / spanDen));
-        const temporalBias = earlyQuery ? (1 - posRatio) * 0.11 : latestQuery ? posRatio * 0.11 : 0;
+        const temporalBias = earlyQuery ? (1 - posRatio) * 0.11 : contrastNow ? posRatio * 0.18 : latestQuery ? posRatio * 0.11 : 0;
         // 그 기억에만 있는 낱말로 직접 물었으면 연달아 실렸어도 미루지 않는다
         const cool = coolHistory.length && !rareStrong
             ? recallRest(coolHistory, m.id, { before: coolBefore, direct: direct || pastQuery, echoed: (m.echoes || 0) > 0 && !(m.coldRun > 0) })
