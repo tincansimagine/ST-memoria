@@ -1816,7 +1816,7 @@ export function summaryHoles({ turnIndexes = [], spans = [], coveredTurn = 0, vo
 /**
  * 한글로 적은 수를 기록에 적히는 꼴로 — "오백만 원" → "500만", "삼천오백" → "3500", "이십 명" → "20".
  * 사서는 수를 숫자로 적는데("500만 원을 송금") 대사는 한글로 친다. 낱말이 달라 그 기억을 찾지 못했다.
- * 헷갈리는 말("이만 · 천만에 · 백일")을 피하려고, 만 · 억이 든 세 글자 이상이거나 바로 뒤에 세는 말이 올 때만 바꾼다.
+ * 헷갈리는 말("이만 · 천만에 · 백일 · 수천만")을 피하려고, 만 · 억이 든 세 글자 이상이거나 바로 뒤에 세는 말이 올 때만 바꾼다 (한 자리 수 + 억은 그대로 수다).
  */
 const KO_DIGIT = { 일: 1, 이: 2, 삼: 3, 사: 4, 오: 5, 육: 6, 칠: 7, 팔: 8, 구: 9 };
 const KO_UNIT = { 십: 10, 백: 100, 천: 1000 };
@@ -1831,11 +1831,16 @@ function koBelowMan(s) {
 }
 export function koNumberForms(text) {
     const out = [];
-    const re = /([일이삼사오육칠팔구십백천]+)(만|억)?\s?(원|명|살|개|번|년|달러|평|층|시간|분|퍼센트|프로)?/g;
+    // 앞에 다른 한글이 붙어 있으면 수의 머리가 아니다 ("수천만 원"의 "천만")
+    const re = /(?<![가-힣])([일이삼사오육칠팔구십백천]+)(만|억)?\s?(원|명|살|개|번|년|달러|평|층|시간|분|퍼센트|프로)?/g;
     for (const m of String(text || '').matchAll(re)) {
         const [, low, big, counter] = m;
-        if (![...low].some(ch => ch in KO_UNIT)) continue; // 자릿수 말이 하나는 있어야 수다 ("이 · 오"는 다른 말이다)
-        if (!(counter || (big && [...low].length >= 2))) continue;
+        if ([...low].some(ch => ch in KO_UNIT)) {
+            if (!(counter || (big && [...low].length >= 2))) continue; // "천만에 · 백일"
+        } else {
+            // 자릿수 말 없이 한 자리 수뿐이면("오만 원 · 일억") 만 · 억이 붙어야 수다. "이만"은 부사이기도 해서 세는 말이 뒤따를 때만
+            if (!big || (big === '만' && !counter)) continue;
+        }
         const n = koBelowMan(low);
         if (!n) continue;
         out.push(`${n}${big || ''}`);

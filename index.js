@@ -1701,14 +1701,16 @@ function cueFromQuestion(store, m, h) {
     const add = [];
     for (const raw of contentWords(`${h.ask || ''} ${h.fact || ''}`)) {
         const w = looseStem(raw);
-        if ([...w].length < 2 || isName(w) || isStopWord(w) || koCommon(w) || have.includes(w) || add.includes(w)) continue;
+        if ([...w].length < 2 || isName(w) || isStopWord(w) || koCommon(w) || BROAD_CUE.has(w) || have.includes(w) || add.includes(w)) continue;
         add.push(w);
     }
     const picked = add.sort((a, b) => b.length - a.length).slice(0, 5);
     if (picked.length) {
         m.hints = [...(m.hints || []), ...picked].slice(0, 16);
+        // 단서는 색인 글에도 든다 — 옛 기억에 단서를 달 때(cueFill)와 같이 벡터를 다시 잡는다
+        m.vec = encodeVec(embedText(memoryIndexText(m)));
         m.cvec = memoryCueText(m).length >= 4 ? encodeVec(embedText(memoryCueText(m))) : '';
-        m.acvec = null;
+        m.avec = null; m.acvec = null;
     }
     return picked.length;
 }
@@ -6855,6 +6857,8 @@ function digestTag(t) {
 }
 
 const RECALL_KEEP_RATIO = 0.5;
+// 어느 글에나 나오는 풀이말 줄기 — 이것이 맞았다고 내용이 맞은 것은 아니다
+const COMMON_VERB_STEM = new Set(['하', '되', '있', '없', '이', '아니', '가', '오', '보', '주', '받', '되', '같', '말하', '알', '모르', '싶', '않', '못하', '나', '내', '두', '놓', '지', '들', '만들', '생기', '나오', '들어가', '나가', '보이', '대하', '위하', '그러', '이러', '어떻', '그렇', '좋', '싫', '크', '작', '많', '적']);
 // 옛일을 짚는 말씨 — "했던 · 줬었는데 · 그랬잖아 · 아직도 · 생각나". 눈앞의 것을 말한 낱말이라도 이런 말이면 옛 장면을 찾는 것이다
 const SAID_BEFORE_RE = /기억|그때|그날|예전|옛날|처음|지난번|저번|전에|아직도|생각[나난날]|잊[었지을어]|[았었였했]던|[가-힣]던\s|[았었였했]었|[았었였했]잖|[았었였했]는데|ㅆ던|ㅆ잖/;
 // 어느 장면에서나 흔히 나오는 넓은 범주·일상 낱말 — 인물 일치 없이 혼자서는 기억을 콕 집는 신호(ownCue · rareWords)로 치지 않는다
@@ -7141,6 +7145,8 @@ async function summarizeChunks(store, { flushAll = false, onProgress = null, sho
             // 사이에 연대기가 낀 묶음끼리는 합치지 않는다
             const oldest = adjoiningRuns(store.chunkSummaries.slice(0, 4), recordedTurnIndexes(store))[0];
             store.chunkSummaries = store.chunkSummaries.slice(oldest.length);
+            // 혼자 남은 묶음(바로 뒤에 연대기가 있다)은 합칠 것이 없다 — 모델을 부르지 않고 그대로 연대기 칸으로 옮긴다
+            if (oldest.length === 1) { const c = oldest[0]; store.arcSummaries.push({ id: uuidv4(), fromTurn: c.fromTurn, toTurn: c.toTurn, text: c.text, sourceChunks: [{ fromTurn: c.fromTurn, toTurn: c.toTurn, text: c.text }] }); continue; }
             await pushArcFromChunks(store, oldest);
         }
     }
@@ -8484,7 +8490,22 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
         // 매듭지은 옛 사건은 직접 꺼내거나 옛일을 물을 때가 아니면 평소 회상에서 확실히 물러나게 해, 끝난 갈등이 현재 장면을 방해하지 않게 한다
         const settled = m.closed && !pastQuery && !direct && age > 8 ? 0.58 : 1;
         // 물음에 내용이 있는데 이 기억은 사람 이름만 겹쳤다 — 일상 잡담이 아니고 인물이 일치하면 그 인물의 주제어(얼굴·집·일 등)도 내용 일치로 인정한다
-        const topicHit = specificHintHit || rareHits.length > 0 || conceptHits.length > 0 || apiTopic >= 0.25 || (!!docWords && topicForms.some(w => (!BROAD_CUE.has(w) || (entityHit && !isCasualChat)) && docWords.has(w)));
+        // 풀이말 줄기가 맞은 것도 내용이 맞은 것이다 — "듣기라도 한 게 있어?" ↔ "발소리를 들었다"(듣 · 들)는 겉꼴이 달라 낱말로는 안 겹친다.
+        // 물음의 줄기 가운데 이 기억의 풀이말 줄기와 같은 것이 있으면 친다 (하다 · 있다 같은 흔한 풀이말, 이름, 묻는 말은 뺀다)
+        const verbHit = () => {
+            const d = lexW.docs.get(m.id);
+            if (!d?.raw) return false;
+            let mine = null;
+            // "-기"로 이름씨처럼 쓴 풀이말("듣기라도 · 묻기는")의 줄기도 본다
+            const nominal = [...queryTokens].map(w => (String(w).match(/^([가-힣]{1,4})기(?:라도|조차|는|도|만|가|를|나)?$/) || [])[1]).filter(Boolean);
+            for (const t of [...qStems, ...nominal]) {
+                if (t.startsWith('~') || (!docWords.has(t) && !nominal.includes(t)) || COMMON_VERB_STEM.has(t) || ONE_CHAR_SKIP.has(t) || ASK_FILLER.has(t) || HINT_FILLER.has(t) || isNameBit(t) || commonNames.has(t)) continue;
+                mine ??= new Set([...d.raw].flatMap(w => verbStems(w)));
+                if (mine.has(t)) return true;
+            }
+            return false;
+        };
+        const topicHit = specificHintHit || rareHits.length > 0 || conceptHits.length > 0 || apiTopic >= 0.25 || (!!docWords && topicForms.some(w => (!BROAD_CUE.has(w) || (entityHit && !isCasualChat)) && docWords.has(w))) || (!!docWords && entityHit && hasTopic && verbHit());
         // 감점은 아래에서 — 같은 사람의 기억 가운데 내용이 맞은 것이 있을 때, 또는 일상 인사처럼 이름만 불린 잡담일 때 걸러낸다
         const nameOnlyRisk = entityHit && hasTopic && !topicHit;
         // 물린 옛 사실은 평소엔 뒤로, "처음엔 · 예전엔"을 물으면 오히려 그것이 답이다
@@ -8545,7 +8566,9 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
             const wantBefore = whyQuery || beforeQuery;
             const wantAfter = afterQuery && !beforeQuery;
             for (const m of eligible) {
-                if (m.id === anchor.m.id || m.pinned || m.retired || triggered.some(t => t.id === m.id) || steppedOut.has(m.id)) continue;
+                // 이름만 겹쳐 내려간 기억(steppedOut)도 여기서는 본다 — "왜 화냈지"의 까닭은 물음과 낱말이 안 겹치는 것이 보통이다.
+                // 앵커가 또렷이 잡힌 뒤 바로 앞뒤 턴 · 같은 사람 · 같은 앎의 범위만 보는 좁은 길이라 딸려 오는 것이 없다
+                if (m.id === anchor.m.id || m.pinned || m.retired || triggered.some(t => t.id === m.id)) continue;
                 if (!sameKnowledgeScope(m, anchor.m) || !Number.isFinite(m.turnIndex)) continue;
                 const dt = m.turnIndex - anchor.m.turnIndex;
                 const matchDir = (wantBefore && dt < 0 && dt >= -2) || (wantAfter && dt > 0 && dt <= 3);
