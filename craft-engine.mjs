@@ -415,7 +415,7 @@ export function enStems(word) {
 const EN_STOP = new Set(['the', 'and', 'for', 'are', 'but', 'not', 'you', 'all', 'can', 'had', 'her', 'was', 'one', 'our', 'out', 'has', 'his', 'how', 'man', 'new', 'now', 'old', 'see', 'two', 'way', 'who', 'did', 'get', 'may', 'say', 'she', 'too', 'use', 'its', 'let', 'put', 'any', 'try', 'ask', 'own', 'why', 'got', 'yet', 'him', 'with', 'that', 'this', 'from', 'they', 'been', 'have', 'were', 'what', 'when', 'your', 'will', 'more', 'into', 'than', 'them', 'some', 'time', 'very', 'just', 'know', 'take', 'come', 'make', 'like', 'back', 'only', 'over', 'also', 'after', 'about', 'where', 'which', 'there', 'their', 'would', 'could', 'should', 'does', 'doing', 'done', 'being', 'here', 'then', 'once', 'every', 'still', 'again', 'while',
     // 일상 대화에 늘 나오는 말 — 드문 낱말로 읽혀 아무 기억이나 끌어오지 않게
     'myself', 'yourself', 'himself', 'herself', 'someone', 'anyone', 'everyone', 'something', 'anything', 'everything', 'nothing', 'because', 'before', 'between', 'without', 'really', 'maybe', 'already', 'actually',
-    'today', 'tonight', 'yesterday', 'tomorrow', 'going', 'went', 'gone', 'came', 'said', 'told', 'asked', 'looked', 'thing', 'things', 'these', 'those', 'other', 'another', 'much', 'many', 'even', 'well', 'down', 'through', 'though', 'around', 'each', 'both', 'such', 'most', 'little', 'right', 'good', 'okay', 'yeah', 'sure', 'want', 'wanted', 'think', 'thought', 'look', 'tell', 'need']);
+    'today', 'tonight', 'yesterday', 'tomorrow', 'going', 'went', 'gone', 'came', 'said', 'told', 'asked', 'looked', 'thing', 'things', 'these', 'those', 'other', 'another', 'much', 'many', 'even', 'well', 'through', 'though', 'around', 'each', 'both', 'such', 'most', 'okay', 'yeah', 'sure']);
 for (const w of EN_STOP_MORE.split(' ')) if (w) EN_STOP.add(w);
 export function enStop(w) { return EN_STOP.has(w); }
 
@@ -442,7 +442,7 @@ const EU_DROP = new Set([...'파빠퍼뻐']);
 const RYEO_VERBS = new Set(['버려', '내려', '느려', '흐려', '그려', '때려', '차려', '노려', '꾸려', '부려', '저려', '어려', '다려', '기려', '서려']);
 const L_DROP_SHY = new Set(['나', '주', '부', '무', '다', '도', '버', '비', '터', '드', '사', '거', '미', '머']);
 const B_ADJ = new Set(['추', '더', '매', '쉬', '어려', '무서', '가까', '무거', '가벼', '뜨거', '차가', '즐거', '고마', '반가', '부끄러', '귀여', '더러', '시끄러', '부드러', '미', '고', '도', '구', '누', '아까', '안타까', '두려', '그리', '놀라', '서러', '간지러', '어두', '징그러', '싱거', '무더', '역겨', '버거', '힘겨', '정겨', '눈부셔']);
-const FUSE_NOUNS = new Set(['전혀', '오히려', '과연', '배려', '염려', '격려', '고려', '장려', '독려', '우려', '심려', '아빠', '오빠', '양파', '대파', '소파', '스파', '좌파', '우파', '종파', '전파', '음파', '뇌파', '간파', '돌파', '격파', '아파트']);
+const FUSE_NOUNS = new Set(['감겨', '전혀', '오히려', '과연', '배려', '염려', '격려', '고려', '장려', '독려', '우려', '심려', '아빠', '오빠', '양파', '대파', '소파', '스파', '좌파', '우파', '종파', '전파', '음파', '뇌파', '간파', '돌파', '격파', '아파트']);
 const L_DROP = new Map([['사', '살'], ['아', '알'], ['우', '울'], ['여', '열'], ['파', '팔'], ['만드', '만들'], ['노', '놀'], ['드', '들'], ['거', '걸'], ['미', '밀'], ['다', '달'], ['머', '멀'], ['주', '줄'], ['느', '늘'], ['부', '불'], ['무', '물'], ['끄', '끌'], ['떠', '떨'], ['푸', '풀'], ['버', '벌'], ['나', '날'], ['도', '돌'], ['조', '졸'], ['비', '빌'], ['터', '털'], ['흔드', '흔들'], ['이끄', '이끌'], ['매다', '매달'], ['시드', '시들']]);
 const sylOf = (ch) => { const c = ch.charCodeAt(0) - HANGUL0; return c >= 0 && c < 11172 ? { cho: Math.floor(c / 588), jung: Math.floor((c % 588) / 28), jong: c % 28 } : null; };
 const sylMake = (cho, jung, jong = 0) => String.fromCharCode(HANGUL0 + (cho * 21 + jung) * 28 + jong);
@@ -698,7 +698,7 @@ const CONCEPT_TERMS = {
     dog: ['강아지', '반려견', '유기견', '애견', '멍멍', '견공', 'puppy', 'dog', 'hound', '犬', '子犬', '狗', '小狗'],
     cat: ['고양이', '길고양이', '길냥', '냥이', '반려묘', 'kitten', 'cat', '猫', '小猫'],
     bug: ['벌레', '곤충', '거미', '바퀴벌레', '나방', '지네', 'bug', 'insect', 'spider', 'cockroach', '虫', '蜘蛛', 'ゴキブリ', '虫子', '蟑螂'],
-    enclosed: ['엘리베이터', '승강기', '폐소', '폐쇄', '밀실', '벽장', 'elevator', 'claustrophob', 'enclosed', 'エレベーター', '閉所', '密室', '电梯', '幽闭'],
+    enclosed: ['엘리베이터', '승강기', '폐소', '폐쇄', '밀실', '벽장', 'elevator', 'claustrophob', 'enclosed', 'エレベーター', '閉所', '密室', '电梯', '幽闭', '狭', '狭い', '狭窄', '密闭'],
     blood: ['선혈', '출혈', '유혈', '피투성이', '코피', '피가', '피를', '베였', '베여', 'blood', 'bleed', 'bled', 'hematophob', '血', '出血', '流血'],
     meat_veg: ['삼겹살', '스테이크', '소고기', '돼지고기', '갈비', '불고기', '육류', '채식', '비건', '베지테리언', 'steak', 'pork', 'beef', 'meat', 'vegan', 'vegetarian', '肉', 'ステーキ', '焼肉', 'ベジタリアン', '素食', '烤肉'],
     sweet: ['설탕', '시럽', '바닐라', '카라멜', '단맛', 'sugary', 'vanilla', 'caramel', 'バニラ', '香草'],   // '달콤 · sweet · 甘い · 甜'은 빼 둔다 — "달콤한 목소리 · sweetheart"처럼 맛이 아닌 데 더 자주 쓰인다

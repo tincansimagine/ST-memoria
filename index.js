@@ -2522,19 +2522,19 @@ function lexPieces(text) {
     // 낱말 하나에서 나온 꼴들("불렀다 · 불러 · 부르")을 한 묶음으로 — 길이를 잴 때 활용형이 많은 글이 길게 잡히지 않게
     const groups = [...new Set(raw)].map(w => [...stemSet('', [w])]);
     for (const c of conceptTags(words)) { words.add(c); groups.push([c]); } // 개념 묶음 ("싸웠다 ↔ 다투었다") — 낱말 축에만
-    // 붙여 쓴 말과 띄어 쓴 말을 잇는다 ("생일선물" ↔ "생일 선물", "비밀번호" ↔ "비밀 번호") — 이웃한 두 이름씨를 붙인 꼴과, 네 글자 넘는 한 낱말을 같은 조각으로
+    // (길이를 재는 묶음에는 넣지 않는다 — 넣으면 이름씨가 많은 글일수록 길게 잡혀 점수가 깎인다) 붙여 쓴 말과 띄어 쓴 말을 잇는다 ("생일선물" ↔ "생일 선물", "비밀번호" ↔ "비밀 번호") — 이웃한 두 이름씨를 붙인 꼴과, 네 글자 넘는 한 낱말을 같은 조각으로
     const hangul = /^[가-힣]+$/, plain = (w) => hangul.test(w) && !koCommon(w) && !LEX_FUNC_LOW.has(w);
     for (let i = 0; i < raw.length; i++) {
         const a = raw[i];
         if (!hangul.test(a)) continue;
         const one = looseStem(a), n1 = [...one].length;
-        if (n1 >= 4 && n1 <= 6 && plain(one)) { const j = `~j:${one}`; if (!words.has(j)) { words.add(j); groups.push([j]); } }
+        if (n1 >= 4 && n1 <= 6 && plain(one)) { const j = `~j:${one}`; if (!words.has(j)) words.add(j); }
         const b = raw[i + 1];
         if (!b || !hangul.test(b) || looseStem(a) !== a || [...a].length < 2 || [...a].length > 3 || !plain(a)) continue;
         const tail = looseStem(b), n2 = [...tail].length;
         if (n2 < 2 || n2 > 3 || !plain(tail) || verbStems(b).length) continue;
         const j = `~j:${a}${tail}`;
-        if (!words.has(j)) { words.add(j); groups.push([j]); }
+        if (!words.has(j)) words.add(j);
     }
     return { words, groups, raw: new Set(raw), grams: toCharGrams(text), tris: wordTrigrams(text, raw) };
 }
