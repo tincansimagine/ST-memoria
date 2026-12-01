@@ -346,6 +346,7 @@ const DEFAULT_SETTINGS = Object.freeze({
     autoHide: true,           // 요약이 커버한 옛 메시지를 채팅에서 숨겨 토큰 절약 (기록되고 요약된 것만 · 최근 메시지 20개는 늘 보임)
     preserveRecent: 6,        // 자동 숨김 시 항상 남길 최근 메시지 수 (아래 단계와 상관없이 이만큼은 늘 보인다)
     hideRev: 2,
+    hideAtOnce: false,        // 자동 숨김 — 묶음을 기다리지 않고, 늘 보이게 둘 메시지만 남긴 채 요약된 것은 바로 숨긴다 (답변마다 숨김이 바뀌어 프롬프트 캐시가 깨진다)
     keepTurns: 20,            // 자동 숨김 — 최근 메시지(내 말 · 답 모두)는 늘 이만큼 원문으로 보이게 두고,
     hideUnit: 20,             //   그보다 오래된 메시지는 이 수만큼씩 묶어서 숨긴다 (보이는 메시지가 20~39개 사이를 오간다)
     characterTracking: true,  // 인물 도감 자동 기록
@@ -7757,8 +7758,11 @@ function autoHideEnd(store = getStore()) {
     // 메시지 수로 센다 — 내 말과 답을 모두 (메모·안내문과 직접 숨긴 것은 빼고, 이 확장이 숨긴 것은 넣고)
     const shown = [];
     chat.forEach((m, i) => { if (m && (!m.is_system || m.extra?.memoria_hidden)) shown.push(i); });
-    const keep = Math.max(1, Math.round(Number(settings.keepTurns) || 20));
-    const unit = Math.max(1, Math.round(Number(settings.hideUnit) || 20));
+    // 바로 숨기기: 묶음 없이 하나씩. 이때는 늘 보이게 둘 수를 10 밑으로 내리지 못한다 —
+    // 과거 채팅 색인으로 전부 요약된 채팅이 최근 몇 개만 남기고 통째로 숨겨져 모델이 직전 대화를 못 보던 일을 막는다
+    const atOnce = settings.hideAtOnce === true;
+    const keep = Math.max(atOnce ? 10 : 1, Math.round(Number(settings.keepTurns) || 20));
+    const unit = atOnce ? 1 : Math.max(1, Math.round(Number(settings.hideUnit) || 20));
     const hideCount = shown.length > keep ? Math.floor((shown.length - keep) / unit) * unit : 0;
     if (!hideCount) return -1;
     // 내 말만 숨기고 그 답은 남기는 식으로 짝을 가르지 않는다 — 경계가 내 말이면 그 앞의 답까지만
@@ -13463,6 +13467,7 @@ function renderSettingsPanel() {
     $('#memoria_character_tracking').prop('checked', s.characterTracking);
     $('#memoria_lock_edited_chars').prop('checked', s.lockEditedCharacters);
     $('#memoria_auto_hide').prop('checked', s.autoHide);
+    $('#memoria_hide_at_once').prop('checked', s.hideAtOnce === true);
     $('#memoria_ref_profile').prop('checked', s.refProfile);
     $('#memoria_ref_worldinfo').prop('checked', s.refWorldInfo);
     $('#memoria_event_tracking').prop('checked', s.eventTracking);
@@ -15077,6 +15082,11 @@ function bindUI() {
             try { const n = await unhideMemoriaHidden(); if (n) toastr.info(`자동 숨김을 꺼서, 숨겨 두었던 메시지 ${n}개를 다시 보이게 했습니다.`, 'Memoria'); }
             catch (e) { console.error(`[${MODULE_NAME}] 숨김 되돌리기 실패:`, e); }
         }
+    });
+    $('#memoria_hide_at_once').on('change', function () {
+        getSettings().hideAtOnce = $(this).prop('checked');
+        saveSettingsDebounced();
+        applyAutoHide().then(() => updateInjection({ quiet: true })).catch(() => {});
     });
     $('#memoria_summary_language').on('change', function () {
         getSettings().summaryLanguage = String($(this).val() || 'auto');
