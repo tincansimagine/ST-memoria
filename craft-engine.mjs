@@ -93,7 +93,7 @@ export function stripPhrases(text, phrases) {
         .replace(/([(\[“‘「『])[ \t]+/g, '$1');
 }
 
-const KO_PARTICLES = ['에게서', '으로부터', '이라고', '에서', '에게', '한테', '으로', '까지', '부터', '처럼', '보다', '께서', '라고', '은', '는', '이', '가', '을', '를', '의', '에', '도', '만', '와', '과', '로'];
+const KO_PARTICLES = ['에게서', '으로부터', '에서부터', '이라고', '만큼', '마저', '조차', '밖에', '끼리', '으로서', '으로써', '로서', '로써', '에서', '에게', '한테', '으로', '까지', '부터', '처럼', '보다', '께서', '라고', '은', '는', '이', '가', '을', '를', '의', '에', '도', '만', '와', '과', '로'];
 
 /**
  * 끝에 붙은 조사를 뗀 꼴. "입꼬리가"와 "입꼬리를"을 같은 표현으로 세려는 것으로, 묶는 열쇠로만 쓴다 (화면에는 실제로 쓰인 꼴을 보여 준다).
@@ -357,6 +357,12 @@ const EN_IRREG = {
     ridden: 'ride', drove: 'drive', driven: 'drive', forgot: 'forget', forgotten: 'forget', forbade: 'forbid', forbidden: 'forbid', sat: 'sit',
     stood: 'stand', understood: 'understand', hung: 'hang', dug: 'dig', stuck: 'stick', struck: 'strike', won: 'win', swam: 'swim', began: 'begin', begun: 'begin',
     lit: 'light', shot: 'shoot', slid: 'slide', ate: 'eat', eaten: 'eat', spun: 'spin', stung: 'sting', swung: 'swing', clung: 'cling', flung: 'fling', forged: 'forge',
+    heard: 'hear', overheard: 'overhear', seen: 'see', risen: 'rise', swum: 'swim', rung: 'ring', dreamt: 'dream', learnt: 'learn', lain: 'lie', beaten: 'beat', shown: 'show', proven: 'prove',
+    awoke: 'awake', awoken: 'awake', shone: 'shine', withdrew: 'withdraw', withdrawn: 'withdraw', became: 'become', mistook: 'mistake', mistaken: 'mistake', overcame: 'overcome', undid: 'undo', undone: 'undo',
+    bound: 'bind', sped: 'speed', bred: 'breed', spilt: 'spill', stank: 'stink', strode: 'stride', trod: 'tread', trodden: 'tread', wrung: 'wring', bit: 'bite', sewn: 'sew',
+    shrank: 'shrink', shrunk: 'shrink', slain: 'slay', slew: 'slay', snuck: 'sneak', wove: 'weave', woven: 'weave', arose: 'arise', arisen: 'arise', bore: 'bear', borne: 'bear',
+    dying: 'die', lying: 'lie', tying: 'tie', died: 'die', lied: 'lie', tied: 'tie', used: 'use', owed: 'owe', eyed: 'eye',
+    knives: 'knife', wolves: 'wolf', wives: 'wife', thieves: 'thief', halves: 'half', shelves: 'shelf', scarves: 'scarf', teeth: 'tooth', feet: 'foot', women: 'woman', children: 'child', mice: 'mouse', geese: 'goose',
 };
 const EN_SKIP = new Set(['this', 'thus', 'plus', 'news', 'lens', 'chaos', 'series', 'species', 'always', 'sometimes', 'perhaps', 'across', 'almost', 'does', 'goes', 'yes', 'ours', 'yours', 'hers', 'theirs',
     'nothing', 'something', 'anything', 'everything', 'morning', 'evening', 'during', 'ceiling', 'wedding', 'pudding', 'speed', 'breed', 'greed', 'indeed', 'sacred', 'hundred', 'naked', 'wicked', 'beloved']);
@@ -386,14 +392,24 @@ export function enStems(word) {
         if (r === r0 && onlyE(r)) { add(`${r}e`); return; }
         add(r);
         if (r === r0 && needsE(r)) add(`${r}e`);
+        // 홀소리 둘 + z · s (freezing → freeze, choosing → choose, seizing → seize, pleased → please)
+        if (r === r0 && /[aeiou]{2}[zs]$/.test(r)) add(`${r}e`);
     };
     if (w.endsWith('ing') && w.length >= 6) { emit(w.slice(0, -3)); return [...out]; }
     if (w.endsWith('ied') && w.length >= 5) { add(`${w.slice(0, -3)}y`); return [...out]; }
     if (w.endsWith('ed') && w.length >= 5) emit(w.slice(0, -2));
+    // 뒷가지를 뗀 꼴도 함께 (긴 낱말만) — "forgiveness ↔ forgive", "punishment ↔ punish", "sleepless ↔ sleep", "confession ↔ confess", "quietly ↔ quiet"
+    if (!out.size && w.length >= 7 && w !== 'business' && w !== 'witness') {
+        const d = /^(.{4,})(?:ness|ment|ful|less)$/.exec(w) || /^(.{5,})ly$/.exec(w) || /^(.{3,}ss)ion$/.exec(w);
+        if (d) { const r = d[1]; add(/i$/.test(r) ? `${r.slice(0, -1)}y` : r); }
+    }
     return [...out];
 }
 // 영어 기능어 — 세 글자 내용어(map · run · cup · key)를 살리면서 흔한 말은 뺀다
-const EN_STOP = new Set(['the', 'and', 'for', 'are', 'but', 'not', 'you', 'all', 'can', 'had', 'her', 'was', 'one', 'our', 'out', 'has', 'his', 'how', 'man', 'new', 'now', 'old', 'see', 'two', 'way', 'who', 'did', 'get', 'may', 'say', 'she', 'too', 'use', 'its', 'let', 'put', 'any', 'try', 'ask', 'own', 'why', 'got', 'yet', 'him', 'with', 'that', 'this', 'from', 'they', 'been', 'have', 'were', 'what', 'when', 'your', 'will', 'more', 'into', 'than', 'them', 'some', 'time', 'very', 'just', 'know', 'take', 'come', 'make', 'like', 'back', 'only', 'over', 'also', 'after', 'about', 'where', 'which', 'there', 'their', 'would', 'could', 'should', 'does', 'doing', 'done', 'being', 'here', 'then', 'once', 'every', 'still', 'again', 'while']);
+const EN_STOP = new Set(['the', 'and', 'for', 'are', 'but', 'not', 'you', 'all', 'can', 'had', 'her', 'was', 'one', 'our', 'out', 'has', 'his', 'how', 'man', 'new', 'now', 'old', 'see', 'two', 'way', 'who', 'did', 'get', 'may', 'say', 'she', 'too', 'use', 'its', 'let', 'put', 'any', 'try', 'ask', 'own', 'why', 'got', 'yet', 'him', 'with', 'that', 'this', 'from', 'they', 'been', 'have', 'were', 'what', 'when', 'your', 'will', 'more', 'into', 'than', 'them', 'some', 'time', 'very', 'just', 'know', 'take', 'come', 'make', 'like', 'back', 'only', 'over', 'also', 'after', 'about', 'where', 'which', 'there', 'their', 'would', 'could', 'should', 'does', 'doing', 'done', 'being', 'here', 'then', 'once', 'every', 'still', 'again', 'while',
+    // 일상 대화에 늘 나오는 말 — 드문 낱말로 읽혀 아무 기억이나 끌어오지 않게
+    'myself', 'yourself', 'himself', 'herself', 'someone', 'anyone', 'everyone', 'something', 'anything', 'everything', 'nothing', 'because', 'before', 'between', 'without', 'really', 'maybe', 'already', 'actually',
+    'today', 'tonight', 'yesterday', 'tomorrow', 'going', 'went', 'gone', 'came', 'said', 'told', 'asked', 'looked', 'thing', 'things', 'these', 'those', 'other', 'another', 'much', 'many', 'even', 'well', 'down', 'through', 'though', 'around', 'each', 'both', 'such', 'most', 'little', 'right', 'good', 'okay', 'yeah', 'sure', 'want', 'wanted', 'think', 'thought', 'look', 'tell', 'need']);
 export function enStop(w) { return EN_STOP.has(w); }
 
 /*
@@ -408,8 +424,10 @@ export function enStop(w) { return EN_STOP.has(w); }
 const HANGUL0 = 0xAC00;
 const FUSE_CHO = new Set([...'쳐셔져려겨켜혀펴텨춰꿔눠줘둬뤄숴']);
 const EU_DROP = new Set([...'파빠퍼뻐']);
-const FUSE_NOUNS = new Set(['배려', '염려', '격려', '고려', '장려', '독려', '우려', '심려', '아빠', '오빠', '양파', '대파', '소파', '스파', '좌파', '우파', '종파', '전파', '음파', '뇌파', '간파', '돌파', '격파', '아파트']);
-const UN_NOUNS = new Set(['행운', '기운', '불운', '비운', '천운', '악운', '가운', '서운', '겨울', '거울', '서울', '방울', '저울', '개울', '여울', '구울']);
+const RYEO_VERBS = new Set(['버려', '내려', '느려', '흐려', '그려', '때려', '차려', '노려', '꾸려', '부려', '저려', '어려', '다려', '기려', '서려']);
+const L_DROP_SHY = new Set(['나', '주', '부', '무', '다', '도', '버', '비', '터', '드', '사', '거', '미', '머']);
+const B_ADJ = new Set(['추', '더', '매', '쉬', '어려', '무서', '가까', '무거', '가벼', '뜨거', '차가', '즐거', '고마', '반가', '부끄러', '귀여', '더러', '시끄러', '부드러', '미', '고', '도', '구', '누', '아까', '안타까', '두려', '그리', '놀라', '서러', '간지러', '어두', '징그러', '싱거', '무더', '역겨', '버거', '힘겨', '정겨', '눈부셔']);
+const FUSE_NOUNS = new Set(['전혀', '오히려', '과연', '배려', '염려', '격려', '고려', '장려', '독려', '우려', '심려', '아빠', '오빠', '양파', '대파', '소파', '스파', '좌파', '우파', '종파', '전파', '음파', '뇌파', '간파', '돌파', '격파', '아파트']);
 const L_DROP = new Map([['사', '살'], ['아', '알'], ['우', '울'], ['여', '열'], ['파', '팔'], ['만드', '만들'], ['노', '놀'], ['드', '들'], ['거', '걸'], ['미', '밀'], ['다', '달'], ['머', '멀'], ['주', '줄'], ['느', '늘'], ['부', '불'], ['무', '물'], ['끄', '끌'], ['떠', '떨'], ['푸', '풀'], ['버', '벌'], ['나', '날'], ['도', '돌'], ['조', '졸'], ['비', '빌'], ['터', '털'], ['흔드', '흔들'], ['이끄', '이끌'], ['매다', '매달'], ['시드', '시들']]);
 const sylOf = (ch) => { const c = ch.charCodeAt(0) - HANGUL0; return c >= 0 && c < 11172 ? { cho: Math.floor(c / 588), jung: Math.floor((c % 588) / 28), jong: c % 28 } : null; };
 const sylMake = (cho, jung, jong = 0) => String.fromCharCode(HANGUL0 + (cho * 21 + jung) * 28 + jong);
@@ -553,18 +571,22 @@ export function verbStems(word) {
         // 모음이 줄어든 이음꼴 ("다쳐서" → 다치, "마셔" → 마시, "가져" → 가지, "바꿔" → 바꾸, "나눠서" → 나누) — 지난 일 꼴에서만 풀던 것
         const fu = w.match(/^(.+)(?:서|도|야|요)?$/), body = w.replace(/(?:서|도|야|요)$/, '');
         const tail = body.slice(-1), tj = sylOf(tail);
-        if (fu && [...body].length >= 2 && tj && tj.jong === 0 && !FUSE_NOUNS.has(body) && !/[하으]려$/.test(body)) {
+        // 받침 없는 한 글자 뒤의 "-려"는 하려는 뜻의 어미다 ("보려 · 오려 · 주려"를 보리 · 오리 · 주리로 읽지 않는다) — 그 꼴의 움직씨는 아는 것만
+        const ryeo = tail === '려' && [...body].length === 2 && sylOf(body[0])?.jong === 0 && !RYEO_VERBS.has(body);
+        if (fu && [...body].length >= 2 && tj && tj.jong === 0 && !FUSE_NOUNS.has(body) && !/[하으]려$/.test(body) && !ryeo) {
             const to = { 6: 20, 14: 13, 9: 8 }[tj.jung];
             if (to !== undefined && FUSE_CHO.has(tail)) light(body.slice(0, -1) + sylMake(tj.cho, to));
             // ㅡ 탈락 ("아파" → 아프, "바빠서" → 바쁘, "슬퍼" → 슬프, "기뻐" → 기쁘, "배고파" → 배고프)
             if (EU_DROP.has(tail)) light(body.slice(0, -1) + sylMake(tj.cho, 18));
         }
         // ㅂ 불규칙 꾸밈꼴 ("추운 · 추울" → 춥, "무서운" → 무섭, "어려운" → 어렵, "가까운" → 가깝)
+        // "-우다" 움직씨의 꾸밈꼴(세운 · 채운 · 깨운 · 싸운)과 외래어(다운 · 타운)가 같은 꼴이라, 아는 ㅂ 그림씨와 "-스럽 · -롭 · -답"만 푼다
         const bn = w.match(/^(.+)[운울]$/);
-        if (bn && !UN_NOUNS.has(w)) { const h = sylOf(bn[1].slice(-1)); if (h && h.jong === 0 && h.jung !== 20) add(bn[1].slice(0, -1) + sylMake(h.cho, h.jung, 17)); }
+        if (bn && (B_ADJ.has(bn[1]) || ([...bn[1]].length >= 2 && /(?:스러|로|다)$/.test(bn[1])))) { const h = sylOf(bn[1].slice(-1)); if (h && h.jong === 0) add(bn[1].slice(0, -1) + sylMake(h.cho, h.jung, 17)); }
         // ㄹ 탈락 ("사는 · 아는 · 우는 · 만드는 · 파는" → 살 · 알 · 울 · 만들 · 팔) — 받침 없는 이름씨에 "는"이 붙은 것과 꼴이 같아, 자주 쓰는 ㄹ 용언만
-        const rd = w.match(/^(.+)(?:는|니|세요|시는|신|십니다)$/);
-        if (rd && L_DROP.has(rd[1])) add(L_DROP.get(rd[1]));
+        // "나는 · 주는 · 부는 · 다는 · 도는"처럼 이름씨 · 딴 움직씨에 "는"이 붙은 꼴로 훨씬 자주 쓰이는 것은 높임 어미에서만 푼다
+        const rd = w.match(/^(.+?)(는|니|세요|시는|신|십니다)$/);
+        if (rd && L_DROP.has(rd[1]) && !((rd[2] === '는' || rd[2] === '니' || rd[2] === '신') && L_DROP_SHY.has(rd[1]))) add(L_DROP.get(rd[1]));
     }
     // 맨 "-ㄴ다" ("지낸다" · "흥얼거린다" · "한다") 및 1~2음절 원형 "-다" ("걷다 · 듣다 · 돕다 · 짓다 · 붓다 · 열다 · 숨다")
     if (w.endsWith('다') && w.length >= 2) {

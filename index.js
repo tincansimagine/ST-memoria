@@ -4039,7 +4039,7 @@ function sanitizeExtraction(raw, userText, assistantText, { memoryCap = 12 } = {
             // 누가 아는가 — 소유자 말고도 이 비밀·속사정을 아는 인물 (공개 기억에는 의미가 없다)
             knowers: listOf(firstOf(m, 'known_by', 'knownBy', 'known_to', 'knowers')).map(e => naStr(e, 60)).filter(Boolean).slice(0, 6),
             // 짐작만 하는 사람 · 온전히 기억하지 못하는 사람 · 인용한 말을 한 사람과 들은 사람
-            guessers: listOf(firstOf(m, 'guess_by', 'guessBy', 'suspected_by')).map(e => cleanStr(e, 60)).filter(Boolean).slice(0, 4),
+            guessers: listOf(firstOf(m, 'guess_by', 'guessBy', 'suspected_by')).map(e => naStr(e, 60)).filter(Boolean).slice(0, 4),
             dim: (Array.isArray(m?.forgets) ? m.forgets : []).map(f => ({ who: cleanStr(f?.who, 60), level: f?.level === 'none' ? 'none' : 'partial', kept: naStr(f?.kept, 160) })).filter(f => f.who).slice(0, 4),
             by: naStr(m?.by, 60), to: naStr(m?.to, 60),
             // 그때의 일 — 회상 · 꿈 · 전해 들은 이야기 (없으면 지금 일)
@@ -4143,7 +4143,7 @@ function sanitizeExtraction(raw, userText, assistantText, { memoryCap = 12 } = {
         out.entityStates.push({
             entity, slot, value,
             claim: String(s?.claim || '').trim().toLowerCase() === 'belief' ? 'belief' : 'objective',
-            owner: cleanStr(s?.owner, 60) || null,
+            owner: naStr(s?.owner, 60),
             said: cleanStr(s?.said, 160),
         });
     }
@@ -4157,7 +4157,7 @@ function sanitizeExtraction(raw, userText, assistantText, { memoryCap = 12 } = {
             summary,
             status: /^(resolved|closed|done|settled)$/i.test(String(l?.status || '').trim()) ? 'resolved' : 'active',
             priority: [1, 2, 3].includes(Number(l?.priority)) ? Number(l.priority) : 2,
-            owner: cleanStr(l?.owner, 60) || null,
+            owner: naStr(l?.owner, 60),
             dueIn: parseDurationDays(l?.due),
             ...(naStr(l?.cause, 160) ? { cause: naStr(l?.cause, 160) } : {}),
             ...(naStr(l?.needs, 160) ? { needs: naStr(l?.needs, 160) } : {}),
