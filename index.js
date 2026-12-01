@@ -41,7 +41,7 @@ import { SlashCommandParser } from "../../../slash-commands/SlashCommandParser.j
 import { SlashCommand } from "../../../slash-commands/SlashCommand.js";
 import { ARGUMENT_TYPE, SlashCommandArgument } from "../../../slash-commands/SlashCommandArgument.js";
 import { MacrosParser } from "../../../../scripts/macros.js";
-import { NARRATOR_PERSPECTIVE, isSharedPerspective, hasChatPerspective, resolvePerspective, findAssociations, sameKnowledgeScope, archiveSnapshot, validateArchive, addCheckpoint, archiveChanges, packetSections, buildStoryBibleMarkdown } from './archive-engine.mjs';
+import { NARRATOR_PERSPECTIVE, isSharedPerspective, hasChatPerspective, resolvePerspective, findAssociations, sameKnowledgeScope, archiveSnapshot, pastStateFilter, validateArchive, addCheckpoint, archiveChanges, packetSections, buildStoryBibleMarkdown } from './archive-engine.mjs';
 import { showArchiveLibrary } from './library-ui.mjs';
 import * as Ties from './ties-engine.mjs';
 import { yeonHtml, yeonView, tiePickerHtml, typeChipsHtml, typeName, clampZoom } from './yeon-view.mjs';
@@ -9858,6 +9858,19 @@ async function buildPacketSections(query, supervisorPlan) {
     const lastRecorded = store.turns.reduce((mx, t) => (t.failed ? mx : Math.max(mx, t.mesId ?? -1)), -1);
     let recordLag = 0;
     for (let i = lastRecorded + 1; i < chat.length; i++) if (chat[i] && !chat[i].is_user && !chat[i].is_system) recordLag++;
+    // 상태마다 "몇 답 전에 적힌 것인가" — 기록은 몇 답씩 묶여 늦게 적히고 칸마다 적힌 때가 다르다. 한 줄에 나란히 실리면 모두 지금 것으로 읽힌다.
+    // 턴 번호 차이가 아니라 그 상태가 적힌 메시지 뒤로 실제 AI 답이 몇 개인지를 센다 (숨긴 답도 답이다). 메시지를 못 찾으면(인계 · 삭제) 턴 차이에 밀린 기록 수를 더한다
+    const mesOfTurn = new Map(store.turns.map(t => [t.turnIndex, Number(t.mesId)]));
+    const repliesSince = (turnIndex) => {
+        const at = mesOfTurn.get(turnIndex);
+        if (Number.isInteger(at) && at >= 0 && at < chat.length) {
+            let n = 0;
+            for (let i = at + 1; i < chat.length; i++) { const m = chat[i]; if (m && !m.is_user && (!m.is_system || m.extra?.memoria_hidden) && !isSideMessage(m)) n++; }
+            return n;
+        }
+        return Math.max(0, store.turnCounter - (turnIndex || 0) + recordLag);
+    };
+    const stateAge = new Map(states.filter(s => String(s.entity || '').toLowerCase() !== 'scene').map(s => [s.id, repliesSince(s.turnIndex || 0)]));
 
     // ── 지금 무대 위의 사정 (모두 모델 호출 없음) ──
     const meName = name1 ? canonEntityName(store, name1) : '';
@@ -10018,7 +10031,7 @@ async function buildPacketSections(query, supervisorPlan) {
     // 최근에 어긴 약속 · 새어 나간 비밀 — 그 일을 당한 사람은 잊지 않는다 (120턴 안, 셋까지)
     const broken = store.locks.filter(l => l.status === 'resolved' && l.outcome === 'broken' && store.turnCounter - (l.resolvedTurn ?? -999) <= 120)
         .sort((a, b) => (b.resolvedTurn ?? 0) - (a.resolvedTurn ?? 0)).slice(0, 3);
-    return trimLedgerShelves({ recallIntent, recallShort, recallCentered, broken, feelings, driftNotes, recordLag, returning, bonds, plans, nowIds, address, deadlines, cards, minds, misbeliefs, transcript, trackerLine, voice: String(settings.recallVoice || 'natural'), pace: String(settings.storyPace || 'normal'), voices, banned, styleGuard: settings.styleGuard !== false, recallQuotes: settings.recallQuotes !== false, banTell: settings.banTell === true,
+    return trimLedgerShelves({ stateAge, recallIntent, recallShort, recallCentered, broken, feelings, driftNotes, recordLag, returning, bonds, plans, nowIds, address, deadlines, cards, minds, misbeliefs, transcript, trackerLine, voice: String(settings.recallVoice || 'natural'), pace: String(settings.storyPace || 'normal'), voices, banned, styleGuard: settings.styleGuard !== false, recallQuotes: settings.recallQuotes !== false, banTell: settings.banTell === true,
         publicRecall: publicRecallDeduped, protectedRecall, hiddenProtected, locks, rules, scene, states, characters, milestones, items, summaries, supervisorPlan, narratorMode, turnNow: store.turnCounter, storyAges, storyTotalDays, nowNote, sources: await pickDossierExcerpts(query, recallContext), recallCandidates, trace }, settings);
 }
 
@@ -10379,6 +10392,18 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
     const dayOfTurn = (t) => parts.storyAges?.dayOf?.get(t);
     const wasFresh = (s) => s.prev != null && (parts.turnNow || 0) - (s.turnIndex || 0) <= 6
         && (s.prevTurn == null || ((s.turnIndex || 0) - s.prevTurn <= 6 && (dayOfTurn(s.prevTurn) == null || dayOfTurn(s.prevTurn) === dayOfTurn(s.turnIndex))));
+    // 칸이 언제 것인지 — 휘발성 칸(하던 일 · 들고 있는 것 · 기분 · 몸 상태)은 세 답 넘게 뒤처졌으면 "N개 답 전 기준"을 붙여 덜 믿게 하고,
+    // 다친 곳은 날이 넘어갔을 때 "어제부터 / N일 전부터"만 적는다 (며칠 가는 것이 정상이라 의심하라는 뜻이 아니다 — 붙이면 모델이 다 나은 것으로 쓴다). 옷은 날이 바뀌면 장부에서 빠지니 붙이지 않는다
+    const ageNote = (s) => {
+        if (s.claim === 'belief') return '';
+        const slot = canonSlot(s.slot);
+        if (isVolatileSlot(slot) && slot !== 'outfit') { const n = parts.stateAge?.get(s.id) ?? 0; return n >= 3 ? `(as of ${n} replies ago)` : ''; }
+        if (slot === 'injury') {
+            const d0 = dayOfTurn(s.valueTurn ?? s.turnIndex), d1 = parts.storyAges?.today;
+            if (d0 != null && d1 != null && d1 > d0) return d1 - d0 === 1 ? '(since yesterday)' : `(since ${d1 - d0} days ago in-story)`;
+        }
+        return '';
+    };
     const allStates = takeLast(parts.states, stateLimit);
     // 장면 인물의 지금 모습은 사람마다 한 줄로 따로 — 나머지만 상태 보드에
     const peopleNow = parts.nowIds?.size ? allStates.filter(s => parts.nowIds.has(s.id)) : [];
@@ -10391,7 +10416,7 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
         for (const s of peopleNow) { const k = entityKey(s.entity); if (!by.has(k)) by.set(k, []); by.get(k).push(s); }
         for (const rows of [...by.values()].sort((a, b) => String(a[0].entity).localeCompare(String(b[0].entity)))) {
             const line = personNowLine(rows[0].entity, rows.map(s => ({ slot: canonSlot(s.slot), value: s.value,
-                note: wasFresh(s) ? `(was: ${s.prev})` : '' })));
+                note: [wasFresh(s) ? `(was: ${s.prev})` : '', ageNote(s)].filter(Boolean).join(' ') })));
             if (line) lines.push(line);
         }
     }
@@ -10426,7 +10451,10 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
             // 이미 추적 중인 서사시계로 "며칠째 그대로인지" 계산해서 보여주면, 글 쓰는 모델이
             // 스스로 "어 이거 꽤 됐네" 하고 자연스럽게 짚고 넘어갈 기회가 생긴다 (사서가 지어내지 않고도)
             const staleDays = parts.storyAges?.get(s.turnIndex) ?? 0;
-            const stale = !freshChange && staleDays >= 3
+            const own = ageNote(s);
+            const stale = own ? ` ${own}`
+                : canonSlot(s.slot) === 'injury' ? ''
+                : !freshChange && staleDays >= 3
                 ? ` (unchanged for ~${humanizeStoryDays(staleDays)} in-story — consider whether this should still hold)`
                 : !freshChange && staleDays >= 1 ? ` (as of ~${humanizeStoryDays(staleDays)} ago in-story)` : '';
             return `- ${s.entity}.${s.slot} = ${s.value}${was}${stale}${s.claim === 'belief' ? ` (belief${s.owner ? ` of ${s.owner}` : ''})` : ''}`;
@@ -13034,11 +13062,12 @@ function renderStatePanel() {
 
     $states.empty();
     if (!store.entityStates.length) $states.append('<div class="memoria__empty">기록된 개체 상태가 없습니다.</div>');
+    const pastState = pastStateFilter(store.entityStates, store.turns);
     for (const s of store.entityStates) {
         const prevBit = s.prev != null ? ` <small class="memoria__prev">(이전: ${escapeHtml(String(s.prev))})</small>` : '';
         $states.append($(cardRow({
-            cls: s.expired != null ? ' is-dormant' : '', attrs: `data-id="${escapeHtml(s.id)}"`,
-            head: `${s.expired != null ? '<span class="memoria__badge memoria-state-revive" role="button" tabindex="0" title="요약할 때 더는 맞지 않는 상태로 보아 주입에서 뺐습니다. 이야기에서 다시 적히면 돌아옵니다 — 누르면 바로 되살립니다">지나감 ↺</span>' : ''}<b>${escapeHtml(s.entity)}.${escapeHtml(s.slot)}</b>`,
+            cls: s.expired != null || pastState(s) ? ' is-dormant' : '', attrs: `data-id="${escapeHtml(s.id)}"`,
+            head: `${s.expired != null ? '<span class="memoria__badge memoria-state-revive" role="button" tabindex="0" title="요약할 때 더는 맞지 않는 상태로 보아 주입에서 뺐습니다. 이야기에서 다시 적히면 돌아옵니다 — 누르면 바로 되살립니다">지나감 ↺</span>' : pastState(s) ? '<span class="memoria__badge" title="지난 장면의 것이라 장부에 싣지 않습니다 (장면이 바뀌었거나 날이 넘어갔습니다). 이야기에서 다시 적히면 실립니다">장부에 안 실림</span>' : ''}<b>${escapeHtml(s.entity)}.${escapeHtml(s.slot)}</b>`,
             meta: `${s.claim === 'belief' ? `믿음${s.owner ? `:${escapeHtml(s.owner)}` : ''}` : '객관'} · t${s.turnIndex}`,
             body: `${escapeHtml(s.value)}${prevBit}`,
             actions: [rowBtn('memoria-state-delete', 'fa-trash', '삭제')],
