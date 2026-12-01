@@ -2017,6 +2017,7 @@ function japaneseChat(store) {
 function syncSimpMode(store) {
     const ja = japaneseChat(store);
     if (setSimpMode(!ja)) {
+        overlapWords.clear(); overlapGrams.clear();   // 번체 맞추기 꼴이 바뀌면 적어 둔 쪼갠 결과도 낡았다
         entityKeyCache.clear();
         lexDocCache.clear();
         hintFormsCache.clear();
@@ -10273,6 +10274,7 @@ function mergeTwinMemories(list) {
     return out;
 }
 
+const overlapWords = new Map(), overlapGrams = new Map();
 function textOverlap(a, b) {
     const overlapMin = (sa, sb) => {
         if (!sa.size || !sb.size) return 0;
@@ -10280,13 +10282,15 @@ function textOverlap(a, b) {
         for (const w of sa) if (sb.has(w)) hit++;
         return hit / Math.min(sa.size, sb.size);
     };
-    const words = (t) => new Set((toSimp(String(t || '').toLowerCase()).match(/[\p{L}\p{N}]{2,}/gu) || [])); // 번체 · 간체를 같은 글로
-    const grams = (t) => {
-        const s = toSimp(String(t || '').toLowerCase()).replace(/[^\p{L}\p{N}]+/gu, '');
+    // 같은 글을 여러 글과 거듭 견준다 — 쪼갠 결과를 적어 두고 다시 쓴다 (장부를 지을 때 두 번째로 오래 걸리던 곳)
+    const memo = (bag, t, make) => { const k = String(t || ''); let v = bag.get(k); if (!v) { if (bag.size > 4000) bag.clear(); v = make(k); bag.set(k, v); } return v; };
+    const words = (t) => memo(overlapWords, t, (k) => new Set((toSimp(k.toLowerCase()).match(/[\p{L}\p{N}]{2,}/gu) || []))); // 번체 · 간체를 같은 글로
+    const grams = (t) => memo(overlapGrams, t, (k) => {
+        const s = toSimp(k.toLowerCase()).replace(/[^\p{L}\p{N}]+/gu, '');
         const g = new Set();
         for (let i = 0; i < s.length - 1; i++) g.add(s.slice(i, i + 2));
         return g;
-    };
+    });
     const byWord = overlapMin(words(a), words(b));
     const ga = grams(a), gb = grams(b);
     // 아주 짧은 문자열은 bigram 통계가 무의미하므로 단어 일치만 사용
@@ -10783,9 +10787,13 @@ let lastPacketDiagnostics = null;
 let injectionEpoch = 0;
 
 /** 토큰 예산에 맞춰 단계적으로 주입 내용을 줄인다. 서약과 캐논은 마지막까지 유지. */
+let supervisorParts = null;
 async function buildPacketWithinBudget(query, supervisorPlan) {
     const settings = getSettings();
-    const parts = await buildPacketSections(query, supervisorPlan);
+    // 연출 계획을 받느라 방금 지은 것이 있으면 다시 짓지 않는다 — 회상(외부 임베딩 호출 포함)이 한 턴에 두 번 돌던 것. 계획은 장부의 한 칸일 뿐 회상을 바꾸지 않는다
+    const held = supervisorParts; supervisorParts = null;
+    const parts = held && held.query === query && held.store === getStore() && Date.now() - held.at < 120000
+        ? { ...held.parts, supervisorPlan } : await buildPacketSections(query, supervisorPlan);
 
     const empty = !parts.publicRecall.length && !parts.protectedRecall.length && !parts.locks.length
         && !parts.rules.length && !parts.states.length && !parts.characters.length && !parts.scene?.any
@@ -10958,6 +10966,7 @@ async function runSupervisor(query) {
         const store = getStore();
         const recent = chat.slice(-8).filter(m => !m.is_system).map(m => `${m.is_user ? 'USER' : m.name}: ${cleanStr(visibleProse(m.mes), 400)}`).join('\n');
         const parts = await buildPacketSections(query, null);
+        supervisorParts = { query, parts, store: getStore(), at: Date.now() };   // 바로 뒤에 같은 물음으로 장부를 또 짓는다 — 그때 이것을 그대로 쓴다
         const contextBlock = renderPacket(parts, { withExcerpts: false, recallLimit: 6, protectedLimit: 3, summaryLimit: 2 });
         const userPrompt = `${parts.narratorMode ? 'Recall cue from the latest scene or user contribution' : 'Latest player input'}:\n${query}\n\nRecent messages:\n${recent}\n\nArchive ledger:\n${contextBlock}`;
         const systemPrompt = parts.narratorMode
@@ -11716,6 +11725,7 @@ async function bulkIndexChat({ from = 0, to = Infinity, includeHidden = false } 
 
     // 색인도 묶어서: 이어진 턴을 묶음 크기만큼 한 번에 기록한다 (긴 채팅을 처음 색인할 때 호출 수가 그만큼 준다)
     // 앞부분을 뒤늦게 색인할 때 묶음마다 빈 요약 구간을 조각내지 않도록, 빈 구간 채우기는 색인 루프가 끝난 뒤 한 번에 한다
+    try {
     const size = recordBatchSize();
     for (let i = 0; i < targets.length; i += size) {
         if (bulkIndexAbort || getCurrentChatId() !== chatId) break;
@@ -11739,11 +11749,11 @@ async function bulkIndexChat({ from = 0, to = Infinity, includeHidden = false } 
     $('#memoria_bulk_index').prop('disabled', false);
     $('#memoria_bulk_cancel').hide();
     $('#memoria_bulk_progress').text(bulkIndexAbort ? `중단됨 (${done}/${total})` : `완료 (${done}/${total})`);
+    } finally { bulkIndexBusy = false; }   // 도중에 오류가 나도 버튼이 잠긴 채 남지 않게
     toastr.success(`${done}개 턴 색인 ${bulkIndexAbort ? '중단' : '완료'}`, 'Memoria');
 
     // 일괄 색인은 턴을 하나씩 떼어 보므로 경과 시간 추정 오차가 수백 턴 누적될 수 있다.
     // 색인이 어느 정도 쌓였으면 전체 다이제스트를 이어 읽는 재계산으로 시계를 바로잡는다.
-    bulkIndexBusy = false;
     // 색인하는 사이 다른 채팅으로 넘어갔으면 거기에 시계 보정을 돌리지 않는다
     if (!bulkIndexAbort && getSettings().storyClock && done >= 10 && getCurrentChatId() === chatId && getStore() === store) {
         toastr.info('색인이 끝나 서사 시계를 재계산합니다…', 'Memoria');
@@ -14671,7 +14681,7 @@ function bindUI() {
             checkpointBeforeChange(store, '어긋난 기록 정리');
             dropClaim(store, String($c.data($(this).data('keep') === 'a' ? 'b' : 'a')));
         }
-        persistStore(); renderAllPanels(); updateInjection();
+        persistStore(); renderAllPanels(); updateInjection({ quiet: true });
     });
     $('#memoria_settings').on('click', '#memoria_stats button', function () {
         const target = String($(this).data('go') || 'overview');
@@ -14688,39 +14698,39 @@ function bindUI() {
         const m = findMemory($(this).closest('.memoria__mem-card').data('id'));
         if (!m) return;
         m.pinned = !m.pinned;
-        persistStore(); renderMemoriesPanel(); updateInjection();
+        persistStore(); renderMemoriesPanel(); updateInjection({ quiet: true });
     });
     $('#memoria_settings').on('click', '.memoria-mem-retire', function () {
         const m = findMemory($(this).closest('.memoria__mem-card').data('id'));
         if (!m) return;
         m.retired = { turn: 0, now: '', manual: true }; // 직접 물린 것은 턴을 되돌려도 그대로다
-        persistStore(); renderMemoriesPanel(); updateInjection();
+        persistStore(); renderMemoriesPanel(); updateInjection({ quiet: true });
     });
     $('#memoria_recall_mute').on('change', function () {
         const store = getStore();
         store.recallMute = parsePhraseList($(this).val()).slice(0, 60);
         $(this).val(store.recallMute.join(', '));
         $('#memoria_memory_filt').toggleClass('is-on', !!$('#memoria_memory_kind_filter').val() || !!store.recallMute.length);
-        persistStore(); updateInjection();
+        persistStore(); updateInjection({ quiet: true });
     });
     $('#memoria_settings').on('click', '.memoria-mem-revive', function () {
         const m = findMemory($(this).closest('.memoria__mem-card').data('id'));
         if (!m) return;
         delete m.retired;
-        persistStore(); renderMemoriesPanel(); updateInjection();
+        persistStore(); renderMemoriesPanel(); updateInjection({ quiet: true });
     });
     $('#memoria_settings').on('click', '.memoria-mem-toggle', function () {
         const m = findMemory($(this).closest('.memoria__mem-card').data('id'));
         if (!m) return;
         m.disabled = !m.disabled;
-        persistStore(); renderMemoriesPanel(); updateInjection();
+        persistStore(); renderMemoriesPanel(); updateInjection({ quiet: true });
     });
     $('#memoria_settings').on('click', '.memoria-mem-delete', async function () {
         const id = $(this).closest('.memoria__mem-card').data('id');
         if (!await confirmDelete('이 기억')) return;
         const store = getStore();
         store.memories = store.memories.filter(m => m.id !== id);
-        persistStore(); renderMemoriesPanel(); updateStatusUI(); updateInjection();
+        persistStore(); renderMemoriesPanel(); updateStatusUI(); updateInjection({ quiet: true });
     });
     $('#memoria_settings').on('click', '.memoria-mem-edit', async function () {
         const m = findMemory($(this).closest('.memoria__mem-card').data('id'));
@@ -14733,7 +14743,7 @@ function bindUI() {
         m.vec = encodeVec(embedText(memoryIndexText(m)));
         m.avec = null;
         attachApiEmbeddings([m]);
-        persistStore(); renderMemoriesPanel(); updateInjection();
+        persistStore(); renderMemoriesPanel(); updateInjection({ quiet: true });
     });
 
     $('#memoria_memory_add').on('click', async function () {
@@ -14748,7 +14758,7 @@ function bindUI() {
             pinned: false, disabled: false, manual: true, trigger: '',
             vec: encodeVec(embedText(text)),
         });
-        persistStore(); renderMemoriesPanel(); updateStatusUI(); updateInjection();
+        persistStore(); renderMemoriesPanel(); updateStatusUI(); updateInjection({ quiet: true });
         toastr.success('기억을 추가했습니다.', 'Memoria');
     });
 
@@ -14768,7 +14778,7 @@ function bindUI() {
         const c = store.characters.find(x => x.id === $(this).closest('.memoria__char-card').data('id'));
         if (!c) return;
         c.disabled = !c.disabled;
-        persistStore(); renderCharactersPanel(); updateInjection();
+        persistStore(); renderCharactersPanel(); updateInjection({ quiet: true });
     });
     $('#memoria_settings').on('click', '.memoria-char-delete', async function () {
         const id = $(this).closest('.memoria__char-card').data('id');
@@ -14776,7 +14786,7 @@ function bindUI() {
         const c = store.characters.find(x => x.id === id);
         if (!await confirmDelete(c ? `인물 "${c.name}"` : '이 인물')) return;
         store.characters = store.characters.filter(x => x.id !== id);
-        persistStore(); renderCharactersPanel(); updateInjection();
+        persistStore(); renderCharactersPanel(); updateInjection({ quiet: true });
     });
     $('#memoria_settings').on('click', '.memoria-char-edit', async function () {
         const store = getStore();
@@ -14792,7 +14802,7 @@ function bindUI() {
         if (justLocked) c.locked = true;
         // 별칭을 손봤다면 그 이름으로 갈라져 있던 상태·기억도 바로 이 카드로 접는다
         const folded = foldEntityAliases(store);
-        persistStore(); renderCharactersPanel(); renderStatePanel(); renderMemoriesPanel(); updateInjection();
+        persistStore(); renderCharactersPanel(); renderStatePanel(); renderMemoriesPanel(); updateInjection({ quiet: true });
         if (folded.states || folded.memories) {
             toastr.success(`별칭으로 갈라져 있던 기록을 합쳤습니다 — 상태 ${folded.states}건 · 기억 ${folded.memories}건`, 'Memoria');
         }
@@ -14820,7 +14830,7 @@ function bindUI() {
         const absorb = others.find(x => entityKey(x.name) === entityKey(typed) || (x.aliases || []).some(a => entityKey(a) === entityKey(typed)));
         if (absorb) {
             mergeCharacterCards(store, keep, absorb);
-            persistStore(); renderCharactersPanel(); renderStatePanel(); renderMemoriesPanel(); updateInjection();
+            persistStore(); renderCharactersPanel(); renderStatePanel(); renderMemoriesPanel(); updateInjection({ quiet: true });
             toastr.success(`"${absorb.name}" 카드를 "${keep.name}"(으)로 병합했습니다.`, 'Memoria');
             return;
         }
@@ -14835,7 +14845,7 @@ function bindUI() {
         keep.aliases = [...new Set([...(keep.aliases || []), typed])]
             .filter(a => a && entityKey(a) !== entityKey(keep.name)).slice(0, 8);
         const folded = foldEntityAliases(store);
-        persistStore(); renderCharactersPanel(); renderStatePanel(); renderMemoriesPanel(); updateInjection();
+        persistStore(); renderCharactersPanel(); renderStatePanel(); renderMemoriesPanel(); updateInjection({ quiet: true });
         toastr.success(`"${typed}" → "${keep.name}" 별칭으로 묶었습니다 (상태 ${folded.states}건 · 기억 ${folded.memories}건 합침)`, 'Memoria');
     });
     $('#memoria_character_add').on('click', async function () {
@@ -14858,7 +14868,7 @@ function bindUI() {
         const it = getStore().items.find(x => x.id === $(this).closest('.memoria__row').data('id'));
         if (!it) return;
         delete it.dormant;
-        persistStore(); renderItemsPanel(); updateInjection();
+        persistStore(); renderItemsPanel(); updateInjection({ quiet: true });
     });
     $('#memoria_settings').on('click', '.memoria-trait-revive', function () {
         const c = getStore().characters.find(x => x.id === $(this).closest('.memoria__char-card').data('id'));
@@ -14867,33 +14877,33 @@ function bindUI() {
         c.traitsPast = c.traitsPast.filter(x => x !== t);
         if (!c.traitsPast.length) delete c.traitsPast;
         c.traits = [...(c.traits || []), t.text];
-        persistStore(); renderCharactersPanel(); updateInjection();
+        persistStore(); renderCharactersPanel(); updateInjection({ quiet: true });
     });
     $('#memoria_settings').on('click', '.memoria-rule-revive', function () {
         const r = getStore().worldRules.find(x => x.id === $(this).closest('.memoria__row').data('id'));
         if (!r) return;
         delete r.expired;
-        persistStore(); renderStatePanel(); updateInjection();
+        persistStore(); renderStatePanel(); updateInjection({ quiet: true });
     });
     $('#memoria_settings').on('click', '.memoria-state-revive', function () {
         const st = getStore().entityStates.find(x => x.id === $(this).closest('.memoria__row').data('id'));
         if (!st) return;
         delete st.expired;
-        persistStore(); renderStatePanel(); updateInjection();
+        persistStore(); renderStatePanel(); updateInjection({ quiet: true });
     });
     $('#memoria_settings').on('click', '.memoria-item-toggle', function () {
         const store = getStore();
         const it = store.items.find(x => x.id === $(this).closest('.memoria__row').data('id'));
         if (!it) return;
         it.disabled = !it.disabled;
-        persistStore(); renderItemsPanel(); updateInjection();
+        persistStore(); renderItemsPanel(); updateInjection({ quiet: true });
     });
     $('#memoria_settings').on('click', '.memoria-item-delete', async function () {
         const id = $(this).closest('.memoria__row').data('id');
         if (!await confirmDelete('이 아이템')) return;
         const store = getStore();
         store.items = store.items.filter(i => i.id !== id);
-        persistStore(); renderItemsPanel(); updateInjection();
+        persistStore(); renderItemsPanel(); updateInjection({ quiet: true });
     });
     $('#memoria_item_add').on('click', async function () {
         const ctx = getContext();
@@ -14915,7 +14925,7 @@ function bindUI() {
         }, store.turnCounter);
         const created = store.items.find(x => x.name.toLowerCase() === cleanStr(name, 60).toLowerCase());
         if (created) created.manual = true; // 수기 항목은 스와이프 롤백에서 보호
-        persistStore(); renderItemsPanel(); updateInjection();
+        persistStore(); renderItemsPanel(); updateInjection({ quiet: true });
         toastr.success(`아이템 "${cleanStr(name, 40)}"을(를) 추가했습니다.`, 'Memoria');
     });
     bindExtraUI();
@@ -14964,7 +14974,7 @@ function bindUI() {
             owner: null,
             manual: true, // 수기 서약은 스와이프 롤백에서 보호
         }, store.turnCounter);
-        persistStore(); renderStatePanel(); updateInjection();
+        persistStore(); renderStatePanel(); updateInjection({ quiet: true });
         toastr.success('서약을 추가했습니다.', 'Memoria');
     });
     $('#memoria_settings').on('click', '.memoria-milestone-pin', function () {
@@ -14973,14 +14983,14 @@ function bindUI() {
         const e = store.milestones.find(x => x.id === id);
         if (!e) return;
         if (e.pinned) delete e.pinned; else e.pinned = true;
-        persistStore(); renderMilestonesPanel(); updateInjection();
+        persistStore(); renderMilestonesPanel(); updateInjection({ quiet: true });
     });
     $('#memoria_settings').on('click', '.memoria-milestone-delete', async function () {
         const id = $(this).closest('.memoria__row').data('id');
         if (!await confirmDelete('이 사건')) return;
         const store = getStore();
         store.milestones = store.milestones.filter(e => e.id !== id);
-        persistStore(); renderMilestonesPanel(); updateInjection();
+        persistStore(); renderMilestonesPanel(); updateInjection({ quiet: true });
     });
 
     // ── 자료실 (배경 참고 문서)
@@ -14999,7 +15009,7 @@ function bindUI() {
         const chunks = chunkDossierText(text);
         if (!chunks.length) { toastr.warning('내용이 비어 있습니다.', 'Memoria'); return; }
         store.dossier.push({ id: uuidv4(), title: cleanStr(title, 80), chunks, addedAt: Date.now(), disabled: false });
-        persistStore(); renderDossierPanel(); updateInjection();
+        persistStore(); renderDossierPanel(); updateInjection({ quiet: true });
         toastr.success(`"${cleanStr(title, 40)}" — ${chunks.length}개 대목으로 등록했습니다.`, 'Memoria');
     });
     $('#memoria_settings').on('click', '.memoria-dossier-toggle', function () {
@@ -15007,7 +15017,7 @@ function bindUI() {
         const d = getStore().dossier.find(x => x.id === id);
         if (!d) return;
         d.disabled = !d.disabled;
-        persistStore(); renderDossierPanel(); updateInjection();
+        persistStore(); renderDossierPanel(); updateInjection({ quiet: true });
     });
     $('#memoria_settings').on('click', '.memoria-dossier-delete', async function () {
         const id = $(this).closest('.memoria__row').data('id');
@@ -15015,7 +15025,7 @@ function bindUI() {
         const store = getStore();
         store.dossier = store.dossier.filter(d => d.id !== id);
         for (const k of [...dossierVecCache.keys()]) if (k.startsWith(`${id}:`)) dossierVecCache.delete(k);
-        persistStore(); renderDossierPanel(); updateInjection();
+        persistStore(); renderDossierPanel(); updateInjection({ quiet: true });
     });
 
     // 줄 안의 누름 배지(지나감 ↺ · 결말)도 키보드로 — Enter · Space 를 누름으로
@@ -15031,21 +15041,21 @@ function bindUI() {
         if (!await confirmDelete('이 캐논')) return;
         const store = getStore();
         store.worldRules = store.worldRules.filter(r => r.id !== id);
-        persistStore(); renderStatePanel(); updateInjection();
+        persistStore(); renderStatePanel(); updateInjection({ quiet: true });
     });
     $('#memoria_settings').on('click', '.memoria-state-delete', async function () {
         const id = $(this).closest('.memoria__row').data('id');
         if (!await confirmDelete('이 상태')) return;
         const store = getStore();
         store.entityStates = store.entityStates.filter(s => s.id !== id);
-        persistStore(); renderStatePanel(); updateInjection();
+        persistStore(); renderStatePanel(); updateInjection({ quiet: true });
     });
     $('#memoria_settings').on('click', '.memoria-lock-delete', async function () {
         const id = $(this).closest('.memoria__row').data('id');
         if (!await confirmDelete('이 서약')) return;
         const store = getStore();
         store.locks = store.locks.filter(l => l.id !== id);
-        persistStore(); renderStatePanel(); updateInjection();
+        persistStore(); renderStatePanel(); updateInjection({ quiet: true });
     });
     $('#memoria_settings').on('click', '.memoria-lock-toggle', function () {
         const store = getStore();
@@ -15065,7 +15075,7 @@ function bindUI() {
         lock.suggestTurn = null;
         lock.suggestHow = null;
         lock.suggestOutcome = null;
-        persistStore(); renderStatePanel(); updateInjection();
+        persistStore(); renderStatePanel(); updateInjection({ quiet: true });
     });
     // 끝난 까닭(지킴 · 어김 · 없던 일 · 바뀜)을 눌러서 고친다 — 어긴 약속은 장부의 "Broken" 칸에 남아 그 일을 당한 사람의 태도에 배어난다
     $('#memoria_settings').on('click', '.memoria-lock-outcome', function () {
@@ -15117,7 +15127,7 @@ function bindUI() {
             store.summaryCursor = Math.max(store.summaryCursor || 0, gone.toTurn);
             markSummaryVoid(store, gone.fromTurn, gone.toTurn);
         }
-        persistStore(); renderSummariesPanel(); updateInjection();
+        persistStore(); renderSummariesPanel(); updateInjection({ quiet: true });
     });
     $('#memoria_settings').on('click', '.memoria-summary-edit', async function () {
         const store = getStore();
@@ -15130,7 +15140,7 @@ function bindUI() {
         s.text = cleanMultiline(edited, 4000);
         s.avec = null; // 본문이 바뀌었으니 챕터 API 임베딩은 다음 회상 때 재계산
         delete s.unverified; // 사람이 직접 고쳤다
-        persistStore(); renderSummariesPanel(); updateInjection();
+        persistStore(); renderSummariesPanel(); updateInjection({ quiet: true });
     });
     $('#memoria_settings').on('click', '.memoria-summary-regen', async function () {
         const store = getStore();
@@ -15151,7 +15161,7 @@ function bindUI() {
             s.text = made.text;
             s.avec = null;
             if (made.unverified.length) s.unverified = made.unverified; else delete s.unverified;
-            persistStore(); renderSummariesPanel(); updateInjection();
+            persistStore(); renderSummariesPanel(); updateInjection({ quiet: true });
             work.done('success', '요약을 다시 만들었어요.');
         } catch (e) {
             console.error(`[${MODULE_NAME}] 요약 재생성 실패:`, e);
@@ -15192,7 +15202,7 @@ function bindUI() {
         let made = 0;
         try { made = await maybeSummarizeChunk(store, { flushAll: true }); } catch (e) { work.done('error', `요약을 만들지 못했어요: ${e?.message || e}`); return; }
         if (getStore() !== store) { work.done(made ? 'success' : 'info', made ? `요약 ${made}개를 만들어 원래 채팅에 적어 뒀어요.` : '새로 요약할 턴 기록이 없어요.'); return; }
-        persistStore(); renderSummariesPanel(); updateInjection();
+        persistStore(); renderSummariesPanel(); updateInjection({ quiet: true });
         if (made) work.done('success', `요약 ${made}개를 만들었어요.`);
         else work.done('info', '새로 요약할 턴 기록이 없어요. (기록이 비어 있는 구간은 건너뛰어요)');
     });
@@ -15813,7 +15823,7 @@ function bindUI() {
             work.done();
             if (!stats) { toastr.info('변경을 적용하지 않았어요.', 'Memoria'); return; }
             store.lastConsolidateTurn = store.turnCounter;
-            persistStore(); renderMemoriesPanel(); renderCheckpoints(); updateStatusUI(); updateInjection();
+            persistStore(); renderMemoriesPanel(); renderCheckpoints(); updateStatusUI(); updateInjection({ quiet: true });
             toastr.success(`서고 정리 완료 — 병합 ${stats.merged} · 정리 ${stats.dropped} · 중요도 재조정 ${stats.reweighted}`, 'Memoria');
         } catch (e) {
             console.error(`[${MODULE_NAME}] 서고 정리 실패:`, e);

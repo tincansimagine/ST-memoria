@@ -432,6 +432,7 @@ const HANGUL0 = 0xAC00;
 const D_IRR = new Set(['걷', '듣', '묻', '싣', '깨닫', '긷', '붇', '일컫']);
 const S_IRR = new Set(['낫', '붓', '짓', '잇', '젓', '긋', '잣']);
 const D_FORMS = [['걸', '걷'], ['들', '듣'], ['물', '묻'], ['실', '싣'], ['깨달', '깨닫']];
+const S_TAILS = new Set(['은', '을', '으면', '으니', '으니까', '으며', '으려고']);
 const S_FORMS = [['나', '낫'], ['부', '붓'], ['지', '짓'], ['이', '잇'], ['저', '젓'], ['그', '긋']];
 const H_FORMS = new Map([['빨개', '빨갛'], ['빨간', '빨갛'], ['파래', '파랗'], ['파란', '파랗'], ['하얘', '하얗'], ['하얀', '하얗'], ['노란', '노랗'], ['까매', '까맣'], ['까만', '까맣'], ['이래', '이렇'], ['이런', '이렇'], ['그래', '그렇'], ['그런', '그렇'], ['저래', '저렇'], ['저런', '저렇'], ['어때', '어떻'], ['어떤', '어떻']]);
 const ONE_FUSED = new Map([['써', '쓰'], ['커', '크'], ['꺼', '끄'], ['떠', '뜨'], ['와', '오'], ['봐', '보'], ['줘', '주'], ['둬', '두'], ['놔', '놓'], ['돼', '되']]);
@@ -466,9 +467,19 @@ const AUX_TAIL = /^(.+?)(?:어버리|아버리|어주|아주|어두|아두|어�
 const HAE_TWO = new Set(['말해', '전해', '변해', '정해', '원해', '향해', '구해', '행해']);
 // 받침 없는 한 글자 줄기 가운데 용언으로 풀지 않는 것 (잡음씨 · 지시어 · 가벼운 용언)
 const ONE_SYL_SKIP = new Set(['이', '하', '되', '그', '저', '어', '아', '여', '거', '애', '의']);
+/** 낱말 하나의 줄기는 늘 같다 — 같은 낱말을 턴마다 수천 번 다시 풀지 않게 적어 둔다 (장부를 지을 때 가장 오래 걸리던 곳) */
+const verbStemMemo = new Map();
 export function verbStems(word) {
     const w = String(word || '').toLowerCase();
     if (!/^[가-힣]{2,}$/.test(w)) return [];
+    const hit = verbStemMemo.get(w);
+    if (hit) return hit;
+    const made = verbStemsOf(w);
+    if (verbStemMemo.size > 30000) verbStemMemo.clear();
+    verbStemMemo.set(w, made);
+    return made;
+}
+function verbStemsOf(w) {
     const out = new Set();
     const add = (x, minLen = 1) => { if (x && x !== w && [...x].length >= minLen) out.add(x); };
     // 하다 · 되다 · 지다로 끝나는 줄기는 앞의 말도 줄기다 ("약속하" → 약속, "빚지" → 빚)
@@ -593,7 +604,7 @@ export function verbStems(word) {
         // ㄷ 불규칙의 이제 · 이음 · 꾸밈꼴 ("걸어 · 걸어서 · 걸을 · 걸으면" → 걷, "들어" → 듣, "물어" → 묻, "깨달아" → 깨닫) — 지난 일 꼴에서만 풀던 것
         for (const [l, d] of D_FORMS) if (w.startsWith(l) && /^(?:어|아|으|을|은)/.test(w.slice(l.length)) && [...w.slice(l.length)].length <= 3) { add(d); add(l); }
         // ㅅ 불규칙 ("나아 · 나은 · 나으면" → 낫, "지어 · 지은" → 짓, "부어" → 붓, "이어" → 잇)
-        for (const [o, x] of S_FORMS) if (bare === o + '아' || bare === o + '어' || new RegExp(`^${o}(?:은|을|으면|으니|으니까|으며|으려고)$`).test(w)) add(x);
+        for (const [o, x] of S_FORMS) if (bare === o + '아' || bare === o + '어' || (w.startsWith(o) && S_TAILS.has(w.slice(o.length)))) add(x);
         // ㅎ 불규칙 ("빨개 · 빨간" → 빨갛, "하얘 · 하얀" → 하얗, "이래 · 이런" → 이렇)
         if (H_FORMS.has(bare)) add(H_FORMS.get(bare)); else if (H_FORMS.has(w)) add(H_FORMS.get(w));
         // 한 글자 줄기의 줄어든 꼴 ("써 · 써서" → 쓰, "커" → 크, "꺼" → 끄, "와" → 오, "봐" → 보, "줘" → 주, "둬" → 두)
