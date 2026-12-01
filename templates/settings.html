@@ -2,7 +2,7 @@
     <!-- Memoria — Copyright (c) 2026 tincansimagine. All rights reserved. 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고. -->
     <div class="inline-drawer">
         <div class="inline-drawer-toggle inline-drawer-header">
-            <b class="memoria__brand"><span class="memoria__moon" aria-hidden="true"></span><span class="memoria__brand-text"><small>MEMORIA</small><span>장기기억 서고</span></span><span class="memoria__stars" aria-hidden="true">✦ ✧</span><span class="memoria__version" title="© 2026 tincansimagine · All rights reserved · 수정 · 재배포 금지">v2.30.6</span></b>
+            <b class="memoria__brand"><span class="memoria__moon" aria-hidden="true"></span><span class="memoria__brand-text"><small>MEMORIA</small><span>장기기억 서고</span></span><span class="memoria__stars" aria-hidden="true">✦ ✧</span><span class="memoria__version" title="© 2026 tincansimagine · All rights reserved · 수정 · 재배포 금지">v2.31.0</span></b>
             <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content">
@@ -510,6 +510,19 @@
                     </div>
                     <p class="memoria__hint" data-dev-only="1"><b>늘 보이게 둘 턴</b>·<b>숨김 단위</b>·<b>최근 메시지 보존 수</b>는 "자동 숨김"을 켰을 때만 쓰입니다. 최근 「늘 보이게 둘 턴」만큼의 답변은 원문 그대로 두고, 그보다 오래된 답변을 「숨김 단위」만큼씩 묶어서 숨기며, 숨긴 부분은 요약이 대신합니다. 요약이 아직 다루지 않은 메시지와 최근 N개 메시지는 숨기지 않습니다. 이때 <b>원문으로 남아 있는 구간만 다루는 요약은 주입하지 않아</b> 같은 내용이 두 번 들어가지 않습니다.<br>
                     <b>기록 지연</b>이 0이면 응답이 오자마자 기록합니다. 1 이상이면 그 응답 뒤로 <b>이야기가 N턴 더 진행된 뒤에야</b> 기록해서, 리롤·분석 QR·지운 메시지에 사서 호출을 쓰지 않습니다. 한 턴은 내 답장 또는 새 응답 중 많은 쪽으로 세므로, <b>인풋 없이 전개지시·풀사칭으로만 진행해도</b> 정상 동작합니다. 새 채팅의 <b>그리팅</b>은 이 값과 상관없이 이야기가 한 턴 진행된 뒤에 기록합니다.</p>
+                </div>
+                <div class="memoria__section" id="memoria_shelves_section">
+                    <div class="memoria__section-head">
+                        <div>
+                            <h4>장부에 싣는 것</h4>
+                            <p>끈 갈래는 기록은 계속 쌓이고, 답변에만 실리지 않습니다.</p>
+                        </div>
+                    </div>
+                    <div id="memoria_shelves"></div>
+                    <label class="memoria__toggle-row" for="memoria_skip_card_people">
+                        <input type="checkbox" id="memoria_skip_card_people">
+                        <span><strong>카드에 적힌 성격은 빼기</strong><small>캐릭터 카드 · 페르소나가 이미 프롬프트에 있는 사람은 성격 · 말투를 또 싣지 않습니다. 달라진 점과 관계는 그대로 실립니다.</small></span>
+                    </label>
                 </div>
                 <div class="memoria__section">
                     <div class="memoria__section-head">

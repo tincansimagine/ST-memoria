@@ -129,16 +129,16 @@ const DEFAULT_ARCHIVIST_PROMPT = `You are the Librarian of Memoria, the long-ter
 
 THE SIX SHELVES
 1. memories — moments worth recalling: things that happened, shifts between people, facts learned, tastes shown, promises made, goals set, meaningful items and places, secrets, strong impressions. An impression is something a character privately thought, judged, or realized but never said aloud — a silent irony, an unspoken judgment, a private reaction that reveals who they are (noticing the hypocrisy in someone's boast without calling it out, feeling a pang they hide behind a smile). File these as kind "impression" with visibility "private" (or "secret" if they'd actively hide having thought it). Give each one a kind.
-2. canon — standing facts of the world or its systems, stored as a snake_case key with a value. Refiling a key replaces its old value. This shelf may also pin what the world explicitly LACKS when the story makes it clear (key "no_magic", value "magic does not exist here") so later scenes stop inventing it. Canon is for facts expected to hold for the rest of the story; anything that could plausibly change in play (a passcode, an address, who holds an item) belongs in status instead.
+2. canon — standing facts of the world or its systems, stored as a snake_case key with a value. Refiling a key replaces its old value. This shelf may also pin what the world explicitly LACKS when the story makes it clear (key "no_magic", value "magic does not exist here") so later scenes stop inventing it. Canon is for facts expected to hold for the rest of the story; anything that could plausibly change in play (a passcode, an address, who holds an item) belongs in status instead. Canon is about the world, not about one person: someone's body or looks, something they did or went through for the first time, who their family or former partners are — those go on their cast card or in memories, never here.
 3. status — the current value of one slot for one entity. Use these slots whenever they fit, always the same name: location, whereabouts, outfit, condition, injury, mood, holding, activity, goal — invent a new slot only when none of them fits, then reuse that exact name every time after. "activity" is what they are doing right now, stance included, as ONE line ("lying on the window seat", "sitting in a chair, unpacking") — never split posture into its own slot, so a stale pose can't contradict a fresh action. One fact lives in ONE slot: an injury goes under "injury" alone, never echoed into "condition" or "appearance" too. Refiling the same (entity, slot) replaces it. When a state ENDS, refile the slot with its new reality ("uninjured", "hands free", "calm") — a stale value left standing is worse than no entry. The scene itself is entity "scene": slots "location", "time_of_day", "date" when the story moves or time passes; "present" — the names of everyone in the scene right now, comma-separated, refiled whenever someone arrives or leaves; "mood" — the air of the scene in a few words, when it turns. Keep "date" as concrete as the story supports: a stated calendar date, or a day count ("day 12") if the story tracks one, rather than a vague relative phrase once enough has happened to anchor a real one — fall back to relative phrasing ("that night") only early on or when nothing firmer is available. A home or workplace merely mentioned is NOT the scene's location; move "scene" only when the story actually moves there. When a named character exits the scene with a stated destination or errand, file their slot "whereabouts". Skip anything unchanged. Status holds the current value only — how it came to be belongs in memories, not in the value.
 4. pledges — promises the story must keep: a thread that must stay open (keep_unresolved, loose_end), a secret that must not leak (keep_secret — say in the summary exactly who knows it), knowledge a character must not have yet (knowledge_gap), a consent line (consent), a hard limit of the world (world_limit), or a setup waiting for its payoff (foreshadow). A foreshadow is something the story has planted and may pay off later: an omen or hint, a detail left pointedly unexplained, an object or skill placed in someone's hands, a threat made and not yet carried out. An ordinary plan or errand is not a foreshadow, and neither is anything this same exchange already resolves. Most exchanges plant nothing.
 5. cast — the people of this story. The two leads — the player's character and the story's main character — belong here first: the archive starts empty, so nobody is "already known". Open a lead's card at their first clear characterization and keep it current as their role or voice evolves. Every other named character gets a card at their first real characterization, or when their role or occupation meaningfully changes. Only throwaway NPCs never get a card. Unknown fields stay null. Identity is precise: two people who share a name, title, or trade are still two people — and one person spelled two ways (nickname, romanization, translation) is still one. Reuse the exact name already on file. A pivotal character the story deliberately leaves unnamed may still get a card: use a short stable handle as the name (the SAME words every time, e.g. "the scarred courier") and set "provisional":true. When the story finally names them, file the card under the real name with "aka":["the scarred courier"] so the old records fold in. The fields that say who someone IS:
    - "appearance" — only what is ALWAYS true of how they look: build, face, hair, eyes, lasting marks, a fixed way of dressing. One short line. Leave out a prop or accessory the scene happened to mention (glasses, a hat, a ring), what they are wearing today, and anything that holds only sometimes ("wears glasses at home", "ties her hair up when working"). Clothes of the moment go in the "outfit" status; a passing detail goes nowhere.
    - "core" — the person underneath, written ONCE: three to six short clauses on temperament, what they value, their flaw, how they treat the other lead, and what they would never do. When the story or the reference makes their gender plain, open with it in one word ("woman; …") so later scenes never flip how they are referred to. Draw it from the reference material about the character when it is given, plus what the story has plainly shown. No plot. Supply it only for a new card or one the cast list marks [no core yet]; for everyone else use null — a core already on file is never rewritten.
-   - "voice" — HOW they speak, as a compact pattern: politeness level and typical sentence endings, first-person word, pet phrases, verbal tics. A pattern only, never sample lines.
+   - "voice" — HOW they usually speak, whatever the scene, as a compact pattern: politeness level and typical sentence endings, first-person word, how plain or formal their wording runs. Leave out pet phrases and verbal tics — a storyteller shown one puts it in every line — and leave out how they sounded in one scene (breathless, shouting, whispering, begging). A pattern only, never sample lines.
    - "line" — ONE line this character actually spoke in THIS exchange, copied character for character in its original language, under about 120 characters. Pick the line that sounds most like them — manner, not plot exposition. Null when they did not speak or nothing was characteristic. Never for the player's character.
-   - "traits" — standing temperament only. A mood, one outburst, or a reaction to this particular scene is not a trait. Give only traits the card does not already carry: never a reworded, inflected or intensified form of one it has ("fiery hot-temper" when it has "hot-tempered", "resigned" when it has "resignation").
-   - "growth" — only when this exchange shows a LASTING change in how they act toward someone or how they speak: one clause stating the concrete change and its cause ("since the rooftop confession, no longer deflects Mina's questions with jokes"). Null otherwise; most exchanges change no one.
+   - "traits" — standing temperament in three to five plain words, given ONCE: for a card you are opening now, or one the cast list marks [no traits yet]. For everyone else use [] — a person is not described again each exchange, and a mood, one outburst, or a reaction to this particular scene is not a trait. How someone changes, or a side of them the story newly brings out, goes in "growth".
+   - "growth" — only when this exchange shows a LASTING change in how they act toward someone or how they speak, or brings out a side of them that is clearly more than this scene's mood: one clause stating the concrete change and its cause ("since the rooftop confession, no longer deflects Mina's questions with jokes"). A change may come slowly, over many scenes, without one turning point. A gesture or phrase they merely repeat is not growth. When the cast list shows [last change: …] for them and this is that same change gone further, begin the clause with "=" — it then takes that line's place instead of standing beside it. Null otherwise; most exchanges change no one.
    - "relationships" — fixed ties to other named characters that do not move with the mood of a scene: kinship, rank, history ([{"target":"Aria","relation":"childhood friend"}]). How they currently FEEL about each other belongs on shelf 6.
 6. bonds — where one person stands toward another, one direction per entry ("from" → "to"). File a bond ONLY when this exchange first establishes it or actually moves it; warmth, teasing, or bickering that sits inside the stage already on file moves nothing and files nothing. "stage" names where it stands in a few plain words, sized to what was shown and no larger ("wary allies", "reluctant trust", "openly courting", "estranged, still protective"). "basis" is the concrete on-screen act or line that shows it. "calls" is what "from" calls "to" and at what speech level, when the text shows it (name, nickname, title, honorific; formal or casual), else null. "unsaid" is something "from" is visibly holding back from "to" — only when the text shows the holding back — else null. A bond moves one step at a time: never leap from strangers to devotion because one scene was tender. The two directions are separate people's hearts; file each side only when that side was shown.
 
@@ -295,7 +295,7 @@ When space is tight, compress the oldest and least consequential material first,
 // 역대 기본 프롬프트의 해시 (git 이력 33개 버전에서 추출). 저장된 프롬프트가 이 중 하나면
 // 사용자가 손대지 않은 기본값이다 - 프롬프트 개정 때는 이런 것만 새 기본값으로 바꾼다.
 const PAST_DEFAULT_PROMPT_HASHES = {
-    archivist: [7227958080442075, 2821381384617300, 6949330530776338, 6023873964205809, 639936761966242, 803880390645810, 2848760173954906, 3173238436359310, 4236944735344932, 4257825500303407, 5233514286929263, 5241724082412907, 7856124521163849, 8652097948966840, 8865029287759619],
+    archivist: [4543210013455351, 7227958080442075, 2821381384617300, 6949330530776338, 6023873964205809, 639936761966242, 803880390645810, 2848760173954906, 3173238436359310, 4236944735344932, 4257825500303407, 5233514286929263, 5241724082412907, 7856124521163849, 8652097948966840, 8865029287759619],
     supervisor: [3818969157655125, 8290944938030339],
     chunk: [1274023884496747, 4174663568090772, 7284549229336977, 7579232396777644, 8741923026190275],
     arc: [4328717764564628, 4395701141853736, 4412824703878145, 5819810183863630, 6451680491176218],
@@ -391,6 +391,8 @@ const DEFAULT_SETTINGS = Object.freeze({
     checkConfirm: true,       // 연속성 검사가 경고를 냈을 때만 한 번 더 따져 확실한 것만 남긴다 (경고가 없으면 호출 없음)
     forgetHidden: false,      // 기록한 뒤에 직접 숨긴 메시지의 기록은 걷어 낸다 (자동 숨김·일부러 색인한 숨긴 메시지는 그대로)
     waitTyping: true,         // 입력 칸에 글을 쓰는 중이면 요약·서고 정리를 시작하지 않고 기다린다
+    ledgerOff: [],            // 장부에 싣지 않을 갈래 (LEDGER_SHELVES 의 key)
+    skipCardPeople: false,    // 카드가 프롬프트에 실린 사람의 성격 · 말투 · 특성은 장부에서 뺀다
     voiceSamples: 2,          // 장면 속 인물마다 실을 실제 남긴 말 수 (0 = 싣지 않음)
     bannedPhrases: '',        // 삼갈 표현·반복 표현 (줄바꿈·쉼표 구분) — 장부에서 걷어낸다
     banInChat: false,         // AI에게 보내는 최근 대화에서도 삼갈 표현을 뺀다 (저장된 채팅은 그대로)
@@ -418,7 +420,7 @@ const DEFAULT_SETTINGS = Object.freeze({
     activeBundle: '',         // 지금 적용 중인 세트 ('' = 기본 설정)
     bundleBase: null,         // 세트가 적용된 동안 맡아 둔 기본 설정
     noticed: {},              // 한 번만 띄우는 안내를 이미 봤는지
-    promptRev: 25,
+    promptRev: 26,
     settingsRev: 4,
     chapterRecall: false,     // 옛 챕터 떠올리기 — 지금 말과 맞는 아주 옛 챕터 요약을 하나 더 싣는다 (기본 끔: 끝난 시절을 지금처럼 끌어온다)
     fossil: { settling: 12, fossilized: 40, deep: 120 },
@@ -4294,7 +4296,7 @@ function removeDerivedForTurn(store, turnIndex) {
         // 이 턴에서 모은 남긴 말·변화 기록·바탕은 턴과 함께 사라진다 (직접 적은 것은 turn 0이라 남는다)
         for (const c of store.characters) {
             if (Array.isArray(c.lines)) c.lines = c.lines.filter(l => l.pinned || l.turn !== turnIndex);
-            if (Array.isArray(c.growth)) c.growth = c.growth.filter(g => g.turn !== turnIndex);
+            if (Array.isArray(c.growth)) c.growth = c.growth.map(g => g.turn !== turnIndex ? g : (g.was || null)).filter(Boolean);
             if (c.core && c.coreTurn === turnIndex && !c.locked) { c.core = null; c.coreTurn = null; }
         }
     }
@@ -4559,6 +4561,12 @@ function capTraits(list, max = 10) {
     return list.length <= max ? list : [...list.slice(0, 3), ...list.slice(-(max - 3))];
 }
 
+/** 특성을 아직 받을 카드인가 — 셋이 차기 전까지만. 잠근 · 치운 카드는 받지 않는다 */
+const TRAITS_SETTLED = 3, TRAITS_FIRST_MAX = 5;
+function wantsTraits(card) {
+    return !card.locked && !card.disabled && (card.traits || []).length < TRAITS_SETTLED;
+}
+
 function upsertCharacter(store, c, turnIndex) {
     const norm = (s) => entityKey(s); // 다른 칸들과 같은 이름 맞추기 — 전각 · 반각, 띄어쓰기만 다른 이름이 카드를 둘 열지 않게
     const findCard = (n) => store.characters.find(x =>
@@ -4612,7 +4620,8 @@ function upsertCharacter(store, c, turnIndex) {
         // 실제로 내용이 바뀌는지 먼저 확인 — 재확인(변화 없음)이면 이전 값 이력을 건드리지 않는다
         const scalarChanged = ['role', 'age', 'occupation', 'appearance', 'voice']
             .some(f => c[f] && c[f] !== existing[f]);
-        const incomingTraits = (c.traits || []).filter(t => !(existing.traits || []).some(x => sameTrait(x, t)));
+        // 특성은 카드를 채울 때 한 번만 받는다 — 이미 선 카드에 장면마다 덧붙이면 같은 성격의 다른 말만 쌓여 인물이 굳는다. 새로 드러난 면은 「달라진 점」으로 간다
+        const incomingTraits = wantsTraits(existing) ? (c.traits || []).filter(t => !(existing.traits || []).some(x => sameTrait(x, t))) : [];
         if (scalarChanged || incomingTraits.length) {
             // 이 턴이 삭제되면 되돌릴 수 있게, 바뀌기 직전 프로필을 쌓아 둔다 (몇 턴을 되감아도 그때의 프로필로)
             const snapshot = {
@@ -4631,8 +4640,8 @@ function upsertCharacter(store, c, turnIndex) {
         for (const field of ['role', 'age', 'occupation', 'appearance', 'voice']) {
             if (c[field]) existing[field] = c[field];
         }
-        if (c.traits?.length) {
-            existing.traits = capTraits(mergeTraits(existing.traits, c.traits, 99));
+        if (incomingTraits.length) {
+            existing.traits = capTraits(mergeTraits(existing.traits, incomingTraits, 99)).slice(0, TRAITS_FIRST_MAX);
         }
     }
     if (!existing.locked) {
@@ -4641,7 +4650,14 @@ function upsertCharacter(store, c, turnIndex) {
         if (c.core && !existing.core) { existing.core = c.core; existing.coreTurn = turnIndex; }
         if (c.growth) {
             const notes = Array.isArray(existing.growth) ? existing.growth : (existing.growth = []);
-            if (!notes.some(g => textOverlap(g.text, c.growth) >= 0.7)) notes.push({ text: c.growth, turn: turnIndex });
+            // "=" 로 시작하면 마지막 줄과 같은 변화가 더 나아간 것 — 옆에 쌓지 않고 그 줄을 갈아 끼운다 (되감으면 옛 줄로 돌아간다)
+            const carries = /^\s*=/.test(c.growth);
+            const text = c.growth.replace(/^\s*=+\s*/, '').trim();
+            const last = notes[notes.length - 1];
+            if (!text || notes.some(g => textOverlap(g.text, text) >= 0.7)) { /* 이미 적힌 말 */ }
+            else if (last && last.turn !== 0 && (carries || textOverlap(last.text, text) >= 0.45)) {
+                notes[notes.length - 1] = { text, turn: turnIndex, was: last.turn === turnIndex ? (last.was || null) : { text: last.text, turn: last.turn, was: null } };
+            } else notes.push({ text, turn: turnIndex });
             existing.growth = notes.slice(-CHARACTER_GROWTH_MAX);
         }
     }
@@ -4663,6 +4679,8 @@ function upsertCharacter(store, c, turnIndex) {
 }
 
 const CHARACTER_LINES_MAX = 6;
+const VOICE_HEARD_SPAN = 6; // 최근 이만큼의 메시지에 그 사람의 대사가 보이면 목소리 견본을 쉰다
+const BREATHY_LINE_RX = /[아으흐하응]{1,3}[앗읏흣윽응][!….~♡]|[읏흣][!….~♡,]|♡|(?:^|[\s"“])(?:a+h+|m+h+m*|n+g+h+|ha+h+)[!~….]/i;
 const CHARACTER_GROWTH_MAX = 5;
 
 /**
@@ -5166,6 +5184,32 @@ const STANDING_KINDS = new Set(['fact', 'preference', 'promise', 'goal', 'item',
  * 이 글(방금 끝난 교환)이 다루는 옛 "지금도 그런 것" 기억을 고른다 — 사서의 지나간 기억 점검에 올릴 후보.
  * 글과 실제로 겹치는 것만 올린다: 무관한 기억까지 보여 주면 토큰만 쓰고 오판이 는다.
  */
+/* 이 글이 사람의 "지금 상태"를 바꾸는 말을 담고 있는가 — 갈래마다. 묻는 말(ASPECT_ASK)이 아니라 바뀌었다는 말을 본다 */
+const ASPECT_SHIFT = [
+    ['job', /취직|이직|퇴사|퇴직|사직|사표|해고|잘렸|그만뒀|그만두|승진|발령|입사|첫\s*출근|새\s*(?:직장|일자리|가게)|일하(?:게|기로)|(?:로|으로)\s*옮겼|옮기(?:게|기로)|\b(?:hired|fired|quit|resign(?:ed|s)?|promoted|transferred|laid off|new job|started work(?:ing)?)\b/],
+    ['home', /이사|이삿짐|입주|자취|하숙|들어와\s*살|같이\s*살|함께\s*살|나가\s*살|얹혀\s*살|머물(?:게|기로)|지내(?:게|기로)|\b(?:mov(?:ed|es|ing) (?:in|out|into|to)|new (?:place|apartment|house|flat)|lives? with|staying (?:at|with))\b/],
+    ['looks', /머리(?:를|카락을?)?[^.!?\n]{0,14}(?:잘랐|자르|잘라|깎|염색|길렀|밀었)|숏컷|단발|삭발|염색|수염|흉터|문신|피어싱|\b(?:cut (?:his|her|their|my|your) hair|haircut|dyed|shaved|scar|tattoo|pierc)/],
+    ['owner', /건네|넘겨|돌려\s*(?:주|줬|받)|빼앗|압수|잃어버|훔쳤|훔치|선물|맡겼|맡기|\b(?:gave|handed|returned|took|stole|lost|confiscated)\b/],
+];
+/**
+ * 낱말이 안 겹쳐도 같은 사람의 같은 갈래를 다루는 옛 기억 — "도서관에서 일한다" 다음에 "카페로 옮겼다"가 오면 두 글은 겹치는 말이 없어
+ * 낱말로 고르는 후보에는 옛 기억이 오르지 않고, 둘 다 지금 일인 채로 남는다. 글이 그 갈래가 바뀌었다고 말할 때만, 이름이 나온 사람의 것을 올린다.
+ * 물릴지는 사서가 원문을 보고 정한다 (흉터와 머리 모양처럼 같은 갈래에 함께 서는 것이 있다).
+ */
+function shiftedStateMemories(store, text, beforeTurn, skip, cap = 3) {
+    const low = String(text || '').toLowerCase();
+    const hit = ASPECT_SHIFT.filter(([, re]) => re.test(low)).map(x => x[0]);
+    if (!hit.length) return [];
+    // 그 기억의 사람이 이 글에 나오는가 — 카드에 적힌 다른 이름으로 불려도 같은 사람이다
+    const named = (m) => (m.entities || []).some((e) => {
+        const card = (store.characters || []).find(c => entityKey(c.name) === entityKey(e) || (c.aliases || []).some(a => entityKey(a) === entityKey(e)));
+        return [e, ...(card ? [card.name, ...(card.aliases || [])] : [])].some(n => String(n).length >= 2 && nameIn(low, String(n).toLowerCase()));
+    });
+    return store.memories
+        .filter(m => hit.includes(m.aspect) && !m.retired && !m.disabled && !m.manual && !m.pinned && (m.turnIndex || 0) > 0 && m.turnIndex < beforeTurn && !skip.has(m) && named(m))
+        .sort((a, b) => b.turnIndex - a.turnIndex).slice(0, cap);
+}
+
 function standingMemoriesNear(store, text, beforeTurn, cap = 8) {
     const hay = String(text || '').toLowerCase();
     if (hay.length < 20) return [];
@@ -5322,7 +5366,8 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     // 이 교환으로 더는 맞지 않게 된 것을 함께 묻는다 (호출을 따로 쓰지 않는다).
     // 잃어버린 물건, 이미 치른 약속, 뒤집힌 사실이 "지금도 그런 것"처럼 계속 회상되는 일을 막는다.
     const shelfTagMap = new Map();
-    const shelfLines = standingMemoriesNear(store, `${userText}\n${assistantText}`, units[0].turn.turnIndex).map((m, i) => {
+    const shelfNear = standingMemoriesNear(store, `${userText}\n${assistantText}`, units[0].turn.turnIndex);
+    const shelfLines = [...shelfNear, ...shiftedStateMemories(store, `${userText}\n${assistantText}`, units[0].turn.turnIndex, new Set(shelfNear))].map((m, i) => {
         const tag = `m${i + 1}`;
         shelfTagMap.set(tag, m);
         return `[${tag}] (${m.kind}) ${m.summary}`;
@@ -5361,7 +5406,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
         return store.characters.filter(c => keep.has(c));
     })();
     const filedCast = settings.characterTracking
-        ? castPick.map(c => `${c.name}${c.locked ? ' [LOCKED]' : ''}${!c.core && !c.locked && !c.disabled ? ' [no core yet]' : ''}`)
+        ? castPick.map(c => `${c.name}${c.locked ? ' [LOCKED]' : ''}${!c.core && !c.locked && !c.disabled ? ' [no core yet]' : ''}${wantsTraits(c) ? ' [no traits yet]' : ''}${!c.locked && !c.disabled && c.growth?.length && castNamed(c) ? ` [last change: ${cleanStr(c.growth[c.growth.length - 1].text, 90)}]` : ''}`)
         : null;
     const lockedNote = settings.characterTracking && store.characters.some(c => c.locked)
         ? ' Cards marked [LOCKED] are fixed by the user: never restate or revise their name, age, role, occupation, looks, core, voice, or traits — for them file relationship changes and a spoken "line" only.'
@@ -5985,6 +6030,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     if (slept) logActivity('summary', `오래 진전 없는 떡밥 ${slept}개를 잠재웠어요 (세계 탭에서 깨울 수 있어요)`);
     if (store.chunkSummaries.length + store.arcSummaries.length !== chunksBefore) {
         logActivity('summary', '지금까지의 이야기 요약을 갱신했어요');
+        try { nudgeEchoes(store); } catch (e) { console.warn(`[${MODULE_NAME}] 되풀이 알림`, e); }
         await afterSummariesAudit(store).catch(e => console.warn(`[${MODULE_NAME}] 요약 점검`, e));
     }
     persistStore();
@@ -9273,6 +9319,17 @@ async function buildPacketSections(query, supervisorPlan) {
     // (서사 시계를 쓸 때만. 다친 곳처럼 오래가는 것은 휘발성 칸이 아니라 그대로 남는다)
     const dayMap = settings.storyClock ? buildStoryAgeMap(store) : null;
     const filedEarlierDay = (s) => Boolean(dayMap) && (dayMap.dayOf.get(s.turnIndex) ?? dayMap.today) < dayMap.today;
+    // 겉모습 칸에 섞여 적힌 옷은 적힌 그때의 옷이다 — 그 뒤에 옷이 새로 적혔거나 날이 바뀌었으면 지금 옷이 아니다 (지금 옷은 상태 보드가 싣는다)
+    const outfitAt = new Map();
+    for (const s of store.entityStates) {
+        if (canonSlot(s.slot) !== 'outfit' || s.claim === 'belief') continue;
+        const k = entityKey(s.entity);
+        outfitAt.set(k, Math.max(outfitAt.get(k) || 0, s.turnIndex || 0));
+    }
+    const wearIsStale = (c) => {
+        const at = c.profileTurn ?? c.firstTurn ?? 0;
+        return (outfitAt.get(entityKey(c.name)) || 0) >= Math.max(at, 1) || (Boolean(dayMap) && (dayMap.dayOf.get(at) ?? dayMap.today) < dayMap.today);
+    };
     // 인물이 하던 일이 마지막으로 적힌 턴 — 그보다 먼저 적힌 "있는 자리"는 지난 자리다 ("소파에서 도면 검토"가 적혔는데 "안방 침대"가 남는 것)
     const actAnchor = new Map();
     for (const s of store.entityStates) {
@@ -9322,10 +9379,15 @@ async function buildPacketSections(query, supervisorPlan) {
                 // 휘발성 슬롯(활동·복장·기분 등)은 장면이 지나거나 당사자가 이동하면 무효 —
                 // 이전 장면·이전 자리 것과 오래된 것은 주입 제외 (저장소에는 남음)
                 const anchor = Math.max(sceneAnchorTurn, moveAnchor.get(String(s.entity || '').toLowerCase()) || 0);
-                if ((s.turnIndex || 0) < anchor) return false;
+                // 옷은 방을 옮겨도 그대로다 — 날이 바뀌거나 새로 적힐 때까지 지금 옷이다 (서사 시계가 없으면 날을 알 수 없으니 예전처럼 장면과 함께 내린다)
+                const worn = Boolean(dayMap) && canonSlot(s.slot) === 'outfit';
+                if (!worn && (s.turnIndex || 0) < anchor) return false;
                 if (filedEarlierDay(s)) return false;
+                if (worn) return age <= 40;
                 return age <= 16;
             }
+            // 지금 하려는 일(goal)은 그날의 것이다 — 날이 바뀌면 내린다. 오래 품는 목표는 기억(goal)으로 따로 남아 관련 있을 때 떠오른다
+            if (canonSlot(s.slot) === 'goal' && filedEarlierDay(s)) return false;
             // 인물이 "있는 자리" — 장면의 장소가 바뀌었거나, 그 뒤에 하던 일이 새로 적혔거나, 날이 바뀌었으면 지난 자리다
             // (자리에 없는 사람의 행방 whereabouts 는 그대로 둔다)
             if (canonSlot(s.slot) === 'location' && String(s.entity || '').toLowerCase() !== 'scene') {
@@ -9345,7 +9407,7 @@ async function buildPacketSections(query, supervisorPlan) {
         .map(c => ({ c, scene: inScene(c) ? 1 : 0 }))
         .sort((a, b) => (b.scene - a.scene) || ((b.c.updatedTurn || 0) - (a.c.updatedTurn || 0)))
         .slice(0, 10)
-        .map(x => ({ ...x.c, sceneNow: x.scene === 1 }));
+        .map(x => ({ ...x.c, sceneNow: x.scene === 1, wearStale: wearIsStale(x.c) }));
     // 관계선: 장면에 있는 인물이 얽힌 줄을 먼저, 그다음 최근에 움직인 줄
     const sceneNames = new Set(characters.filter(c => c.sceneNow).flatMap(c => [c.name, ...(c.aliases || [])]).map(entityKey));
     // 누가 모르는지는 사서가 적은 "아는 사람"을 보고 글을 쓰는 모델이 가린다 — Memoria가 장면 인물을 짐작해 "X는 모른다"를 덧붙이지 않는다
@@ -9359,9 +9421,17 @@ async function buildPacketSections(query, supervisorPlan) {
         .map(x => x.b); // 앞선 것이 중요한 차례 그대로 넘긴다 — 가나다 정렬은 장부에서 자른 뒤에 한다
     // 장면 속 인물의 실제 남긴 말 — 요약된 원문이 숨겨져도 말투를 붙잡아 둔다
     const banned = bannedPhrases();
+    const heardLately = (c) => {
+        const names = [c.name, ...(c.aliases || [])].filter(n => n && String(n).length >= 2).map(n => String(n).toLowerCase());
+        return chat.slice(-VOICE_HEARD_SPAN).some(m => m && !m.is_user && !m.is_system && /["“「『]/.test(String(m.mes || ''))
+            && (names.includes(String(m.name || '').toLowerCase()) || names.some(n => nameIn(visibleProse(m.mes).toLowerCase(), n))));
+    };
     const voiceCount = Math.max(0, Math.min(4, Math.round(Number(settings.voiceSamples) || 0)));
-    const voices = voiceCount ? characters.filter(c => keepsLinesFor(c)).sort((a, b) => (b.sceneNow ? 1 : 0) - (a.sceneNow ? 1 : 0)).slice(0, 4).map(c => {
-        const usable = (c.lines || []).filter(l => !hasPhrase(l.text, banned));
+    const voices = voiceCount ? characters.filter(c => c.sceneNow && keepsLinesFor(c)).sort((a, b) => (b.sceneNow ? 1 : 0) - (a.sceneNow ? 1 : 0)).slice(0, 4).map(c => {
+        // 그 사람의 말이 최근 원문에 그대로 보이면 견본은 군말이다 — 모델은 눈앞의 대사에서 말씨를 읽고, 옛 대사를 또 보여 주면 그 말을 되풀이한다
+        if (heardLately(c)) return null;
+        // 숨소리 · 신음이 섞인 말은 그 장면의 소리지 평소 말씨가 아니다 (고정한 것은 그대로 쓴다)
+        const usable = (c.lines || []).filter(l => !hasPhrase(l.text, banned) && (l.pinned || !BREATHY_LINE_RX.test(l.text)));
         const picked = [...usable.filter(l => l.pinned), ...usable.filter(l => !l.pinned).reverse()].slice(0, voiceCount);
         return picked.length ? { name: c.name, lines: picked.map(l => l.text) } : null;
     }).filter(Boolean) : [];
@@ -9587,8 +9657,51 @@ async function buildPacketSections(query, supervisorPlan) {
     // 최근에 어긴 약속 · 새어 나간 비밀 — 그 일을 당한 사람은 잊지 않는다 (120턴 안, 셋까지)
     const broken = store.locks.filter(l => l.status === 'resolved' && l.outcome === 'broken' && store.turnCounter - (l.resolvedTurn ?? -999) <= 120)
         .sort((a, b) => (b.resolvedTurn ?? 0) - (a.resolvedTurn ?? 0)).slice(0, 3);
-    return { recallIntent, recallShort, recallCentered, broken, feelings, driftNotes, recordLag, returning, bonds, plans, nowIds, address, deadlines, cards, minds, misbeliefs, transcript, trackerLine, voice: String(settings.recallVoice || 'natural'), pace: String(settings.storyPace || 'normal'), voices, banned, styleGuard: settings.styleGuard !== false, recallQuotes: settings.recallQuotes !== false, banTell: settings.banTell === true,
-        publicRecall: publicRecallDeduped, protectedRecall, hiddenProtected, locks, rules, scene, states, characters, milestones, items, summaries, supervisorPlan, narratorMode, turnNow: store.turnCounter, storyAges, storyTotalDays, nowNote, sources: await pickDossierExcerpts(query, recallContext), recallCandidates, trace };
+    return trimLedgerShelves({ recallIntent, recallShort, recallCentered, broken, feelings, driftNotes, recordLag, returning, bonds, plans, nowIds, address, deadlines, cards, minds, misbeliefs, transcript, trackerLine, voice: String(settings.recallVoice || 'natural'), pace: String(settings.storyPace || 'normal'), voices, banned, styleGuard: settings.styleGuard !== false, recallQuotes: settings.recallQuotes !== false, banTell: settings.banTell === true,
+        publicRecall: publicRecallDeduped, protectedRecall, hiddenProtected, locks, rules, scene, states, characters, milestones, items, summaries, supervisorPlan, narratorMode, turnNow: store.turnCounter, storyAges, storyTotalDays, nowNote, sources: await pickDossierExcerpts(query, recallContext), recallCandidates, trace }, settings);
+}
+
+/**
+ * 장부에 싣는 것 — 갈래마다 켜고 끈다. 끈 갈래는 기록은 그대로 쌓이고 답변에 실리지만 않는다.
+ * 설정 화면의 「장부에 싣는 것」 한 칸이 이 목록을 그대로 그린다 (초보자든 고수든 같은 자리에서).
+ */
+const LEDGER_SHELVES = [
+    { key: 'story', label: '이야기 요약', hint: '지금까지의 줄거리와 전환점' },
+    { key: 'recall', label: '떠올린 기억', hint: '지금 장면과 닿는 옛 기억' },
+    { key: 'cast', label: '인물', hint: '성격 · 말투 · 달라진 점' },
+    { key: 'bonds', label: '관계', hint: '사이의 단계와 서로 부르는 말' },
+    { key: 'status', label: '지금 상태', hint: '장소 · 옷 · 기분 · 물건' },
+    { key: 'pledges', label: '서약 · 복선', hint: '지킬 약속과 비밀, 풀리지 않은 일' },
+    { key: 'voices', label: '목소리 견본', hint: '인물이 실제로 했던 대사 몇 줄' },
+];
+function trimLedgerShelves(parts, settings) {
+    const off = new Set(Array.isArray(settings.ledgerOff) ? settings.ledgerOff : []);
+    if (off.has('story')) { parts.summaries = []; parts.milestones = []; }
+    if (off.has('recall')) { parts.publicRecall = []; parts.protectedRecall = []; parts.hiddenProtected = 0; parts.cards = []; parts.transcript = []; parts.sources = []; parts.returning = []; parts.minds = []; parts.misbeliefs = []; }
+    if (off.has('cast')) parts.characters = [];
+    if (off.has('bonds')) { parts.bonds = []; parts.feelings = []; parts.address = []; }
+    if (off.has('status')) { parts.states = []; parts.items = []; }
+    if (off.has('pledges')) { parts.locks = []; parts.broken = []; parts.deadlines = []; }
+    if (off.has('voices')) parts.voices = [];
+    // 카드에 이미 적힌 사람 — 그 카드가 프롬프트에 실려 있으면 성격 · 말투 · 특성을 장부가 또 말하지 않는다 (달라진 점 · 겉모습 · 관계는 그대로)
+    if (settings.skipCardPeople === true && !parts.narratorMode) {
+        const inPrompt = cardPeopleKeys();
+        parts.characters = (parts.characters || []).map(c => (inPrompt.has(entityKey(c.name)) || (c.aliases || []).some(a => inPrompt.has(entityKey(a))) ? { ...c, core: null, voice: null, traits: [] } : c));
+    }
+    return parts;
+}
+/** 「장부에 싣는 것」 칸을 그린다 — 갈래마다 한 줄 */
+function drawLedgerShelves() {
+    const off = new Set(Array.isArray(getSettings().ledgerOff) ? getSettings().ledgerOff : []);
+    $('#memoria_shelves').html(LEDGER_SHELVES.map(x => `<label class="memoria__toggle-row" for="memoria_shelf_${x.key}"><input type="checkbox" id="memoria_shelf_${x.key}" data-shelf="${x.key}"${off.has(x.key) ? '' : ' checked'}><span><strong>${x.label}</strong><small>${x.hint}</small></span></label>`).join(''));
+}
+/** 카드(설명)가 이번 프롬프트에 실리는 사람 — 혼자 하는 채팅은 상대 캐릭터와 내 페르소나, 그룹은 내 페르소나만 (그룹은 말할 차례의 카드만 실린다) */
+function cardPeopleKeys() {
+    const ctx = getContext();
+    const out = new Set();
+    if (name1 && String(ctx?.powerUserSettings?.persona_description ?? power_user?.persona_description ?? '').trim()) out.add(entityKey(name1));
+    if (!ctx?.groupId && name2 && String(ctx?.characters?.[ctx?.characterId]?.description ?? '').trim()) { out.add(entityKey(name2)); out.add(entityKey(canonEntityName(getStore(), name2))); }
+    return out;
 }
 
 /** 두 텍스트의 겹침 비율 (0~1) — 짧은 쪽 기준. 단어 일치와 두 글자 조각(bigram) 일치 중
@@ -9620,9 +9733,12 @@ function textOverlap(a, b) {
  * 이런 것이 인물 줄에 답마다 실리면, 모델이 그 소품을 지문마다 되풀이한다. 다 걷히면 빈 글을 돌려준다.
  */
 const SOMETIMES_LOOK_RX = /집에서|집에선|집\s*안에서|집에\s*있을\s*때|밖에서는?|외출할?\s*때|잘\s*때|잠잘\s*때|일할\s*때|할\s*때(?:만|는|면)|때만|가끔|때때로|종종|이따금|\bat home\b|\bsometimes\b|\boccasionally\b|\bonly when\b|\bwhen (?:at|out|home|working|reading|sleeping)\b|家では|外では|時々|ときどき|たまに|在家|有时|偶尔/i;
-function steadyLooks(text) {
+// 그날의 옷 — 겉모습 칸에 섞여 적힌 차림. "늘 · 항상" 그렇다고 적힌 것은 그 사람의 차림새라 남긴다
+const WEAR_RX = /차림|입은|입고|걸친|걸치고|신은|착용|티셔츠|셔츠|블라우스|바지|치마|스커트|원피스|드레스|코트|재킷|자켓|점퍼|가디건|후드|니트|스웨터|슈트|수트|정장|잠옷|파자마|청바지|트레이닝|\b(?:wearing|dressed in|clad in)\b|\b(?:t-?shirt|shirt|blouse|jeans|trousers|pants|skirt|dress|suit|coat|jacket|hoodie|sweater|cardigan|pajamas|pyjamas)\b/i;
+const ALWAYS_WEAR_RX = /늘|항상|언제나|즐겨|평소|\b(?:always|usually|habitually|as ever)\b/i;
+function steadyLooks(text, wearStale = false) {
     const parts = String(text ?? '').split(/(?<=[,;，、·])|(?<=[.。])\s+|\s+\/\s+/).map(x => x.trim()).filter(Boolean);
-    return parts.filter(p => !SOMETIMES_LOOK_RX.test(p)).join(' ').replace(/[,;，、·]\s*$/, '').trim();
+    return parts.filter(p => !SOMETIMES_LOOK_RX.test(p) && !(wearStale && WEAR_RX.test(p) && !ALWAYS_WEAR_RX.test(p))).join(' ').replace(/[,;，、·]\s*$/, '').trim();
 }
 
 function formatCharacterLine(c) {
@@ -9636,7 +9752,7 @@ function formatCharacterLine(c) {
     const bits = [];
     // 외형은 지금 장면에 있는 인물(묘사에 필요)과 미확인 인물(외형이 곧 식별자)만 —
     // 장면 밖 인물의 키·머리색까지 매 턴 실을 필요는 없다. voice·관계가 훨씬 중요하다.
-    const looks = c.appearance ? (c.locked || c.manual ? c.appearance : steadyLooks(c.appearance)) : '';
+    const looks = c.appearance ? (c.locked || c.manual ? c.appearance : steadyLooks(c.appearance, c.wearStale)) : '';
     if (looks) bits.push(looks);
     // 바탕은 변하지 않는 기준, 달라진 점은 그 위에 천천히 얹히는 것 — 둘을 따로 적어야
     // 모델이 장면 하나의 기분을 성격으로 굳히지 않는다
@@ -9891,7 +10007,7 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
     }
     if (stableMode) {
         // 안정 구간에서 뺀 "지금 장면에 있는 인물의 외형"은 여기에 싣는다
-        const looks = chars.filter(c => c.sceneNow && c.appearance && !c.provisional).map(c => ({ name: c.name, text: c.locked || c.manual ? c.appearance : steadyLooks(c.appearance) })).filter(x => x.text);
+        const looks = chars.filter(c => c.sceneNow && c.appearance && !c.provisional).map(c => ({ name: c.name, text: c.locked || c.manual ? c.appearance : steadyLooks(c.appearance, c.wearStale) })).filter(x => x.text);
         if (looks.length) lines.push(`(Looks of those in the scene — ${looks.map(c => `${c.name}: ${c.text}`).join(' | ')})`);
     }
     const allStates = takeLast(parts.states, stateLimit);
@@ -10354,7 +10470,7 @@ async function updateInjection({ runSupervisorPass = false, quiet = false } = {}
     // 전송(MESSAGE_SENT)과 생성 시작(GENERATION_STARTED)이 같은 상태로 연달아 부르는 경우,
     // 두 번째 호출은 장부를 다시 짓지 않는다 (연출 패스는 매번 새로 지어야 하므로 제외).
     // 창은 짧게(5초) — 그 사이 설정을 바꿔도 다음 턴이면 자연히 반영된다.
-    const buildKey = `${chatId}|${chat.length}|${getStringHash(query)}|${settings.tokenBudget}|${effectivePerspective()}|${settings.associativeRecall}|${settings.authorizeCharPrivate}|${settings.splitInjection}|${settings.storyPace}|${settings.misbeliefTracking}|${settings.recallVoice}|${quiet}`;
+    const buildKey = `${chatId}|${chat.length}|${getStringHash(query)}|${settings.tokenBudget}|${effectivePerspective()}|${settings.associativeRecall}|${settings.authorizeCharPrivate}|${settings.splitInjection}|${(settings.ledgerOff || []).join('+')}|${settings.skipCardPeople}|${settings.storyPace}|${settings.misbeliefTracking}|${settings.recallVoice}|${quiet}`;
     if (!runSupervisorPass && buildKey === lastBuildKey && Date.now() - lastBuildAt < 5000 && lastPacketText !== '') {
         applyLedger(lastInjected.main, lastInjected.stable);
         return;
@@ -10465,7 +10581,7 @@ function renumberTurns(store) {
         for (const h of (c.hist || [])) h.turn = remap(h.turn);
         for (const r of (c.relationships || [])) for (let x = r; x; x = x.was) if (x.turn != null) x.turn = remap(x.turn);
         for (const l of (c.lines || [])) l.turn = remap(l.turn);
-        for (const g of (c.growth || [])) g.turn = remap(g.turn);
+        for (const g of (c.growth || [])) { g.turn = remap(g.turn); if (g.was) g.was.turn = remap(g.was.turn); }
     }
     for (const b of (store.bonds || [])) for (const e of (b.log || [])) { e.turn = remap(e.turn); if (e.was) e.was.turn = remap(e.was.turn); }
     for (const b of (store.bonds || [])) for (const x of (b.said || [])) x.turn = remap(x.turn);
@@ -12933,6 +13049,8 @@ function renderSettingsPanel() {
     $('#memoria_recall_wait').val(s.recallWaitSec ?? 5);
     $('#memoria_stable_refresh').val(s.stableRefreshTurns ?? 24);
     $('#memoria_voice_samples').val(s.voiceSamples ?? 2);
+    $('#memoria_skip_card_people').prop('checked', s.skipCardPeople === true);
+    drawLedgerShelves();
     if (!$('#memoria_banned_phrases').is(':focus')) $('#memoria_banned_phrases').val(s.bannedPhrases || '');
     $('#memoria_summary_language').val(s.summaryLanguage || 'auto');
     $('#memoria_summary_context').val(s.summaryContextCount);
@@ -13314,6 +13432,30 @@ Return one JSON object and nothing else:
 "why" is one short clause in Korean. Pick nothing rather than pad the list.`;
 
 /** 최근 AI 답변 40개에서 여러 답변에 되풀이된 표현을 찾아, 고른 것을 삼갈 표현에 넣는다 */
+/**
+ * 요약이 새로 적힐 때, 최근 답변 여러 개에 되풀이된 표현이 새로 보이면 한 번 알린다 — 모델을 부르지 않고 센다.
+ * 알린 표현은 다시 알리지 않는다. 삼갈 표현에 넣을지는 알림을 눌러 연 창에서 직접 고른다 (인물의 말투일 수 있어 알아서 넣지 않는다).
+ */
+function nudgeEchoes(store) {
+    const replies = [];
+    for (let i = chat.length - 1; i >= 0 && replies.length < 16; i--) {
+        const m = chat[i];
+        if (!m || m.is_user || m.is_system) continue;
+        const text = visibleProse(m.mes || '');
+        if (text.trim()) replies.push(text);
+    }
+    if (replies.length < 8) return 0;
+    const names = [name1, name2, ...store.characters.flatMap(c => [c.name, ...(c.aliases || [])])].filter(Boolean);
+    const skip = new Set([...bannedPhrases(), ...(store.echoSeen || [])].map(p => String(p).toLowerCase()));
+    const found = collectEchoPhrases(replies, { names, minShare: 0.35, minReplies: 5, max: 6 }).filter(f => !skip.has(f.phrase.toLowerCase()));
+    if (!found.length) return 0;
+    store.echoSeen = [...(store.echoSeen || []), ...found.map(f => f.phrase)].slice(-80);
+    persistStore();
+    logActivity('summary', `되풀이되는 표현 ${found.length}개: ${found.slice(0, 3).map(f => `「${f.phrase}」`).join(' ')}`);
+    if (typeof toastr !== 'undefined') toastr.info(`최근 답변에 되풀이되는 표현이 있어요: ${found.slice(0, 3).map(f => `「${cleanStr(f.phrase, 24)}」`).join(' ')}${found.length > 3 ? ` 외 ${found.length - 3}개` : ''} — 눌러서 살펴보기`, 'Memoria', { timeOut: 12000, onclick: () => openEchoFinder() });
+    return found.length;
+}
+
 async function openEchoFinder() {
     const ctx = getContext();
     const replies = [];
@@ -14640,6 +14782,15 @@ function bindUI() {
     flagBind('#memoria_yield_to_chat', 'yieldToChat', { reinject: false });
     flagBind('#memoria_watch_updates', 'watchUpdates', { reinject: false });
     flagBind('#memoria_split_injection', 'splitInjection');
+    flagBind('#memoria_skip_card_people', 'skipCardPeople');
+    $('#memoria_shelves').on('change', 'input[data-shelf]', function () {
+        const st = getSettings();
+        const off = new Set(Array.isArray(st.ledgerOff) ? st.ledgerOff : []);
+        if ($(this).prop('checked')) off.delete(this.dataset.shelf); else off.add(this.dataset.shelf);
+        st.ledgerOff = LEDGER_SHELVES.map(x => x.key).filter(k => off.has(k));
+        saveSettingsDebounced();
+        reinjectNow();
+    });
     flagBind('#memoria_style_guard', 'styleGuard');
     flagBind('#memoria_recall_quotes', 'recallQuotes');
     for (const [id, key] of [['present_now', 'presentNow'], ['address_terms', 'addressTerms'], ['due_dates', 'dueDates'], ['guard_secrets', 'guardSecrets'], ['skip_ooc', 'skipOoc'], ['check_confirm', 'checkConfirm'], ['wait_typing', 'waitTyping'], ['forget_hidden', 'forgetHidden']]) flagBind(`#memoria_${id}`, key);
