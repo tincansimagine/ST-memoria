@@ -44,7 +44,7 @@ import { NARRATOR_PERSPECTIVE, isSharedPerspective, hasChatPerspective, resolveP
 import { showArchiveLibrary } from './library-ui.mjs';
 import * as Ties from './ties-engine.mjs';
 import { yeonHtml, yeonView, tiePickerHtml, typeChipsHtml, typeName, clampZoom } from './yeon-view.mjs';
-import { withDeadline, parsePhraseList, stripPhrases, hasPhrase, collectEchoPhrases, wordStem, looseStem, pickBundleValues, resolveBundleName, switchBundle, saveBundle, deleteBundle, renameBundle, exportBundle, parseBundleFile, diffStableEntries, shouldRefreeze, createActivityLog, findRivalExtensions, splitClosedLine, sleepStaleThreads, pickPledges, stripOpenLines, THREAD_KINDS, recallRest, pushRecallHistory, isEndedValue, ungroundedFigures, roughTokens, tallyUsage, usageTotals, groundedIn, soundsHedged, noteThreadSightings, threadTouched, rareQueryWords, findConflicts, seemsRefusal, looksBlocked, strayHidden, pickTranscript, transcriptTerms, crossScriptPairs, crossScriptSame, pickPledgesToCheck, ensembleLabel, firstOf, listOf, joinValue, clampScore, splitPair, jsonRepairVariants, normalizeRecordLabels, BOND_KINDS, bondKindOf, summaryHoles, spanWindows, adjoiningRuns, nestedArcSplits, TIC_TYPES, readTicPicks, keptMilestones, sameTrait, mergeTraits, startsWithFieldLabel, looksLikeAlias, looksLikeAge, storyOnly, endsMidSentence, mergeLoss, sameText, cardVoicesMany, contentWords, verbStems, conceptTags, wordsOf, jaStems, cjkStop, enStems, enStop, koCommon, isNoSpaceCjk, toSimp, isStopWord, evalKoCue, setSimpMode, adnominalStems, bookendOrder, hanCanon, extractFuriganaForms, phoneticKey } from './craft-engine.mjs';
+import { withDeadline, parsePhraseList, stripPhrases, hasPhrase, collectEchoPhrases, wordStem, looseStem, pickBundleValues, resolveBundleName, switchBundle, saveBundle, deleteBundle, renameBundle, exportBundle, parseBundleFile, diffStableEntries, shouldRefreeze, createActivityLog, findRivalExtensions, splitClosedLine, sleepStaleThreads, pickPledges, stripOpenLines, THREAD_KINDS, recallRest, pushRecallHistory, isEndedValue, ungroundedFigures, roughTokens, tallyUsage, usageTotals, groundedIn, soundsHedged, noteThreadSightings, threadTouched, rareQueryWords, findConflicts, seemsRefusal, looksBlocked, strayHidden, pickTranscript, transcriptTerms, crossScriptPairs, crossScriptSame, pickPledgesToCheck, ensembleLabel, firstOf, listOf, joinValue, clampScore, splitPair, jsonRepairVariants, normalizeRecordLabels, BOND_KINDS, bondKindOf, summaryHoles, spanWindows, adjoiningRuns, nestedArcSplits, koNumberForms, TIC_TYPES, readTicPicks, keptMilestones, sameTrait, mergeTraits, startsWithFieldLabel, looksLikeAlias, looksLikeAge, storyOnly, endsMidSentence, mergeLoss, sameText, cardVoicesMany, contentWords, verbStems, conceptTags, wordsOf, jaStems, cjkStop, enStems, enStop, koCommon, isNoSpaceCjk, toSimp, isStopWord, evalKoCue, setSimpMode, adnominalStems, bookendOrder, hanCanon, extractFuriganaForms, phoneticKey } from './craft-engine.mjs';
 import { isOocText, looksOocReply, attributeQuote, addressTermsIn, tallyAddress, pickAddressLines, personNowLine, detectSpeechShift, speechRegistersIn } from './stage-engine.mjs';
 import { parseStoryDate, storyDatesOf, isIsoDate, trackerText, trackerLineOf, pickBeats, beatLines, veilLeaks } from './calendar-engine.mjs';
 import { peopleList, matchPerson, personPage, nameSuggestions, planMerge, pairKey, WIPE_KINDS, wipeCounts, NOW_ORDER, strayPeople, mentions } from './people-engine.mjs';
@@ -7976,6 +7976,11 @@ function centeredCos(C, q, m, v) {
 const genericGate = (cc) => (cc == null ? 1 : cc <= 0 ? 0.4 : cc >= 0.1 ? 1 : 0.4 + 6 * cc);
 
 async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
+    // 아직 원문으로 보이는 기억인가 — 장부에는 싣지 않는다 (buildPacketSections 와 같은 잣대)
+    const seenFrom = visibleFrom();
+    const stillSeen = (m) => !m.pinned && ((getStore().turnCounter - (m.turnIndex || 0)) <= 1 || (Number.isInteger(Number(m.mesId)) && Number(m.mesId) >= seenFrom && chat[Number(m.mesId)] && !chat[Number(m.mesId)].is_system));
+    // 한글로 친 수("오백만 원")는 기록에 적힌 꼴("500만")도 함께 찾는다
+    { const nums = koNumberForms(queryText); if (nums.length) queryText = `${queryText} ${nums.join(' ')}`; }
     const settings = getSettings();
     const store = getStore();
     const currentTurn = store.turnCounter;
@@ -8099,6 +8104,9 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
         for (const w of here) for (const g of toCharGrams(w)) grams.add(g);
         return { grams, has: (t) => commonNames.has(t) || here.some(w => t.startsWith(w) || w.startsWith(t)) };
     })();
+    // 장면 글과 닿았는지 볼 때, 이 서고에 흔한 낱말은 세지 않는다 — 둘이 한집에서 지내는 이야기에서는 "소파 · 무릎 · 방문 · 목소리"가 기억 수십 개에 나와,
+    // 직전 답에 그런 낱말 둘만 있어도 "응." 한마디에 옛 장면 서넛이 딸려 왔다. 서고의 스무 개 중 하나 넘게 나오는 낱말은 그 이야기의 배경이지 단서가 아니다
+    const tailSkip = { grams: commonNames.grams, has: (t) => commonNames.has(t) || (lexW.wordDf.get(t) || 0) > Math.max(3, Math.floor(lexW.n * 0.05)) };
     const knownNames = [name1, name2, ...(store.characters || []).flatMap(c => [c.name, ...(c.aliases || [])])]
         .map(n => String(n || '').toLowerCase()).filter(n => n.length >= 2);
     let coolBefore = chat.length - 1;
@@ -8160,7 +8168,9 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
     const whyQuery = /(?:왜|어쩌다|이유|까닭|때문|무슨\s*일|why|how come|what caused|reason|なぜ|なんで|どうして|为什么|为何)/i.test(queryLower);
     const allNames = [...new Set([name1, name2, ...(store.characters || []).flatMap(c => [c.name, ...(c.aliases || [])])].map(n => String(n || '').toLowerCase()).filter(Boolean).flatMap(n => [n, toSimp(n)]))];
     const isNameBit = (w) => { const st = looseStem(w); return allNames.some(n => n.includes(st) || n.includes(w)); };
-    const rareWords = rareQueryWords(queryText, [...indexLower.values()]).filter(r => (lexW.wordDf.get(r.word) || 0) <= Math.max(2, lexW.n * 0.02) && !isNameBit(r.word) && !isTemporalMeta(r.word) && !verbStems(r.word).length && !koCommon(r.word) && !ONE_SYL_VERB_FORM.test(r.word) && !BROAD_CUE.has(r.word) && !BROAD_CUE.has(looseStem(r.word)));
+    const rareWords = rareQueryWords(queryText, [...indexLower.values()]).filter(r => (lexW.wordDf.get(r.word) || 0) <= Math.max(2, lexW.n * 0.02) && !isNameBit(r.word) && !isTemporalMeta(r.word) && !verbStems(r.word).length && !koCommon(r.word) && !ONE_SYL_VERB_FORM.test(r.word) && !BROAD_CUE.has(r.word) && !BROAD_CUE.has(looseStem(r.word))
+        // 한 글자 이름씨에 조사가 붙은 말("문을 · 손이")은 글자 조각으로 세면 딴 낱말("방문을 · 양손이")에 걸린다 — 한 글자 이름씨는 아래에서 따로, 더 엄하게 센다
+        && !(/^[가-힣]{2}$/.test(r.word) && [...looseStem(r.word)].length === 1));
     // 서고에 드문 말로 무언가를 콕 집어 물었으면("나침반 어디 뒀더라") 그 물음이 앞선다 — 장면을 닮은 흔한 기억이 끼어들지 않게
     // 낱말 축의 무게: 그 채팅에서 드문 낱말 · 조각일수록 무겁다 (서고 기억과 채팅 원문으로 센다)
     const qStems = stemSet(lexQueryText);
@@ -8407,7 +8417,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
         const saidSomething = () => lexContentHit(lexW, m.id, qLex, saidSkip);
         const whoHit = entityHit && !selfOnly && (matchedEntities.some(rareWho) || saidSomething());
         const hereHit = presenceHit && ((m.entities || []).some(e => presentEntities.has(keyOfEntity(e)) && !everywhere(e)) || saidSomething());
-        const tLexHit = Boolean(tLex && lex >= 0.05 && lexContentHit(lexW, m.id, tLex, commonNames, everywhereOn ? 2 : 1));
+        const tLexHit = Boolean(tLex && lex >= 0.05 && lexContentHit(lexW, m.id, tLex, everywhereOn ? tailSkip : commonNames, everywhereOn ? 2 : 1));
         const hasSignal = (lex >= 0.035 && (namedHere || (wordHits >= 2 && lexContentHit(lexW, m.id, qLex, saidSkip)))) || tLexHit || whoHit || hintSure || rareSure || conceptSure;
         if (!hasSignal && !(hereHit && cos >= settings.minCosine * 0.5)) {
             if (!hasSemantic) continue;
@@ -8662,7 +8672,8 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
     }
     // 어렴풋이 걸린 기억에서는 건너가지 않는다 — 건너간 기억까지 줄줄이 엉뚱해진다
     if (settings.associativeRecall && (candidates[0]?.score || 0) >= 0.45) {
-        const seeds = candidates.filter(c => c.score >= Math.max(0.18, (candidates[0]?.score || 0) * 0.75)).slice(0, 3);
+        // 아직 원문으로 보이는 기억에서는 건너가지 않는다 — 그 일은 눈앞의 글에 있고, 거기서 낱말 몇 개로 이어진 옛 기억만 장부에 남아 엉뚱해 보인다
+        const seeds = candidates.filter(c => !stillSeen(c.m) && c.score >= Math.max(0.18, (candidates[0]?.score || 0) * 0.75)).slice(0, 3);
         // 먼저 잡힌 기억에서 꼬리표 · 단서 · 요약 속 낱말을 타고 한두 다리 건너 이어진 기억을 함께 싣는다 (같은 앎의 범위 안에서만)
         {
             const graphQueryTokens = new Set([...topicForms, ...qConcepts].filter(t => t && !LEX_FUNC_LOW.has(t) && !isTemporalMeta(t)));
@@ -8701,7 +8712,10 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
         for (const w of x) if (y.has(w)) hit++;
         return hit / (x.size + y.size - hit);
     };
-    while (selected.length < settings.topK && pool.length) {
+    // 아직 원문으로 보이는 기억은 고르기는 하되 자리는 세지 않는다 — 장부에는 어차피 안 실리는데 종류별 자리(셋)를 다 차지해,
+    // 숨겨진 옛 기억이 하나도 못 실렸다 ("오백만 원"에 어제의 일 셋이 뽑히고 정작 송금한 날 · 돌려준 날은 빠지던 것)
+    let taken = 0;
+    while (taken < settings.topK && selected.length < settings.topK * 2 && pool.length) {
         let bestIdx = -1;
         let bestVal = -Infinity;
         for (let i = 0; i < pool.length; i++) {
@@ -8726,6 +8740,8 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
         if (bestIdx < 0) break;
         const picked = pool.splice(bestIdx, 1)[0];
         selected.push(picked);
+        if (stillSeen(picked.m)) continue;
+        taken++;
         kindCount[picked.m.kind] = (kindCount[picked.m.kind] || 0) + 1;
         turnCount[picked.m.turnIndex] = (turnCount[picked.m.turnIndex] || 0) + 1;
     }
@@ -9111,7 +9127,15 @@ function getSceneSnapshot(store) {
     const date = pick(SCENE_DATE_SLOTS);
     const time = pick(SCENE_TIME_SLOTS);
     const present = pick(['present']);
-    const mood = pick(['mood']);
+    // 분위기는 그 장면의 것이다 — 곳 · 날 · 때가 바뀐 뒤에 다시 적히지 않았으면 지난 장면의 분위기다 ("살벌한 긴장감"이 화해한 다음 날 밤까지 실리던 것)
+    let moved = 0, moodRow = null;
+    for (const s of store.entityStates) {
+        if (String(s.entity || '').toLowerCase() !== 'scene') continue;
+        const slot = String(s.slot || '').toLowerCase();
+        if ([...SCENE_LOC_SLOTS, ...SCENE_DATE_SLOTS, ...SCENE_TIME_SLOTS].includes(slot)) moved = Math.max(moved, s.valueTurn ?? s.turnIndex ?? 0);
+        else if (slot === 'mood') moodRow = s;
+    }
+    const mood = moodRow && (moodRow.turnIndex || 0) >= moved ? moodRow.value : null;
     return { location, date, time, present, mood, any: Boolean(location || date || time || present) };
 }
 
@@ -10147,6 +10171,11 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
         const looks = chars.filter(c => c.sceneNow && c.appearance && !c.provisional).map(c => ({ name: c.name, text: c.locked || c.manual ? c.appearance : steadyLooks(c.appearance, c.wearStale) })).filter(x => x.text);
         if (looks.length) lines.push(`(Looks of those in the scene — ${looks.map(c => `${c.name}: ${c.text}`).join(' | ')})`);
     }
+    // "(was: 앞의 값)"은 방금 바뀌었다는 표시다 — 앞의 값이 다른 날 · 한참 전의 것이면 지난 장면의 모습을 도로 싣는 꼴이 된다
+    // (이틀 전 "식탁 모서리에 밀어붙여짐"이 지금 방에 누운 사람 옆에 실리던 것)
+    const dayOfTurn = (t) => parts.storyAges?.dayOf?.get(t);
+    const wasFresh = (s) => s.prev != null && (parts.turnNow || 0) - (s.turnIndex || 0) <= 6
+        && (s.prevTurn == null || ((s.turnIndex || 0) - s.prevTurn <= 6 && (dayOfTurn(s.prevTurn) == null || dayOfTurn(s.prevTurn) === dayOfTurn(s.turnIndex))));
     const allStates = takeLast(parts.states, stateLimit);
     // 장면 인물의 지금 모습은 사람마다 한 줄로 따로 — 나머지만 상태 보드에
     const peopleNow = parts.nowIds?.size ? allStates.filter(s => parts.nowIds.has(s.id)) : [];
@@ -10159,7 +10188,7 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
         for (const s of peopleNow) { const k = entityKey(s.entity); if (!by.has(k)) by.set(k, []); by.get(k).push(s); }
         for (const rows of [...by.values()].sort((a, b) => String(a[0].entity).localeCompare(String(b[0].entity)))) {
             const line = personNowLine(rows[0].entity, rows.map(s => ({ slot: canonSlot(s.slot), value: s.value,
-                note: s.prev != null && (parts.turnNow || 0) - (s.turnIndex || 0) <= 6 ? `(was: ${s.prev})` : '' })));
+                note: wasFresh(s) ? `(was: ${s.prev})` : '' })));
             if (line) lines.push(line);
         }
     }
@@ -10188,7 +10217,7 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
         const persistent = states.filter(s => !isVolatileSlot(s.slot)).sort(byEntity);
         const volatile = states.filter(s => isVolatileSlot(s.slot)).sort(byEntity);
         const fmtState = (s) => {
-            const freshChange = s.prev != null && (parts.turnNow || 0) - (s.turnIndex || 0) <= 6;
+            const freshChange = wasFresh(s);
             const was = freshChange ? ` (was: ${s.prev})` : '';
             // 본문이 "다 나았다"처럼 명시적으로 안 바꿔줬을 뿐, 시간은 계속 흐르고 있다 —
             // 이미 추적 중인 서사시계로 "며칠째 그대로인지" 계산해서 보여주면, 글 쓰는 모델이
@@ -10948,6 +10977,22 @@ function repairNarratedSpeakers(store) {
 }
 
 /** 이미 저장된 인물 카드에서 밀려 적힌 값(다른 이름 · 나이 · 달라진 점)과 겹친 특성을 걷어 낸다 — 잠근 카드와 직접 적은 카드는 건드리지 않는다. 반환: 고친 카드 수 */
+const EDIT_LABEL_RE = /^\s*(?:역할|나이|직업|외모|말투|바탕|별칭|특성|관계|달라진 점|남긴 말)\s*[:：]/;
+/** 편집 창에서 빈 칸이 다음 줄을 삼켜 생긴 값("별칭: 특성: 능청스러움, 단호함 …")을 걷는다 — 직접 고친 카드에만 생기는 것이라 그런 카드도 본다. 반환: 고친 카드 수 */
+function cleanSwallowedFields(store) {
+    let n = 0;
+    for (const c of store.characters || []) {
+        let hit = false;
+        for (const f of ['role', 'age', 'occupation', 'appearance', 'voice', 'core']) if (c[f] && EDIT_LABEL_RE.test(String(c[f]))) { c[f] = null; hit = true; }
+        const at = (c.aliases || []).findIndex(a => EDIT_LABEL_RE.test(String(a)));
+        if (at >= 0) { c.aliases = c.aliases.slice(0, at); hit = true; } // 그 뒤의 것도 삼킨 줄을 쉼표로 쪼갠 조각이다
+        const tr = (c.traits || []).filter(t => !EDIT_LABEL_RE.test(String(t)));
+        if (tr.length !== (c.traits || []).length) { c.traits = tr; hit = true; }
+        if (hit) n++;
+    }
+    return n;
+}
+
 function cleanCastFields(store) {
     let n = 0;
     for (const c of store.characters || []) {
@@ -11109,6 +11154,12 @@ function reconcileWithChat({ keepFutureMes = false } = {}) {
         store.castRev = 2;
         changed = true;
         if (cleaned) logActivity('update', `인물 카드 ${cleaned}장에서 겹친 특성 · 밀려 적힌 칸을 정리했어요`);
+    }
+    if ((store.castRev || 0) < 3) {
+        const cleaned = cleanSwallowedFields(store);
+        store.castRev = 3;
+        changed = true;
+        if (cleaned) logActivity('update', `인물 카드 ${cleaned}장에서 편집할 때 다른 칸의 글이 잘못 들어간 값을 걷어 냈어요`);
     }
     // 채팅 끝보다 뒤의 답을 읽어 둔 사서의 답은 다시 쓸 일이 없다 (분기 · 되감기로 잘린 뒤)
     if (!keepFutureMes && Array.isArray(store.recCache) && store.recCache.length) {
@@ -11734,7 +11785,7 @@ function buildStoryBible() {
 
     if (store.worldRules.length) {
         md.push('\n## 캐논 (세계 설정)');
-        for (const r of store.worldRules) md.push(`- **${r.key}** = ${r.value} _(${r.scope}${r.scopeName ? `:${r.scopeName}` : ''})_`);
+        for (const r of store.worldRules) md.push(`- **${r.key}** = ${r.value} _(${r.scope}${r.scopeName ? `:${r.scopeName}` : ''}${r.expired != null ? ' · 지나감' : ''})_`);
     }
 
     const activeLocks = store.locks.filter(l => l.status === 'active');
@@ -12478,7 +12529,8 @@ function applyCharacterEdit(c, text) {
 
 function parseCharacterEditText(text) {
     const get = (label, max = 200) => {
-        const m = String(text).match(new RegExp(`^${label}\\s*[:：]\\s*(.*)$`, 'm'));
+        // 빈칸은 줄 안에서만 넘긴다 — \s 는 줄바꿈까지 넘어가서, 비워 둔 칸("별칭: ")이 다음 줄("특성: 능청스러움, …")을 통째로 제 값으로 삼켰다
+        const m = String(text).match(new RegExp(`^${label}[ \\t]*[:：][ \\t]*(.*)$`, 'm'));
         return m ? cleanStr(m[1], max) : '';
     };
     const pieces = (label, max) => get(label, 1200).split(/\s+\/\s+|\s*\/\s*$/).map(t => cleanStr(t, max)).filter(Boolean);

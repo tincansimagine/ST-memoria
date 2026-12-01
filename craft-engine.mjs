@@ -1814,6 +1814,36 @@ export function summaryHoles({ turnIndexes = [], spans = [], coveredTurn = 0, vo
 }
 
 /**
+ * 한글로 적은 수를 기록에 적히는 꼴로 — "오백만 원" → "500만", "삼천오백" → "3500", "이십 명" → "20".
+ * 사서는 수를 숫자로 적는데("500만 원을 송금") 대사는 한글로 친다. 낱말이 달라 그 기억을 찾지 못했다.
+ * 헷갈리는 말("이만 · 천만에 · 백일")을 피하려고, 만 · 억이 든 세 글자 이상이거나 바로 뒤에 세는 말이 올 때만 바꾼다.
+ */
+const KO_DIGIT = { 일: 1, 이: 2, 삼: 3, 사: 4, 오: 5, 육: 6, 칠: 7, 팔: 8, 구: 9 };
+const KO_UNIT = { 십: 10, 백: 100, 천: 1000 };
+function koBelowMan(s) {
+    let total = 0, cur = 0;
+    for (const ch of s) {
+        if (ch in KO_DIGIT) { if (cur) return null; cur = KO_DIGIT[ch]; }
+        else if (ch in KO_UNIT) { total += (cur || 1) * KO_UNIT[ch]; cur = 0; }
+        else return null;
+    }
+    return total + cur;
+}
+export function koNumberForms(text) {
+    const out = [];
+    const re = /([일이삼사오육칠팔구십백천]+)(만|억)?\s?(원|명|살|개|번|년|달러|평|층|시간|분|퍼센트|프로)?/g;
+    for (const m of String(text || '').matchAll(re)) {
+        const [, low, big, counter] = m;
+        if (![...low].some(ch => ch in KO_UNIT)) continue; // 자릿수 말이 하나는 있어야 수다 ("이 · 오"는 다른 말이다)
+        if (!(counter || (big && [...low].length >= 2))) continue;
+        const n = koBelowMan(low);
+        if (!n) continue;
+        out.push(`${n}${big || ''}`);
+    }
+    return [...new Set(out)];
+}
+
+/**
  * 요약 줄(fromTurn 순)을 "이어진 것끼리" 나눈다 — 이웃한 두 줄 사이에 기록된 턴이 끼어 있으면 거기서 끊는다.
  * 연대기 목록에서는 이웃이어도 그 사이 구간이 아직 묶음 요약으로 남아 있을 수 있다. 그런 둘을 합치면
  * 합친 글(t1–t48)이 사이 구간(t17–t32)을 건너뛴 채 그 범위를 덮고, 나중에 사이 구간이 따로 연대기가 되어 시간 순서가 뒤집힌다.
