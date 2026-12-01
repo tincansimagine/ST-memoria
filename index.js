@@ -2522,12 +2522,26 @@ function lexPieces(text) {
     // 낱말 하나에서 나온 꼴들("불렀다 · 불러 · 부르")을 한 묶음으로 — 길이를 잴 때 활용형이 많은 글이 길게 잡히지 않게
     const groups = [...new Set(raw)].map(w => [...stemSet('', [w])]);
     for (const c of conceptTags(words)) { words.add(c); groups.push([c]); } // 개념 묶음 ("싸웠다 ↔ 다투었다") — 낱말 축에만
+    // 붙여 쓴 말과 띄어 쓴 말을 잇는다 ("생일선물" ↔ "생일 선물", "비밀번호" ↔ "비밀 번호") — 이웃한 두 이름씨를 붙인 꼴과, 네 글자 넘는 한 낱말을 같은 조각으로
+    const hangul = /^[가-힣]+$/, plain = (w) => hangul.test(w) && !koCommon(w) && !LEX_FUNC_LOW.has(w);
+    for (let i = 0; i < raw.length; i++) {
+        const a = raw[i];
+        if (!hangul.test(a)) continue;
+        const one = looseStem(a), n1 = [...one].length;
+        if (n1 >= 4 && n1 <= 6 && plain(one)) { const j = `~j:${one}`; if (!words.has(j)) { words.add(j); groups.push([j]); } }
+        const b = raw[i + 1];
+        if (!b || !hangul.test(b) || looseStem(a) !== a || [...a].length < 2 || [...a].length > 3 || !plain(a)) continue;
+        const tail = looseStem(b), n2 = [...tail].length;
+        if (n2 < 2 || n2 > 3 || !plain(tail) || verbStems(b).length) continue;
+        const j = `~j:${a}${tail}`;
+        if (!words.has(j)) { words.add(j); groups.push([j]); }
+    }
     return { words, groups, raw: new Set(raw), grams: toCharGrams(text), tris: wordTrigrams(text, raw) };
 }
 /** 기능어 · 시간 지시어 · 존재/보조 용언 줄기는 채팅에서 우연히 df가 낮아도 내용 낱말을 이기지 못하게 무게를 낮춘다 */
 const LEX_FUNC_LOW = new Set(['있', '없', '하', '되', '있다', '있어', '있었', '있었다', '있었어', '있는', '있던', '있고', '있을', '있지', '없다', '없어', '없었', '없었어', '없는', '없던', '없고', '없을', '했다', '한다', '하는', '하고', '됐다', '된다', '지금', '현재', '요즘', '처음', '초반', '예전', '옛날', '최근', '방금', '아까', '직전', '직후', '원래', '어디', '언제', '누구', '누가', '무엇', '무슨', '어떻게', '어떤', '정말', '진짜', '그냥', '다시', '아주', '매우', '너무', '조금', '잠시', '바로', '이제', '아직', '이미', '그래', '알겠어', '잠깐만', 'now', 'currently', 'first', 'originally', 'recently', 'latest', 'where', 'when', 'what', 'who', 'why', 'how']);
 /** 개념 묶음 조각은 낱말 그대로 맞은 것을 넘지 못하게, 기능/시간 지시어는 내용 낱말을 덮지 못하게 무게를 조절한다 */
-const lexTermWeight = (t) => (t.startsWith('~c:') ? 0.65 : t.startsWith('~h:') ? 0.65 : t.startsWith('~p:') ? 0.42 : LEX_FUNC_LOW.has(t) || koCommon(t) ? 0.15 : enStop(t) ? 0.08 : 1);
+const lexTermWeight = (t) => (t.startsWith('~j:') ? 0.5 : t.startsWith('~c:') ? 0.65 : t.startsWith('~h:') ? 0.65 : t.startsWith('~p:') ? 0.42 : LEX_FUNC_LOW.has(t) || koCommon(t) ? 0.15 : enStop(t) ? 0.08 : 1);
 
 /** 낱말 축의 낱말들 — 낱말 그대로와, 끝의 조사 · '-야 · -이랑'을 뗀 꼴, 한·중·일 한자 기준 키(~h:), 외래어/오타 음운 키(~p:)를 함께 넣는다 */
 function stemSet(text, pre = null) {
@@ -2695,10 +2709,11 @@ function lexContentHit(L, id, q, skip = null, min = 1) {
     // min: 서로 다른 낱말이 몇 개 닿아야 하나 — 같은 낱말의 다른 꼴("식탁 · 식탁에서")은 하나로 센다
     const seen = new Set();
     for (const t of q.stems) {
-        if (t.startsWith('~p:') || !d.words.has(t) || lexTermWeight(t) < 0.4 || skip?.has(t)) continue;
+        if (t.startsWith('~p:') || t.startsWith('~j:') || !d.words.has(t) || lexTermWeight(t) < 0.4 || skip?.has(t)) continue;
         const n = [...t].length;
         if (!(t.startsWith('~') || (/^[a-z0-9]+$/.test(t) ? n >= 3 : /\p{Script=Han}/u.test(t) ? true : /^[\p{Script=Hiragana}\p{Script=Katakana}ー]+$/u.test(t) ? n >= 3 : n >= 2))) continue;
-        seen.add(t.startsWith('~') ? t : [...t].slice(0, 2).join(''));
+        // 영어는 앞 네 글자로 묶는다 — 두 글자로 묶으면 딴 낱말(contract · coffee)이 하나로 세어진다
+        seen.add(t.startsWith('~') ? t : /^[a-z0-9]+$/.test(t) ? t.slice(0, 4) : [...t].slice(0, 2).join(''));
         if (seen.size >= min) return true;
     }
     if (min > 1) return false;
