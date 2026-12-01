@@ -13576,8 +13576,8 @@ Return one JSON object and nothing else:
 
 /** 최근 AI 답변 40개에서 여러 답변에 되풀이된 표현을 찾아, 고른 것을 삼갈 표현에 넣는다 */
 /**
- * 요약이 새로 적힐 때, 최근 답변 여러 개에 되풀이된 표현이 새로 보이면 한 번 알린다 — 모델을 부르지 않고 센다.
- * 알린 표현은 다시 알리지 않는다. 삼갈 표현에 넣을지는 알림을 눌러 연 창에서 직접 고른다 (인물의 말투일 수 있어 알아서 넣지 않는다).
+ * 요약이 새로 적힐 때, 최근 답변 여러 개에 되풀이된 표현이 새로 보이면 사서 일지에 한 번 적는다 — 모델을 부르지 않고 센다.
+ * 적은 표현은 다시 적지 않는다. 삼갈 표현에 넣을지는 「되풀이 표현 찾기」 창에서 직접 고른다 (인물의 말투일 수 있어 알아서 넣지 않는다).
  */
 function nudgeEchoes(store) {
     const replies = [];
@@ -13595,7 +13595,7 @@ function nudgeEchoes(store) {
     store.echoSeen = [...(store.echoSeen || []), ...found.map(f => f.phrase)].slice(-80);
     persistStore();
     logActivity('summary', `되풀이되는 표현 ${found.length}개: ${found.slice(0, 3).map(f => `「${f.phrase}」`).join(' ')}`);
-    if (typeof toastr !== 'undefined') toastr.info(`최근 답변에 되풀이되는 표현이 있어요: ${found.slice(0, 3).map(f => `「${cleanStr(f.phrase, 24)}」`).join(' ')}${found.length > 3 ? ` 외 ${found.length - 3}개` : ''} — 눌러서 살펴보기`, 'Memoria', { timeOut: 12000, onclick: () => openEchoFinder() });
+    // 알림은 띄우지 않는다 — 답을 읽는 중에 뜨면 거슬린다. 사서 일지에만 남기고, 「되풀이 표현 찾기」를 열면 볼 수 있다
     return found.length;
 }
 
