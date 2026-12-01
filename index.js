@@ -343,10 +343,11 @@ const DEFAULT_SETTINGS = Object.freeze({
     authorizeCharPrivate: true,
     defaultPerspective: null, // 첫 실제 채팅의 기존 선택을 한 번 이어받은 뒤 계정 공통값으로 유지
     summaryLanguage: 'auto',  // auto | ko | en | ja | zh | hybrid
-    autoHide: true,           // 요약이 커버한 옛 메시지를 채팅에서 숨겨 토큰 절약 (기록되고 요약된 것만 · 최근 40턴은 늘 보임)
+    autoHide: true,           // 요약이 커버한 옛 메시지를 채팅에서 숨겨 토큰 절약 (기록되고 요약된 것만 · 최근 20턴은 늘 보임)
     preserveRecent: 6,        // 자동 숨김 시 항상 남길 최근 메시지 수 (아래 단계와 상관없이 이만큼은 늘 보인다)
-    keepTurns: 40,            // 자동 숨김 — 최근 답변은 늘 이만큼 원문으로 보이게 두고,
-    hideUnit: 20,             //   그보다 오래된 답변은 이 수만큼씩 묶어서 숨긴다 (보이는 답변이 40~59개 사이를 오간다)
+    hideRev: 2,
+    keepTurns: 20,            // 자동 숨김 — 최근 답변은 늘 이만큼 원문으로 보이게 두고,
+    hideUnit: 20,             //   그보다 오래된 답변은 이 수만큼씩 묶어서 숨긴다 (보이는 답변이 20~39개 사이를 오간다)
     characterTracking: true,  // 인물 도감 자동 기록
     lockEditedCharacters: true, // 사용자가 직접 고친 인물 카드는 자동으로 프로필 잠금
     eventTracking: false,     // 이벤트 연표 자동 기록 (결정적 전환점만)
@@ -453,6 +454,12 @@ function getSettings() {
         if (!held || typeof held !== 'object' || !('recallCooldown' in held)) continue;
         if (held.recallCooldown === false) held.recallRest = false;
         delete held.recallCooldown;
+    }
+    // 자동 숨김 기본값이 40·20에서 20·20으로 줄었다 — 예전 기본값 그대로 쓰던 사람만 따라 옮긴다 (직접 바꾼 값은 그대로)
+    for (const held of [s, s.bundleBase, ...Object.values(s.bundles || {})]) {
+        if (!held || typeof held !== 'object' || held.hideRev === 2) continue;
+        if (held.keepTurns === 40 && held.hideUnit === 20) held.keepTurns = 20;
+        held.hideRev = 2;
     }
     // 얕은 기본값 보충 (업데이트로 새 키가 생겨도 안전)
     for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
@@ -7739,7 +7746,7 @@ async function maybeConsolidate(store) {
 /**
  * 자동 숨김이 숨길 마지막 메시지 번호 (-1 = 숨길 것 없음).
  * 요약이 다룬 것을 다 숨기지 않는다 — 최근 keepTurns개 답변은 늘 원문으로 두고, 그보다 오래된 답변을 hideUnit개씩 묶어서 숨긴다
- * (기본 40·20: 60턴이면 20턴, 80턴이면 40턴을 숨겨 보이는 답변이 40~59개 사이를 오간다. 답변마다 숨김이 바뀌지 않아 프롬프트 캐시도 덜 깨진다).
+ * (기본 20·20: 40턴이면 20턴, 60턴이면 40턴을 숨겨 보이는 답변이 20~39개 사이를 오간다. 답변마다 숨김이 바뀌지 않아 프롬프트 캐시도 덜 깨진다).
  * 요약이 다 덮은 메시지를 전부 숨기면 모델이 최근 몇 개와 요약에만 기대게 되고, 요약이 흔들리면(다시 색인했을 때처럼) 이야기를 통째로 잃는다.
  * 요약이 아직 다루지 않은 것과 최근 preserveRecent개 메시지는 숨기지 않는다.
  */
@@ -7749,7 +7756,7 @@ function autoHideEnd(store = getStore()) {
     if (covered < 0) return -1;
     const replies = [];
     chat.forEach((m, i) => { if (m && !m.is_user && !isSideMessage(m) && (!m.is_system || m.extra?.memoria_hidden)) replies.push(i); });
-    const keep = Math.max(1, Math.round(Number(settings.keepTurns) || 40));
+    const keep = Math.max(1, Math.round(Number(settings.keepTurns) || 20));
     const unit = Math.max(1, Math.round(Number(settings.hideUnit) || 20));
     const hideTurns = replies.length > keep ? Math.floor((replies.length - keep) / unit) * unit : 0;
     if (!hideTurns) return -1;
@@ -13495,7 +13502,7 @@ function renderSettingsPanel() {
     $('#memoria_summary_language').val(s.summaryLanguage || 'auto');
     $('#memoria_summary_context').val(s.summaryContextCount);
     $('#memoria_preserve_recent').val(s.preserveRecent);
-    $('#memoria_keep_turns').val(s.keepTurns ?? 40);
+    $('#memoria_keep_turns').val(s.keepTurns ?? 20);
     $('#memoria_hide_unit').val(s.hideUnit ?? 20);
     $('#memoria_depth').val(s.injectDepth);
     $('#memoria_record_delay').val(s.recordDelay ?? 0);
