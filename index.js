@@ -6827,6 +6827,8 @@ function digestTag(t) {
 }
 
 const RECALL_KEEP_RATIO = 0.5;
+// 옛일을 짚는 말씨 — "했던 · 줬었는데 · 그랬잖아 · 아직도 · 생각나". 눈앞의 것을 말한 낱말이라도 이런 말이면 옛 장면을 찾는 것이다
+const SAID_BEFORE_RE = /기억|그때|그날|예전|옛날|처음|지난번|저번|전에|아직도|생각[나난날]|잊[었지을어]|[았었였했]던|[가-힣]던\s|[았었였했]었|[았었였했]잖|[았었였했]는데|ㅆ던|ㅆ잖/;
 // 어느 장면에서나 흔히 나오는 넓은 범주·일상 낱말 — 인물 일치 없이 혼자서는 기억을 콕 집는 신호(ownCue · rareWords)로 치지 않는다
 const BROAD_CUE = new Set([
     '음식', '식사', '음료', '간식', '날씨', '기분', '얼굴', '머리', '모습', '사이', '관계', '시간', '아침', '점심', '저녁', '오후', '일상', '건강', '대화', '이야기', '생각', '마음', '사람', '외출', '휴식', '가게', '거리', '집', '방', '옷', '몸', '손', '눈', '일', '직장', '돈', '물', '밤', '오늘', '어제', '내일', '요즘', '처음', '예전', '고마워', '미안해', '안녕',
@@ -8058,6 +8060,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
     // 그런 사람의 이름은 낱말로 겹쳐도 내용이 닿은 것이 아니다 (장면 글에 이름이 있다는 것만으로 "어휘 일치"가 되던 것)
     // 둘이서 하는 긴 이야기에서는 장면 글의 낱말 하나("식탁")만 겹쳐도 그 자리의 옛 장면이 답마다 떠오른다 — 그런 서고에서는 장면 글과 낱말 둘이 닿아야 한다
     const everywhereOn = (store.characters || []).some(c => !c.disabled && everywhere(c.name));
+    const everywhereKey = (k) => active.length >= 20 && (whoDf.get(k) || 0) / active.length > 0.4;
     const commonNames = { words: new Set(), grams: new Set(), has(t) { if (this.words.has(t)) return true; for (const w of this.words) if ([...w].length >= 2 && t.startsWith(w)) return true; return false; } };
     for (const c of store.characters || []) {
         if (c.disabled || !everywhere(c.name)) continue;
@@ -8068,6 +8071,17 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
             for (const g of toCharGrams(low)) commonNames.grams.add(g);
         }
     }
+    // 눈앞의 것을 말한 낱말: 묻는 말도 옛일을 짚는 말도 아닌데, 내 말의 낱말이 바로 앞 장면 글에 있으면("식탁 의자를 빼고 앉는다" · "머리 다 말랐어")
+    // 지금 눈앞의 그것을 말한 것이다 — 그 낱말 하나로 같은 낱말이 든 옛 장면이 딸려 오지 않게, 내용이 닿았는지 볼 때 뺀다 (둘이서 하는 긴 이야기에서만)
+    const saidSkip = (() => {
+        const stage = String(sceneText || '').toLowerCase();
+        if (!everywhereOn || !stage || pastQuery || /[?？]/.test(queryLower) || SAID_BEFORE_RE.test(queryLower)) return commonNames;
+        const here = [...wordsOf(queryLower)].map(looseStem).filter(w => [...w].length >= 2 && stage.includes(w));
+        if (!here.length) return commonNames;
+        const grams = new Set(commonNames.grams);
+        for (const w of here) for (const g of toCharGrams(w)) grams.add(g);
+        return { grams, has: (t) => commonNames.has(t) || here.some(w => t.startsWith(w) || w.startsWith(t)) };
+    })();
     const knownNames = [name1, name2, ...(store.characters || []).flatMap(c => [c.name, ...(c.aliases || [])])]
         .map(n => String(n || '').toLowerCase()).filter(n => n.length >= 2);
     let coolBefore = chat.length - 1;
@@ -8104,9 +8118,13 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
     // 얽힌 기억이 지금 관련 있을 사전확률이 높다.
     const presenceText = `${queryText}\n${(recentUserTexts || []).join('\n')}\n${sceneText}`.toLowerCase();
     const presentEntities = new Set();
+    // 내 말을 뺀 장면 글(직전 답 · 최근 입력)에 나온 사람 — 내 말에만 이름이 나온 사람은 자리에 없는 사람이다
+    const stageText = `${(recentUserTexts || []).join('\n')}\n${sceneText}`.toLowerCase();
+    const onStageKeys = new Set();
     for (const c of store.characters || []) {
         if (c.disabled) continue;
         if (cardNamedIn(presenceText, c)) presentEntities.add(entityKey(c.name));
+        if (cardNamedIn(stageText, c)) onStageKeys.add(keyOfEntity(c.name));
     }
 
     // 드문 낱말: 입력의 낱말 가운데 서고 전체에서 몇 기억에만 나오는 것 — 그 기억을 가리키는 강한 단서
@@ -8143,7 +8161,9 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
     // 한자 한 글자 이름씨도 같다 — 일본어 · 중국어 겹낱말은 뒤 글자가 머리다 ("船" ↔ "帆船", "伞" ↔ "雨伞")
     // 드문 낱말로 이미 센 한 글자는 다시 세지 않는다 (일본어 · 중국어는 한 글자 한자도 내용 낱말이라 두 번 더해졌다). 때 · 크기 같은 흔한 한자는 빼고
     const rareWordSet = new Set(rareWords.map(r => r.word));
-    const oneCharQuery = [...queryTokens].filter(w => [...w].length <= 2 && !ONE_SYL_VERB_FORM.test(w)).map(looseStem).filter(w => ((/^[가-힣]$/.test(w) && !ONE_CHAR_SKIP.has(w) && !ONE_CHAR_VERB.has(w)) || (/^\p{Script=Han}$/u.test(w) && !cjkStop(w) && !CJK_ONE_CHAR_SKIP.has(w)))
+    // 부르는 말("형 · 님")은 내용이 아니다 — "잘 자, 형."에 「형」이라는 글자가 적힌 기억이 딸려 오던 것. 관계선에 적힌 한 글자 호칭도 같다
+    const callWords = new Set(['형', '님', '씨', '쌤', '놈', ...(store.bonds || []).flatMap(b => (b.log || []).flatMap(x => String(x.calls || '').split(/[\/,，·;\s]+/))).map(x => x.replace(/["'“”‘’()（）]/g, '').trim()).filter(x => [...x].length === 1)]);
+    const oneCharQuery = [...queryTokens].filter(w => [...w].length <= 2 && !ONE_SYL_VERB_FORM.test(w)).map(looseStem).filter(w => ((/^[가-힣]$/.test(w) && !ONE_CHAR_SKIP.has(w) && !ONE_CHAR_VERB.has(w) && !callWords.has(w)) || (/^\p{Script=Han}$/u.test(w) && !cjkStop(w) && !CJK_ONE_CHAR_SKIP.has(w)))
         && !isNameBit(w) && !rareWordSet.has(w));
     for (const ch of new Set(oneCharQuery)) {
         const han = /^\p{Script=Han}$/u.test(ch), script = han ? /^\p{Script=Han}+$/u : /^[가-힣]+$/;
@@ -8367,11 +8387,11 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
         // 사람이 맞았다는 것이 단서가 되는가 — 어디에나 나오는 사람을 호칭("형")으로 불렀거나 그 사람이 장면에 있다는 것만으로는 서고 전체가 걸린다.
         // 그럴 때는 내 말의 낱말이 하나라도 그 기억에 닿아야 한다. 이름을 직접 적었으면(다른 표기 · 흔들린 철자 포함) 그 사람을 찾는 것이다
         const rareWho = (e) => !everywhere(e) || namedKeys.has(keyOfEntity(e)) || queryLower.includes(String(e).toLowerCase());
-        const saidSomething = () => lexContentHit(lexW, m.id, qLex, commonNames);
+        const saidSomething = () => lexContentHit(lexW, m.id, qLex, saidSkip);
         const whoHit = entityHit && !selfOnly && (matchedEntities.some(rareWho) || saidSomething());
         const hereHit = presenceHit && ((m.entities || []).some(e => presentEntities.has(keyOfEntity(e)) && !everywhere(e)) || saidSomething());
         const tLexHit = Boolean(tLex && lex >= 0.05 && lexContentHit(lexW, m.id, tLex, commonNames, everywhereOn ? 2 : 1));
-        const hasSignal = (lex >= 0.035 && (namedHere || (wordHits >= 2 && lexContentHit(lexW, m.id, qLex, commonNames)))) || tLexHit || whoHit || hintSure || rareSure || conceptSure;
+        const hasSignal = (lex >= 0.035 && (namedHere || (wordHits >= 2 && lexContentHit(lexW, m.id, qLex, saidSkip)))) || tLexHit || whoHit || hintSure || rareSure || conceptSure;
         if (!hasSignal && !(hereHit && cos >= settings.minCosine * 0.5)) {
             if (!hasSemantic) continue;
             if (cos < settings.minCosine) continue;
@@ -8452,7 +8472,10 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
             const c = candidates[i];
             if (!c.nameOnlyRisk) continue;
             // 단서가 아직 안 붙은 옛 기억은 낱말로 찾을 길이 없다 — 내용이 있는 말일 때는 예전처럼 이름만 겹쳐도 남긴다 (단서가 붙으면 이 길은 닫힌다)
-            const keep = allowNameOnlyFallback || c.situationalLasting || (!c.m.cueRev && !isCasualChat && (asks || substance >= 1));
+            // 어디에나 나오는 사람뿐이면 그 길도 닫는다 — 지문에 이름이 한 번 적힌 것만으로("도겸의 배에 뺨을 기댄다") 그 사람의 센 장면들이 딸려 왔다
+            // 자리에 없는 사람을 이름으로 꺼냈으면("현우 형한테는 미안하긴 해") 부른 것이 아니라 그 사람 이야기를 하는 것이다 — 그 사람의 기억을 남긴다
+            const keep = allowNameOnlyFallback || c.situationalLasting || (!c.m.cueRev && !isCasualChat && (asks || substance >= 1) && c.whoKeys.some(k => !everywhereKey(k)))
+                || c.whoKeys.some(k => namedKeys.has(k) && !everywhereKey(k) && !onStageKeys.has(k));
             if (!keep) { candidates.splice(i, 1); trace.delete(c.m.id); steppedOut.add(c.m.id); continue; }
             if (c.whoKeys.some(k => solved.has(k))) {
                 c.score *= 0.85;
@@ -9551,7 +9574,14 @@ async function buildPacketSections(query, supervisorPlan) {
     const notOnScreen = (x) => x.fromTurn < preservedFromTurn;
     const localSummaries = [
         ...store.arcSummaries.filter(s => !s.carried && notOnScreen(s)).map(s => ({ ...s, level: 'arc' })),
-        ...store.chunkSummaries.filter(notOnScreen).slice(-3).map(s => ({ ...s, level: 'chunk' })),
+        // 묶음 요약은 최근 3개 — 다만 연대기보다 앞에 묶음으로 남은 것(합친 글이 검수에 걸려 그대로 둔 구간)은 개수와 상관없이 싣는다.
+        // 그 구간은 연대기가 대신해 주지 않는다: 최근 3개에서 밀려나면 이야기 한가운데가 통째로 빈다
+        ...(() => {
+            const arcEnd = store.arcSummaries.filter(s => !s.carried).reduce((mx, s) => Math.max(mx, s.toTurn), 0);
+            const shown = store.chunkSummaries.filter(notOnScreen);
+            const behind = shown.filter(s => s.fromTurn < arcEnd);
+            return [...behind, ...shown.filter(s => !behind.includes(s)).slice(-3)];
+        })().map(s => ({ ...s, level: 'chunk' })),
     ].sort((a, b) => a.fromTurn - b.fromTurn);
     const summaries = [
         ...store.arcSummaries.filter(s => s.carried).map(s => ({ ...s, level: 'arc' })),

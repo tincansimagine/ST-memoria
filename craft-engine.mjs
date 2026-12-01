@@ -1367,7 +1367,8 @@ export function koCommon(w) { return KO_COMMON.has(w); }
 export function rareQueryWords(queryText, docs, { share = 0.05, minDocs = 8 } = {}) {
     const n = docs.length;
     if (n < minDocs) return [];
-    const limit = Math.max(1, Math.floor(n * share));
+    // 작은 서고(스무 개 남짓)에서도 두 기억에만 나오는 낱말은 드문 낱말이다 — 5%로만 자르면 예순 개가 되기 전에는 한 기억에만 나오는 낱말만 남는다
+    const limit = Math.max(n >= 20 ? 2 : 1, Math.floor(n * share));
     const out = [];
     for (const raw of contentWords(queryText)) {
         if (KO_COMMON.has(raw) || EN_STOP.has(raw)) continue;
