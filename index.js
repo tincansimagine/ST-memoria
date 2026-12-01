@@ -4288,6 +4288,12 @@ function removeDerivedForTurn(store, turnIndex) {
                 continue;
             }
             if (c.profileTurn === turnIndex) c.profileTurn = c.firstTurn ?? null;
+            // 이 턴의 요약에서 내린 특성은 되돌린다
+            if ((c.traitsPast || []).some(x => x.turn === turnIndex)) {
+                c.traits = [...(c.traits || []), ...c.traitsPast.filter(x => x.turn === turnIndex).map(x => x.text)];
+                c.traitsPast = c.traitsPast.filter(x => x.turn !== turnIndex);
+                if (!c.traitsPast.length) delete c.traitsPast;
+            }
             if (c.updatedTurn !== turnIndex) continue;
             if (c.prev) {
                 c.role = c.prev.role; c.age = c.prev.age; c.occupation = c.prev.occupation;
@@ -4630,7 +4636,7 @@ function upsertCharacter(store, c, turnIndex) {
         const scalarChanged = ['role', 'age', 'occupation', 'appearance', 'voice']
             .some(f => c[f] && c[f] !== existing[f]);
         // 특성은 카드를 채울 때 한 번만 받는다 — 이미 선 카드에 장면마다 덧붙이면 같은 성격의 다른 말만 쌓여 인물이 굳는다. 새로 드러난 면은 「달라진 점」으로 간다
-        const incomingTraits = wantsTraits(existing) ? (c.traits || []).filter(t => !(existing.traits || []).some(x => sameTrait(x, t))) : [];
+        const incomingTraits = wantsTraits(existing) ? (c.traits || []).filter(t => !(existing.traits || []).some(x => sameTrait(x, t)) && !(existing.traitsPast || []).some(x => sameTrait(x.text, t))) : [];
         if (scalarChanged || incomingTraits.length) {
             // 이 턴이 삭제되면 되돌릴 수 있게, 바뀌기 직전 프로필을 쌓아 둔다 (몇 턴을 되감아도 그때의 프로필로)
             const snapshot = {
@@ -5212,7 +5218,8 @@ function shiftedStateMemories(store, text, beforeTurn, skip, cap = 3) {
     // 그 기억의 사람이 이 글에 나오는가 — 카드에 적힌 다른 이름으로 불려도 같은 사람이다
     const named = (m) => (m.entities || []).some((e) => {
         const card = (store.characters || []).find(c => entityKey(c.name) === entityKey(e) || (c.aliases || []).some(a => entityKey(a) === entityKey(e)));
-        return [e, ...(card ? [card.name, ...(card.aliases || [])] : [])].some(n => String(n).length >= 2 && nameIn(low, String(n).toLowerCase()));
+        // 한 글자 한글 이름("온 · 연")도 사람 이름이다 — 장면에 있는 사람을 찾을 때(cardNamedIn)와 같은 잣대
+        return [e, ...(card ? [card.name, ...(card.aliases || [])] : [])].some(n => (String(n).length >= 2 || /^[가-힣]$/.test(String(n))) && nameIn(low, String(n).toLowerCase()));
     });
     return store.memories
         .filter(m => hit.includes(m.aspect) && !m.retired && !m.disabled && !m.manual && !m.pinned && (m.turnIndex || 0) > 0 && m.turnIndex < beforeTurn && !skip.has(m) && named(m))
@@ -6975,13 +6982,17 @@ async function summarizeChunks(store, { flushAll = false, onProgress = null, sho
             ...tagStale('m', store.memories.filter(x => STANDING_KINDS.has(x.kind) && !x.retired && !x.disabled && !x.manual && !x.pinned
                 && (x.shown || 0) >= 3 && (x.turnIndex || 0) > 0 && x.turnIndex < fromTurn)
                 .sort((a, b) => (b.shown || 0) - (a.shown || 0)).slice(0, 6), x => `memory (${x.kind}) — ${x.summary}`),
+            // 인물 카드의 특성: 특성은 카드를 채울 때 한 번만 받으니, 이야기가 뒤집은 것("이성애자 · 결벽적")이 영영 남는다 — 특성이 많이 쌓인 카드, 오래 살펴보지 않은 카드부터
+            ...tagStale('t', store.characters.filter(c => !c.disabled && !c.locked && !c.manual && (c.traits || []).length && (c.firstTurn || 0) < fromTurn)
+                .sort((a, b) => ((a.traitCheckedTurn ?? -1) - (b.traitCheckedTurn ?? -1)) || ((b.traits.length) - (a.traits.length))).slice(0, 2)
+                .flatMap(c => c.traits.slice(0, 10).map(t => ({ card: c, trait: t }))).slice(0, 12), x => `trait — ${x.card.name}: ${x.trait}`),
             // 세계관 줄: 이야기가 뒤집은 설정("완고한 이성애자")이나 끝난 사정("감금 한 달째")이 영영 남지 않게 — 오래 살펴보지 않은 것부터
             ...tagStale('r', store.worldRules.filter(x => x.expired == null && !x.manual && (x.turnIndex || 0) < fromTurn)
                 .sort((a, b) => ((a.checkedTurn ?? -1) - (b.checkedTurn ?? -1)) || ((a.turnIndex || 0) - (b.turnIndex || 0))).slice(0, 6), x => `canon — ${x.key} = ${x.value}`),
         ];
         const staleBlock = staleLines.length ? `Standing records on file:\n${staleLines.join('\n')}\n` : '';
         const staleDirective = staleLines.length
-            ? '\n\nSTALE CHECK: the file also lists standing records tagged like [s1], [i2], [m3], [r4] — a status value, an item, a remembered fact, a canon line about the world or a person — all written before these turns. After the record, add ONE final line "STALE: s1, m3" naming every listed record that these turns show is no longer true or no longer matters: healed, left behind, used up, handed over, overturned, carried out. Not being mentioned is NOT a reason — name a record only when the turns show the change. A canon line [r] is meant to last: name it only when the story has plainly overturned it or the temporary situation it describes has ended — these turns or the earlier records shown above may be the evidence. Write "STALE: none" when nothing changed. This line is filing metadata, not part of the record.'
+            ? '\n\nSTALE CHECK: the file also lists standing records tagged like [s1], [i2], [m3], [r4], [t5] — a status value, an item, a remembered fact, a canon line about the world or a person, one trait on the card of a person — all written before these turns. After the record, add ONE final line "STALE: s1, m3" naming every listed record that these turns show is no longer true or no longer matters: healed, left behind, used up, handed over, overturned, carried out. Not being mentioned is NOT a reason — name a record only when the turns show the change. A canon line [r] is meant to last: name it only when the story has plainly overturned it or the temporary situation it describes has ended — these turns or the earlier records shown above may be the evidence. A trait [t] is the same: name it only when the person plainly is no longer like that (the story reversed it), never because they merely acted otherwise once. Write "STALE: none" when nothing changed. This line is filing metadata, not part of the record.'
             : '';
         try {
             if (!pinned) pinned = away() ? { ref: '', tail: languageTail(), dir: languageDirective(), chunk: settings.prompts.chunk }
@@ -7054,13 +7065,19 @@ async function summarizeChunks(store, { flushAll = false, onProgress = null, sho
                 for (const tag of reply.stale || []) {
                     const row = staleTags.get(tag);
                     if (!row) continue;
-                    if (tag[0] === 's' || tag[0] === 'r') row.expired = toTurn;
+                    if (tag[0] === 't') {
+                        // 뒤집힌 특성은 카드에서 내려 「지나간 특성」에 둔다 — 장부에 안 실리고, 인물 탭에서 눌러 되살릴 수 있다
+                        const { card, trait } = row;
+                        if (!(card.traits || []).includes(trait)) continue;
+                        card.traits = card.traits.filter(t => t !== trait);
+                        card.traitsPast = [...(card.traitsPast || []), { text: trait, turn: toTurn }].slice(-12);
+                    } else if (tag[0] === 's' || tag[0] === 'r') row.expired = toTurn;
                     else if (tag[0] === 'i') row.dormant = toTurn;
                     else row.retired = { turn: toTurn, now: '' };
                     aged++;
                 }
-                for (const [tag, row] of staleTags) if (tag[0] === 'r') row.checkedTurn = toTurn;
-                if (aged) logActivity('summary', `더는 맞지 않는 상태·물건·기억·세계관 ${aged}개를 주입에서 뺐어요 (서고에는 남아 있고, 되살릴 수 있어요)`);
+                for (const [tag, row] of staleTags) { if (tag[0] === 'r') row.checkedTurn = toTurn; else if (tag[0] === 't') row.card.traitCheckedTurn = toTurn; }
+                if (aged) logActivity('summary', `더는 맞지 않는 상태·물건·기억·세계관·인물 특성 ${aged}개를 주입에서 뺐어요 (서고에는 남아 있고, 되살릴 수 있어요)`);
             }
         } catch (e) {
             if (strict) throw e;
@@ -10700,6 +10717,8 @@ function renumberTurns(store) {
         if (c.prevTurn != null) c.prevTurn = remap(c.prevTurn);
         if (c.coreTurn != null) c.coreTurn = remap(c.coreTurn);
         if (c.profileTurn != null) c.profileTurn = remap(c.profileTurn);
+        if (c.traitCheckedTurn != null) c.traitCheckedTurn = remap(c.traitCheckedTurn);
+        for (const x of (c.traitsPast || [])) x.turn = remap(x.turn);
         for (const h of (c.hist || [])) h.turn = remap(h.turn);
         for (const r of (c.relationships || [])) for (let x = r; x; x = x.was) if (x.turn != null) x.turn = remap(x.turn);
         for (const l of (c.lines || [])) l.turn = remap(l.turn);
@@ -12513,6 +12532,7 @@ function renderCharactersPanel() {
                 ${(c.growth || []).length ? `<p class="mm-pline" title="이야기 속에서 생긴 변화 — 바탕 위에 천천히 얹힙니다"><i class="fa-solid fa-seedling"></i><span>${c.growth.map(g => escapeHtml(g.text)).join(' · ')}</span></p>` : ''}
                 ${(c.lines || []).length ? `<div class="mm-pline mm-said" title="실제로 한 대사 — 장면에 있을 때 말투 견본으로 실립니다"><i class="fa-solid fa-quote-left"></i><span>${c.lines.map(l => `<span class="mm-line"><q>${escapeHtml(l.text)}</q></span>`).join('')}</span></div>` : ''}
                 ${(c.traits || []).length ? `<div class="mm-chips">${c.traits.map(t => `<span class="mm-chip">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
+                ${(c.traitsPast || []).length ? `<div class="mm-chips" title="요약할 때 이야기가 뒤집은 특성으로 보아 내렸습니다 (장부에 실리지 않습니다) — 누르면 되살립니다">${c.traitsPast.map((t, i) => `<span class="mm-chip memoria-trait-revive" role="button" tabindex="0" data-i="${i}" style="opacity:.6;text-decoration:line-through;cursor:pointer">${escapeHtml(t.text)} ↺</span>`).join('')}</div>` : ''}
                 ${(c.relationships || []).length ? `<div class="mm-chips">${c.relationships.map(r => `<span class="mm-chip rel"><i class="fa-solid fa-link"></i>${escapeHtml(r.target)}: ${escapeHtml(r.relation)}</span>`).join('')}</div>` : ''}
                 <footer class="mm-person-foot memoria__mem-actions">
                     <i class="fa-solid ${c.locked ? 'fa-lock' : 'fa-lock-open'} memoria-char-lock${c.locked ? ' is-on' : ''}" title="${c.locked ? '프로필 고정 해제 — 사서가 다시 갱신합니다' : '프로필 고정 — 사서가 이 카드의 프로필을 바꾸지 못하게 잠급니다 (관계는 계속 갱신)'}"></i>
@@ -14328,6 +14348,15 @@ function bindUI() {
         if (!it) return;
         delete it.dormant;
         persistStore(); renderItemsPanel(); updateInjection();
+    });
+    $('#memoria_settings').on('click', '.memoria-trait-revive', function () {
+        const c = getStore().characters.find(x => x.id === $(this).closest('.memoria__char-card').data('id'));
+        const t = c?.traitsPast?.[Number($(this).data('i'))];
+        if (!t) return;
+        c.traitsPast = c.traitsPast.filter(x => x !== t);
+        if (!c.traitsPast.length) delete c.traitsPast;
+        c.traits = [...(c.traits || []), t.text];
+        persistStore(); renderCharactersPanel(); updateInjection();
     });
     $('#memoria_settings').on('click', '.memoria-rule-revive', function () {
         const r = getStore().worldRules.find(x => x.id === $(this).closest('.memoria__row').data('id'));

@@ -1092,7 +1092,7 @@ export function splitClosedLine(raw) {
         return '';
     }).replace(/^[ \t]*STALE[ \t]*[:：](.*)$/gim, (m, rest) => {
         // "STALE: s2, m1" — 이 구간을 읽고 보니 더는 맞지 않는 상태·물건·기억 (같은 호출에 얹어 묻는다)
-        for (const tag of String(rest).toLowerCase().match(/\b[smir]\d{1,2}\b/g) || []) if (!stale.includes(tag)) stale.push(tag);
+        for (const tag of String(rest).toLowerCase().match(/\b[smirt]\d{1,2}\b/g) || []) if (!stale.includes(tag)) stale.push(tag);
         return '';
     }).replace(/\n{3,}/g, '\n\n').trim();
     return { text, closed, stale };
