@@ -10433,8 +10433,8 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
         const hasDistant = parts.storyAges
             && recall.some(m => (parts.storyAges.get(m.turnIndex) ?? 0) >= 30);
         lines.push(hasDistant
-            ? '## Recalled Moments (background relevant to now — bring one onto the page only where the scene calls for it, and once is enough. Entries marked "ago in-story" are the distant past, not the present scene)'
-            : '## Recalled Moments (background relevant to now — bring one onto the page only where the scene calls for it, and once is enough)');
+            ? '## Recalled Moments (background relevant to now — bring one onto the page only where the scene calls for it, and once is enough: do not keep citing the same one as the reason for a worry or a piece of advice, and when it is asked about again, answer just that without retelling the story behind it. Entries marked "ago in-story" are the distant past, not the present scene)'
+            : '## Recalled Moments (background relevant to now — bring one onto the page only where the scene calls for it, and once is enough: do not keep citing the same one as the reason for a worry or a piece of advice, and when it is asked about again, answer just that without retelling the story behind it)');
         // 가운데 놓인 글은 모델이 잘 놓친다 — 가장 맞는 기억을 맨 앞과 맨 끝에, 나머지를 가운데에 둔다.
         // 인용(excerptLimit)은 원래 관련도 순위 기준으로 상위 기억에 우선 배정한다.
         const orderedRecall = bookendOrder(recall.map((m, origIdx) => ({ m, origIdx })));
