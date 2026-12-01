@@ -2256,8 +2256,23 @@ function normalizeEmbedApiUrl(url) {
 }
 
 /** 텍스트 배열 → 정규화된 Float32Array 배열. 실패 시 null (해시 임베딩으로 폴백) */
-async function callEmbedApi(texts, { retries = 3, timeoutMs = 30000 } = {}) {
+/**
+ * 임베딩 모델이 요구하는 말머리 — 묻는 글과 찾을 글을 다른 말머리로 넣어야 제 성능이 나는 모델이 있다 (모델 카드에 적힌 그대로).
+ * 말머리 없이 넣으면 물음과 기록이 같은 종류의 글로 읽혀 닮은 정도가 납작해진다
+ */
+function embedPrefix(model, query) {
+    const m = String(model || '').toLowerCase();
+    const ask = 'Instruct: Given a message from an ongoing story, retrieve the earlier moments of that story it brings to mind\nQuery: ';
+    if (m.includes('qwen3-embedding')) return query ? ask : '';
+    if (/(^|[/_.:-])e5([/_.:-]|$)/.test(m)) return m.includes('instruct') ? (query ? ask : '') : (query ? 'query: ' : 'passage: ');
+    if (m.includes('nomic-embed')) return query ? 'search_query: ' : 'search_document: ';
+    return '';
+}
+
+async function callEmbedApi(texts, { retries = 3, timeoutMs = 30000, query = false } = {}) {
     const cfg = getSettings().embedApi;
+    const pre = embedPrefix(cfg.model, query);
+    if (pre) texts = texts.map(t => pre + t);
     const url = normalizeEmbedApiUrl(cfg.url);
     if (cfg.mode !== 'api' || !url || !texts.length) return null;
     for (let attempt = 0; attempt < retries; attempt++) {
@@ -2335,7 +2350,7 @@ async function embedQueriesViaApi(texts) {
     if (misses.length) {
         // 질의 임베딩은 응답 생성을 막고 기다리게 하는 경로 — 오래 매달리느니 해시 폴백이 낫다.
         // (기억 저장·전체 재계산처럼 급하지 않은 경로는 기본값의 긴 재시도를 그대로 쓴다)
-        const vecs = await callEmbedApi(misses, { retries: 1, timeoutMs: 8000 });
+        const vecs = await callEmbedApi(misses, { retries: 1, timeoutMs: 8000, query: true });
         if (!vecs) return null;
         misses.forEach((t, i) => queryEmbedCache.set(t, vecs[i]));
         if (queryEmbedCache.size > 60) {
