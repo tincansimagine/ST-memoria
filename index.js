@@ -343,12 +343,12 @@ const DEFAULT_SETTINGS = Object.freeze({
     authorizeCharPrivate: true,
     defaultPerspective: null, // 첫 실제 채팅의 기존 선택을 한 번 이어받은 뒤 계정 공통값으로 유지
     summaryLanguage: 'auto',  // auto | ko | en | ja | zh | hybrid
-    autoHide: true,           // 요약이 커버한 옛 메시지를 채팅에서 숨겨 토큰 절약 (기록되고 요약된 것만 · 최근 메시지 20개는 늘 보임)
+    autoHide: true,           // 요약이 커버한 옛 메시지를 채팅에서 숨겨 토큰 절약 (기록되고 요약된 것만 · 최근 메시지 30개는 늘 보임)
     preserveRecent: 6,        // 자동 숨김 시 항상 남길 최근 메시지 수 (아래 단계와 상관없이 이만큼은 늘 보인다)
-    hideRev: 2,
+    hideRev: 3,
     hideAtOnce: false,        // 자동 숨김 — 묶음을 기다리지 않고, 늘 보이게 둘 메시지만 남긴 채 요약된 것은 바로 숨긴다 (답변마다 숨김이 바뀌어 프롬프트 캐시가 깨진다)
-    keepTurns: 20,            // 자동 숨김 — 최근 메시지(내 말 · 답 모두)는 늘 이만큼 원문으로 보이게 두고,
-    hideUnit: 20,             //   그보다 오래된 메시지는 이 수만큼씩 묶어서 숨긴다 (보이는 메시지가 20~39개 사이를 오간다)
+    keepTurns: 30,            // 자동 숨김 — 최근 메시지(내 말 · 답 모두)는 늘 이만큼 원문으로 보이게 두고,
+    hideUnit: 20,             //   그보다 오래된 메시지는 이 수만큼씩 묶어서 숨긴다 (보이는 메시지가 30~49개 사이를 오간다)
     characterTracking: true,  // 인물 도감 자동 기록
     lockEditedCharacters: true, // 사용자가 직접 고친 인물 카드는 자동으로 프로필 잠금
     eventTracking: false,     // 이벤트 연표 자동 기록 (결정적 전환점만)
@@ -456,11 +456,14 @@ function getSettings() {
         if (held.recallCooldown === false) held.recallRest = false;
         delete held.recallCooldown;
     }
-    // 자동 숨김 기본값이 40·20에서 20·20으로 줄었다 — 예전 기본값 그대로 쓰던 사람만 따라 옮긴다 (직접 바꾼 값은 그대로)
+    // 자동 숨김 기본값 · 세는 단위가 바뀌었다 — 저장된 값을 한 번 옮긴다
     for (const held of [s, s.bundleBase, ...Object.values(s.bundles || {})]) {
-        if (!held || typeof held !== 'object' || held.hideRev === 2) continue;
-        if (held.keepTurns === 40 && held.hideUnit === 20) held.keepTurns = 20;
-        held.hideRev = 2;
+        if (!held || typeof held !== 'object' || held.hideRev === 3 || !('keepTurns' in held)) continue;
+        // 예전에는 답변 수로 셌고 지금은 메시지 수(내 말 · 답 모두)로 센다. 옛 기본값은 새 기본값(30 · 20)으로, 직접 바꾼 값은 두 배로 옮겨 보이는 양이 반토막 나지 않게 한다
+        const k = Number(held.keepTurns), u = Number(held.hideUnit) || 20;
+        if ((k === 40 || k === 20) && u === 20) held.keepTurns = 30;
+        else if (Number.isFinite(k) && k > 0) { held.keepTurns = Math.min(1000, Math.round(k * 2)); held.hideUnit = Math.min(500, Math.round(u * 2)); }
+        held.hideRev = 3;
     }
     // 얕은 기본값 보충 (업데이트로 새 키가 생겨도 안전)
     for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
@@ -1284,12 +1287,12 @@ function gradeSummaries({ force = false, auto = false } = {}) {
 /** 고쳐 달라고 보낼 요약 — 채점에 걸린 것(그 뒤로 글이 바뀌지 않은 것)과 비었거나 너무 짧은 것. 넷까지 */
 function repairPlan(store = getStore()) {
     const st = store.audit || {}, items = st.grade?.items || [], done = new Set(st.grade?.fixed || []);
-    const weak = new Set(summaryIssues(store).list.filter(i => i.type === 'short' || i.type === 'empty').map(i => i.sum));
+    const weak = new Set(summaryIssues(store).list.filter(i => i.type === 'short' || i.type === 'empty' || i.type === 'cut').map(i => i.sum));
     return sumSecs(store, chat).filter(x => x.from >= 0).map(x => {
         const mine = done.has(x.s.id) || st.graded?.[x.s.id] !== auditHash(x.s.text) ? [] : items.filter(i => i.sum === x.s.id);
         return {
             x, weak: weak.has(x.s.id), refs: mine.flatMap(i => i.refs),
-            notes: [...mine.map(i => `(${i.kind}) ${i.text}${i.refs.length ? ` [${i.refs.map(n => `#${n}`).join(', ')}]` : ''}`), ...(weak.has(x.s.id) ? ['(too short) the record is far shorter than the stretch it covers — write it out in full from the notes and excerpts'] : [])],
+            notes: [...mine.map(i => `(${i.kind}) ${i.text}${i.refs.length ? ` [${i.refs.map(n => `#${n}`).join(', ')}]` : ''}`), ...(weak.has(x.s.id) ? ['(too short or cut off) the record is far shorter than the stretch it covers, or it was cut off mid-sentence at a length limit — write it out in full from the notes and excerpts, ending with its closing lines'] : [])],
         };
     }).filter(p => p.notes.length).slice(-4);
 }
@@ -1399,6 +1402,7 @@ function auditIssueText(i) {
         case 'order': return '요약이 이야기 순서대로 놓여 있지 않아요';
         case 'overlap': return '두 요약의 범위가 겹쳐요';
         case 'empty': return '요약이 비어 있어요';
+        case 'cut': return '요약이 글자 수 상한에서 잘려 끝이 끊겼어요';
         case 'short': return `덮는 분량에 비해 요약이 너무 짧아요 (${i.n}자)`;
         case 'date': return `요약 머리에는 ${i.said}일째, 이야기 시계로는 ${i.real}일째예요`;
         case 'name': return `‘${i.name}’ — 인물 목록에 없는 이름이 요약에 나와요`;
@@ -1407,7 +1411,7 @@ function auditIssueText(i) {
 }
 const AUDIT_FIX_LABEL = { sort: '순서대로 놓기', clamp: '범위 맞추기', trim: '겹친 범위 정리' };
 const AUDIT_FIX_TITLE = { sort: '요약을 범위 순서대로 다시 놓아요', clamp: '요약의 끝 번호를 마지막 기록에 맞춰요', trim: '뒤 요약의 시작을 앞 요약 끝 다음으로 옮겨요 (요약 글은 그대로)' };
-const AUDIT_ISSUE_HINT = { date: '채점으로 확인해 보세요', name: '세계 탭 인물 도감에서 확인해 보세요', empty: '‘고쳐 달라고 보내기’에 함께 실려요', short: '‘고쳐 달라고 보내기’에 함께 실려요' };
+const AUDIT_ISSUE_HINT = { date: '채점으로 확인해 보세요', name: '세계 탭 인물 도감에서 확인해 보세요', empty: '‘고쳐 달라고 보내기’에 함께 실려요', short: '‘고쳐 달라고 보내기’에 함께 실려요', cut: '‘고쳐 달라고 보내기’에 함께 실려요' };
 const auditBoxHead = (step, title, pill = '', tone = '') => `<div class="memoria-au-box-h"><span class="memoria-au-step">${step}</span><b>${title}</b>${pill ? `<span class="memoria-au-pill${tone ? ` is-${tone}` : ''}">${pill}</span>` : ''}</div>`;
 
 function renderAuditPanel() {
@@ -3506,8 +3510,31 @@ function toSnake(s) {
 const MANUAL_TEXT_MAX = 2000;
 
 /** 자동 기록용 자르기 — 문장/단어 경계에서 끊어 단어 중간에서 잘리지 않게 한다 */
+/**
+ * 글자 수 상한을 글의 문자에 맞춘다 — 라틴 · 키릴 문자 글은 같은 뜻에 글자가 두 배쯤 든다 (토큰은 오히려 적다).
+ * 한글 기준 상한을 그대로 대면 영어 기록이 죄다 단어 중간에서 잘린다 (묶음 요약이 2000자에서 끊겨 끝의 OPEN 줄까지 잃었다). 이름 · 꼬리표 같은 짧은 칸(100자 미만)은 그대로
+ */
+function roomFor(t, max) {
+    if (!(max >= 100) || max === Infinity) return max;
+    const head = t.slice(0, 400);
+    const wide = (head.match(/[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]/g) || []).length;
+    const thin = (head.match(/[A-Za-z\u00C0-\u024F\u0400-\u04FF]/g) || []).length;
+    return thin > wide * 2 && thin > head.length * 0.4 ? Math.round(max * 1.8) : max;
+}
+/** 상한에서 자르되 낱말 한가운데는 가르지 않는다 (띄어 쓰는 글에서만 · 버리는 양이 3할을 넘으면 그냥 자른다) */
+function cutWhole(t, max) {
+    if (t.length <= max) return t;
+    const head = t.slice(0, max);
+    if (!/\s/.test(t[max]) && !/\s/.test(head[head.length - 1])) {
+        const at = Math.max(head.lastIndexOf(' '), head.lastIndexOf('\n'));
+        if (at > max * 0.7) return head.slice(0, at).trimEnd();
+    }
+    return head.trimEnd();
+}
+
 function clipStr(s, max) {
-    const t = cleanStr(s, max * 2);
+    max = roomFor(String(s ?? ''), max);
+    const t = String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max * 2);
     if (t.length <= max) return t;
     const head = t.slice(0, max);
     // 마지막 문장 끝에서 자르되, 너무 많이 버려야 하면 마지막 공백에서
@@ -3519,7 +3546,8 @@ function clipStr(s, max) {
 }
 
 function cleanStr(s, max = 400) {
-    return String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+    const t = String(s ?? '').replace(/\s+/g, ' ').trim();
+    return cutWhole(t, roomFor(t, max));
 }
 
 /* ------------------------------------------------------------
@@ -3812,7 +3840,8 @@ function visibleProseV2(s) {
 
 /** 줄바꿈은 보존하는 정리 (요약 본문용 — 감정/분위기 추적 줄 유지) */
 function cleanMultiline(s, max = 2000) {
-    return String(s ?? '').replace(/\r/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, max);
+    const t = String(s ?? '').replace(/\r/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+    return cutWhole(t, roomFor(t, max));
 }
 
 /** 원문의 첫 문장만 뽑는다 (사서 실패 시 사건 요약 대체용 — 통째 복사 방지) */
@@ -7747,7 +7776,7 @@ async function maybeConsolidate(store) {
 /**
  * 자동 숨김이 숨길 마지막 메시지 번호 (-1 = 숨길 것 없음).
  * 요약이 다룬 것을 다 숨기지 않는다 — 최근 keepTurns개 메시지(내 말 · 답 모두)는 늘 원문으로 두고, 그보다 오래된 메시지를 hideUnit개씩 묶어서 숨긴다
- * (기본 20·20: 메시지 40개면 20개, 60개면 40개를 숨겨 보이는 메시지가 20~39개 사이를 오간다. 답변마다 숨김이 바뀌지 않아 프롬프트 캐시도 덜 깨진다).
+ * (기본 30·20: 메시지 50개면 20개, 70개면 40개를 숨겨 보이는 메시지가 30~49개 사이를 오간다. 답변마다 숨김이 바뀌지 않아 프롬프트 캐시도 덜 깨진다).
  * 요약이 다 덮은 메시지를 전부 숨기면 모델이 최근 몇 개와 요약에만 기대게 되고, 요약이 흔들리면(다시 색인했을 때처럼) 이야기를 통째로 잃는다.
  * 요약이 아직 다루지 않은 것과 최근 preserveRecent개 메시지는 숨기지 않는다.
  */
@@ -7761,7 +7790,7 @@ function autoHideEnd(store = getStore()) {
     // 바로 숨기기: 묶음 없이 하나씩. 이때는 늘 보이게 둘 수를 10 밑으로 내리지 못한다 —
     // 과거 채팅 색인으로 전부 요약된 채팅이 최근 몇 개만 남기고 통째로 숨겨져 모델이 직전 대화를 못 보던 일을 막는다
     const atOnce = settings.hideAtOnce === true;
-    const keep = Math.max(atOnce ? 10 : 1, Math.round(Number(settings.keepTurns) || 20));
+    const keep = Math.max(atOnce ? 10 : 1, Math.round(Number(settings.keepTurns) || 30));
     const unit = atOnce ? 1 : Math.max(1, Math.round(Number(settings.hideUnit) || 20));
     const hideCount = shown.length > keep ? Math.floor((shown.length - keep) / unit) * unit : 0;
     if (!hideCount) return -1;
@@ -13511,7 +13540,7 @@ function renderSettingsPanel() {
     $('#memoria_summary_language').val(s.summaryLanguage || 'auto');
     $('#memoria_summary_context').val(s.summaryContextCount);
     $('#memoria_preserve_recent').val(s.preserveRecent);
-    $('#memoria_keep_turns').val(s.keepTurns ?? 20);
+    $('#memoria_keep_turns').val(s.keepTurns ?? 30);
     $('#memoria_hide_unit').val(s.hideUnit ?? 20);
     $('#memoria_depth').val(s.injectDepth);
     $('#memoria_record_delay').val(s.recordDelay ?? 0);
@@ -17109,6 +17138,8 @@ function bindEvents() {
     on(event_types.MESSAGE_RECEIVED, async (mesId, type) => {
         packetOverrideOnce = null; // 1회용 수정본은 응답이 도착하면 폐기
         const settings = getSettings();
+        // 숨김은 메시지 수를 따라 움직인다 — 새 요약이 생길 때만 맞추면 그사이 장부는 숨긴 셈 치는데 원문은 그대로 보인다
+        if (settings.enabled && settings.autoHide) await applyAutoHide();
         if (!settings.enabled || !settings.autoRecord) return;
         const id = Number(mesId);
         const mes = chat[id];
@@ -17130,6 +17161,7 @@ function bindEvents() {
         typingText = false; // 보냈으면 입력 칸은 비었다
         if (!getSettings().enabled) return;
         commitSettledTurns(); // 사용자가 답을 보냈다 = 그 앞 응답이 확정됐다
+        if (getSettings().autoHide) await applyAutoHide();
         await updateInjection();
     });
 
