@@ -33,6 +33,7 @@ import { hideChatMessageRange } from "../../../chats.js";
 import { oai_settings } from "../../../openai.js";
 import { power_user } from "../../../power-user.js";
 import { getSortedEntries } from "../../../world-info.js";
+import * as stSecrets from "../../../secrets.js";
 import { selected_group } from "../../../group-chats.js";
 import { download, getFileText, getStringHash, uuidv4 } from "../../../utils.js";
 import { getTokenCountAsync } from "../../../tokenizers.js";
@@ -2833,19 +2834,39 @@ function listConnectionProfiles() {
 }
 
 /**
+ * 그 연결 프로필이 고른 Vertex 키가 어떤 것인지 — 'full'(서비스 계정 JSON) · 'express'(API 키) · ''(알 수 없음), 그리고 지금 채팅에 걸린 키와 같은지.
+ * 실리태번은 키를 종류별 목록으로 들고 있다(secret_state: 종류 → [{ id, active }]). 프로필에는 고른 키의 id 만 적혀 있어, 어느 목록에 든 id 인지로 가린다.
+ */
+function vertexProfileKey(profile) {
+    const id = profile?.['secret-id'];
+    const state = stSecrets?.secret_state;
+    if (!id || !state || typeof state !== 'object') return { mode: '', same: !id };
+    for (const [kind, list] of Object.entries(state)) {
+        if (!Array.isArray(list) || !/vertex/i.test(kind)) continue;
+        const hit = list.find(x => x && x.id === id);
+        if (hit) return { mode: /service_account/i.test(kind) ? 'full' : 'express', same: !!hit.active };
+    }
+    return { mode: '', same: true }; // 어느 목록에도 없으면(옛 실리태번 · 다른 꼴) 알 수 없다 — 예전처럼 채팅 설정을 따른다
+}
+
+/**
  * 커넥션 매니저는 프로필 경유 요청에 Vertex AI 인증 방식을 실어주지 않는다.
  * 값이 없으면 서버가 express 모드로 간주해, JSON 서비스 계정(full 모드) 사용자는
  * "API key is required for Vertex AI Express mode" 오류가 난다.
- * 프로필이 Vertex AI면 현재 설정된 인증 방식·리전·프로젝트 ID를 직접 실어 보낸다.
+ * 프로필이 Vertex AI면 인증 방식·리전·프로젝트 ID를 직접 실어 보낸다 — 그 프로필이 고른 키에 맞춰서.
+ * 예전에는 지금 채팅의 설정을 그대로 얹어, 채팅과 다른 Vertex 키를 쓰는 프로필에 채팅 쪽 인증 방식 · 프로젝트 ID 가 붙었다
+ * (다른 프로젝트의 키로 요청이 나가 구글이 403 "aiplatform.endpoints.predict denied"로 막았다).
  */
 function buildProfileOverrides(profileId) {
     try {
         const profile = listConnectionProfiles().find(p => p.id === profileId);
         if (profile?.api === 'vertexai') {
+            const key = vertexProfileKey(profile);
             return {
-                vertexai_auth_mode: oai_settings?.vertexai_auth_mode || 'express',
+                vertexai_auth_mode: key.mode || oai_settings?.vertexai_auth_mode || 'express',
                 vertexai_region: profile['api-url'] || oai_settings?.vertexai_region || 'us-central1',
-                vertexai_express_project_id: oai_settings?.vertexai_express_project_id || '',
+                // 프로젝트 ID 는 지금 채팅의 키에 딸린 값이다 — 같은 키일 때만 얹는다 (서비스 계정은 JSON 안의 프로젝트를 서버가 쓴다)
+                vertexai_express_project_id: key.same && (key.mode || oai_settings?.vertexai_auth_mode) !== 'full' ? (oai_settings?.vertexai_express_project_id || '') : '',
             };
         }
     } catch (e) {
@@ -2853,6 +2874,11 @@ function buildProfileOverrides(profileId) {
     }
     return {};
 }
+
+/** 구글이 "이 키로는 그 프로젝트의 모델을 부를 수 없다"고 막은 것 (Vertex 403) */
+const VERTEX_DENIED_RE = /aiplatform\.endpoints\.predict|permission[^.]{0,40}denied[^.]{0,200}aiplatform|aiplatform[^.]{0,200}permission[_ ]denied/i;
+const VERTEX_DENIED_HELP = '구글이 "이 키로는 그 프로젝트의 모델을 쓸 수 없다"고 막았습니다(403). 사서 연결 프로필이 채팅과 다른 Vertex 키를 쓸 때 주로 납니다 — 실리태번 본체가 주소는 프로필의 프로젝트로, 로그인은 채팅에 걸린 키로 보내서입니다.'
+    + ' 고치려면: ① 모델(사서 API)에서 API 소스를 「커스텀 API」로 바꾸고 인증 방식을 「Vertex AI 서비스 계정 JSON」으로 고르면, 실리태번을 거치지 않고 직접 불러서 바로 됩니다 ② 또는 사서 프로필을 채팅과 같은 Vertex 키로 맞춥니다 ③ 모델 이름 · 리전이 그 프로젝트에서 열려 있는지도 확인해 주세요.';
 
 let llmBusy = false;
 
@@ -3151,6 +3177,13 @@ let authNoticeShown = false;
 function noteAuthFallback(profileId, detail) {
     const name = listConnectionProfiles().find(p => p.id === profileId)?.name || '사서 연결';
     const binding = KEY_BINDING_RE.test(detail);
+    if (VERTEX_DENIED_RE.test(detail)) {
+        logActivity('error', `"${name}" 연결 프로필이 구글의 권한 없음(403)으로 막혀서, 이번 작업은 채팅에 연결된 API로 보냈어요`);
+        if (authNoticeShown) return;
+        authNoticeShown = true;
+        toastr.warning(`"${escapeHtml(name)}" 연결 프로필 — ${escapeHtml(VERTEX_DENIED_HELP)}<br><br>이번 작업은 채팅에 연결된 API로 대신 보냈습니다.`, 'Memoria', { timeOut: 25000, extendedTimeOut: 10000, closeButton: true, escapeHtml: false });
+        return;
+    }
     logActivity('error', `"${name}" 연결 프로필이 ${binding ? '이 주소에 묶인 API 키가 없다고' : '인증 오류(401)로'} 막혀서, 이번 작업은 채팅에 연결된 API로 보냈어요`);
     if (authNoticeShown) return;
     authNoticeShown = true;
@@ -3323,7 +3356,8 @@ async function callAuxLLMRaw(systemPrompt, userPrompt, { maxTokens, task = 'reco
                     }
                     // 키가 이 프로필의 주소에 묶여 있지 않거나 인증이 틀렸다 — 같은 프로필로는 다시 보내도 똑같다.
                     // 지금 채팅 연결로 대신 보내 기록을 놓치지 않는다 (채팅 연결도 안 되면 그 오류가 그대로 올라간다)
-                    if (e?.name !== 'AbortError' && (KEY_BINDING_RE.test(detail) || AUTH_ERROR_RE.test(detail))) {
+                    // 구글이 권한 없음(403)으로 막은 것도 같다 — 프로필의 프로젝트와 로그인한 키가 어긋난 것이라 다시 보내도 똑같다
+                    if (e?.name !== 'AbortError' && (KEY_BINDING_RE.test(detail) || AUTH_ERROR_RE.test(detail) || VERTEX_DENIED_RE.test(detail))) {
                         noteAuthFallback(profileId, detail);
                         break;
                     }
@@ -14995,7 +15029,10 @@ function bindUI() {
             if (String(reply).trim()) toastr.success(`연결 성공 — 응답: ${cleanStr(reply, 60)}`, 'Memoria');
             else toastr.warning('응답이 비어 있습니다. 모델 설정을 확인하세요.', 'Memoria');
         } catch (e) {
-            toastr.error(`연결 실패: ${e.cause?.message || e.message}`, 'Memoria');
+            const why = String(e.cause?.message || e.message || '');
+            // 구글의 권한 없음(403)은 원문이 길고 무엇을 해야 할지 알려 주지 않는다 — 까닭과 고치는 길을 적는다
+            if (VERTEX_DENIED_RE.test(why)) toastr.error(`연결 실패 — ${VERTEX_DENIED_HELP}`, 'Memoria', { timeOut: 30000, extendedTimeOut: 10000, closeButton: true });
+            else toastr.error(`연결 실패: ${why}`, 'Memoria');
         } finally {
             $btn.removeClass('disabled');
         }
