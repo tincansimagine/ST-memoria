@@ -8949,6 +8949,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
     // 바뀐 사실의 앞뒤 잇기 — 사서가 옛 사실을 물릴 때 남긴 표시(물린 턴)로 짝을 찾는다.
     // "처음엔 · 예전엔"을 물었는데 새 사실만 잡혔으면 그것이 밀어낸 옛 사실을, 지금을 물었는데 옛 사실만 잡혔으면 그 뒤의 새 사실을 바로 위에 올린다
     // 지금을 묻는 말: 같은 사람의 일로, 옛 기록의 낱말을 들고 "바뀌었다"고 적은 뒤의 기록이 있으면 그것이 답이다 —
+    // (점수 차는 크게 벌어져도 받는다 — 같은 사람 · 더 뒤 · 바뀌었다는 말 · 옛 기록의 낱말, 네 가지가 다 맞아야 하므로 점수로 또 거르면 정작 답이 떨어진다)
     // 옛 기록은 물음의 낱말("알바 · job")을 그대로 들고 있어 점수가 높고, 바뀐 뒤의 기록("편의점을 그만두고 빵집에서 일한다")은 그 낱말이 없어 밀렸다
     if (candidates.length > 1 && latestQuery && !earlyQuery && !contrastNow) {
         candidates.sort((x, y) => y.score - x.score);
@@ -8956,7 +8957,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
         for (const old of candidates.slice(0, 3)) {
             if (!old.topicHit || old.m.retired || !(old.m.entities || []).length) continue;
             const oldWords = new Set(plainWords(old.m.id));
-            const next = candidates.filter(n => n !== old && !n.m.retired && (n.m.turnIndex || 0) > (old.m.turnIndex || 0) && n.score < old.score && n.score >= old.score * 0.55
+            const next = candidates.filter(n => n !== old && !n.m.retired && (n.m.turnIndex || 0) > (old.m.turnIndex || 0) && n.score < old.score && n.score >= old.score * 0.3
                 && (n.m.entities || []).some(e => (old.m.entities || []).some(f => keyOfEntity(e) === keyOfEntity(f))) && CHANGED_RE.test(String(n.m.summary || '')) && plainWords(n.m.id).some(w => oldWords.has(w)))
                 .sort((x, y) => (y.m.turnIndex || 0) - (x.m.turnIndex || 0))[0];
             if (!next) continue;
