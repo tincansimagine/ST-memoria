@@ -45,8 +45,9 @@ function textHash(s) {
   return (a >>> 0).toString(36) + (b >>> 0).toString(36) + s.length.toString(36);
 }
 const readerKey = (text, lang) => `${lang}:${textHash(text)}`;
-function needsReading(text, lang) {
-  const s = String(text ?? "");
+function needsReading(text, lang, { quotes = true } = {}) {
+  // quotes: false — 따옴표 안의 대사는 세지 않는다 (대사를 원문 그대로 둔 채 옮긴 글을 "아직 안 옮겼다"고 보지 않게)
+  const s = quotes ? String(text ?? "") : String(text ?? "").replace(/"[^"\n]{1,300}"|“[^”\n]{1,300}”|「[^」\n]{1,300}」|『[^』\n]{1,300}』/g, " ");
   if (s.length > READER_TOO_LONG) return false;
   let hangul = 0, latin = 0, han = 0, kana = 0, other = 0;
   for (const ch of s) {

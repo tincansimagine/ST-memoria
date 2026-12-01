@@ -81,8 +81,10 @@ export function echoedLines(record, source) {
 /** 옮긴 대사를 글에서 걷어 낸다 (다시 쓰게 해도 남았을 때만 쓰는 마지막 손질) — 빈자리의 군더더기 문장부호도 다듬는다 */
 export function dropLifted(record, lifted) {
     let t = String(record ?? '');
-    for (const q of lifted || []) t = t.split(q).join('');
-    return t.replace(/\s*[:：]\s*(?=[.,;]|$)/gm, '').replace(/\(\s*\)/g, '').replace(/\s+([.,;!?])/g, '$1').replace(/[ \t]{2,}/g, ' ').replace(/\s*(?:라고|이라고|라며|이라며|하고)\s+(?=[가-힣])/g, ' ').trim();
+    // 걷어 낸 대사에 붙어 있던 따옴표와 "-라고 · -라며 · 하고"만 함께 걷는다 — 글 전체에서 "하고"를 지우면 "민수하고 영희"가 망가진다
+    const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    for (const q of lifted || []) if (q) t = t.replace(new RegExp(`["“‘「『]?${esc(q)}["”’」』]?(?:\\s*(?:이라고|라고|이라며|라며|하고)(?=\\s))?`, 'g'), '');
+    return t.replace(/\s*[:：]\s*(?=[.,;]|$)/gm, '').replace(/\(\s*\)/g, '').replace(/\s+([.,;!?])/g, '$1').replace(/[ \t]{2,}/g, ' ').trim();
 }
 
 /**

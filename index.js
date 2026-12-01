@@ -3980,7 +3980,8 @@ function storyFossilWeight(days) {
 function validExcerpt(excerpt, userText, assistantText) {
     const e = String(excerpt || '').trim();
     if (!e || e.length < 3 || e.length > 160) return null; // 문단 통짜 인용 차단 — 짧은 한 줄만
-    const squash = (s) => String(s || '').normalize('NFKC').replace(/\s+/g, ' '); // 전각 · 반각 문장부호 차이로 진짜 인용을 버리지 않게
+    // 전각 · 반각, 둥근 따옴표 · 곧은 따옴표, 마크다운 강조표만 다른 것은 같은 글이다 — 그 차이로 진짜 인용을 버리지 않게
+    const squash = (s) => String(s || '').normalize('NFKC').replace(/[“”„‟«»]/g, '"').replace(/[‘’‚‛]/g, "'").replace(/[*_~`]+/g, '').replace(/\s+/g, ' ');
     const en = squash(e);
     if (squash(userText).includes(en) || squash(assistantText).includes(en)) return e;
     return null;
@@ -10889,7 +10890,7 @@ async function composeSplitPacket(parts, opts, level) {
     const settings = getSettings();
     const chatId = getCurrentChatId();
     // 머리말 문구가 달라지는 조건이 바뀌면 얼려 둔 장부도 낡은 것이다
-    const key = [effectivePerspective(), settings.styleGuard !== false, settings.authorizeCharPrivate, getStringHash(String(settings.bannedPhrases || ''))].join('|');
+    const key = [effectivePerspective(), settings.styleGuard !== false, settings.authorizeCharPrivate, getStringHash(String(settings.bannedPhrases || '')), settings.recallVoice || '', settings.storyPace || ''].join('|');
     for (let pass = 0; pass < 2; pass++) {
         const reuse = pass === 0 && stableFreeze && stableFreeze.chatId === chatId && stableFreeze.key === key && level <= stableFreeze.level;
         // 얼려 둔 장부와 견줄 때는 그 장부를 뜰 때의 축소 단수로 안정 구간을 다시 그린다 (예산이 넉넉해졌다고 캐시를 깨지 않는다)
@@ -11473,6 +11474,7 @@ function reconcileWithChat({ keepFutureMes = false } = {}) {
 
     // 기록한 뒤에 직접 숨긴 메시지 (설정 forgetHidden) — 자동 숨김과 일부러 색인한 숨긴 메시지는 숨겨져 있어도 기록이 살아 있어야 한다
     const forget = getSettings().forgetHidden === true;
+    const forgotten = new Set();   // 일부러 숨겨 잊게 한 턴 — 아래 "해시만 달라진 것" 판정이 이것을 되살리지 않게 따로 적어 둔다
     for (const t of sorted) {
         if (keepFutureMes && t.mesId >= chat.length) {
             validTurns.push(t);
@@ -11481,6 +11483,7 @@ function reconcileWithChat({ keepFutureMes = false } = {}) {
         const mes = chat[t.mesId];
         if (forget && mes && mes.is_system && !mes.is_user && !mes.extra?.memoria_hidden && !t.hid && !t.failed && mesHashOf(mes) === t.mesHash) {
             orphans.push(t);
+            forgotten.add(t);
             continue;
         }
         if (mes && !mes.is_user && !usedMesIds.has(t.mesId)) {
@@ -11515,7 +11518,7 @@ function reconcileWithChat({ keepFutureMes = false } = {}) {
     // 실제로 지운 경우엔 메시지가 없어지거나, 앞쪽 삭제로 밀린 다른 턴이 그 자리를 차지한다.
     const inPlace = orphans.filter(t => {
         const m = chat[t.mesId];
-        return m && !m.is_user && !usedMesIds.has(t.mesId);
+        return m && !m.is_user && !usedMesIds.has(t.mesId) && !forgotten.has(t);
     });
     if (inPlace.length >= 3 && inPlace.length >= orphans.length * 0.8) {
         for (const t of inPlace) {
@@ -11654,6 +11657,7 @@ function invalidateTurnByMesId(mesId) {
 
 let bulkIndexAbort = false;
 
+let bulkIndexBusy = false;
 async function bulkIndexChat({ from = 0, to = Infinity, includeHidden = false } = {}) {
     const settings = getSettings();
     if (!settings.enabled) {
@@ -11702,6 +11706,8 @@ async function bulkIndexChat({ from = 0, to = Infinity, includeHidden = false } 
         if (calls >= 3) toastr.info(`${note}. 도중에 멈출 수 있습니다.`, 'Memoria');
     }
 
+    if (bulkIndexBusy) return;   // 버튼을 거듭 눌러 같은 색인이 두 겹으로 돌지 않게
+    bulkIndexBusy = true;
     bulkIndexAbort = false;
     $('#memoria_bulk_index').prop('disabled', true);
     $('#memoria_bulk_cancel').show();
@@ -11737,7 +11743,9 @@ async function bulkIndexChat({ from = 0, to = Infinity, includeHidden = false } 
 
     // 일괄 색인은 턴을 하나씩 떼어 보므로 경과 시간 추정 오차가 수백 턴 누적될 수 있다.
     // 색인이 어느 정도 쌓였으면 전체 다이제스트를 이어 읽는 재계산으로 시계를 바로잡는다.
-    if (!bulkIndexAbort && getSettings().storyClock && done >= 10) {
+    bulkIndexBusy = false;
+    // 색인하는 사이 다른 채팅으로 넘어갔으면 거기에 시계 보정을 돌리지 않는다
+    if (!bulkIndexAbort && getSettings().storyClock && done >= 10 && getCurrentChatId() === chatId && getStore() === store) {
         toastr.info('색인이 끝나 서사 시계를 재계산합니다…', 'Memoria');
         await recalibrateStoryClock({ silent: true });
     }
@@ -11822,6 +11830,8 @@ async function recalibrateStoryClock({ silent = false } = {}) {
         }
 
         // 응답에 없는 턴은 기존 값을 유지한다 (0으로 밀어버리지 않음)
+        // 계산하는 사이 채팅이 바뀌었으면 그만둔다 — 지금 열린 채팅에 옛 채팅의 시계를 덮어 저장하지 않는다
+        if (getStore() !== store) return;
         for (const t of store.turns) {
             if (updates.has(t.turnIndex)) t.elapsedDays = updates.get(t.turnIndex);
         }
@@ -16604,7 +16614,7 @@ async function alignRecordLanguage() {
     if (!getCurrentChatId()) return toastr.warning('열린 채팅이 없습니다.', 'Memoria');
     const store = getStore();
     const slots = [];
-    const add = (obj, key, after) => { const v = obj?.[key]; if (typeof v === 'string' && v.trim() && needsReading(v, target)) slots.push({ obj, key, after }); };
+    const add = (obj, key, after) => { const v = obj?.[key]; if (typeof v === 'string' && v.trim() && needsReading(v, target, { quotes: false })) slots.push({ obj, key, after }); };
     for (const t of store.turns) add(t, 'summary');
     for (const m of store.memories) if (!(m.tags || []).includes('episode_raw')) add(m, 'summary', () => { m.vec = encodeVec(embedText(memoryIndexText(m))); m.avec = null; });
     for (const x of [...store.chunkSummaries, ...store.arcSummaries]) add(x, 'text', () => { x.avec = null; });
@@ -16642,7 +16652,7 @@ async function alignRecordLanguage() {
             batch.forEach((src, i) => {
                 const next = out[i];
                 // 옮긴 글이 여전히 다른 말이면(그대로 돌려줬으면) 받지 않는다
-                if (!next || next === src || refusedReply(next) || needsReading(next, target)) { failed++; return; }
+                if (!next || next === src || refusedReply(next) || needsReading(next, target, { quotes: false })) { failed++; return; }
                 for (const x of slots) {
                     if (x.obj[x.key] !== src) continue;
                     x.obj[x.key] = next;
