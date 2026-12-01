@@ -44,7 +44,7 @@ import { NARRATOR_PERSPECTIVE, isSharedPerspective, hasChatPerspective, resolveP
 import { showArchiveLibrary } from './library-ui.mjs';
 import * as Ties from './ties-engine.mjs';
 import { yeonHtml, yeonView, tiePickerHtml, typeChipsHtml, typeName, clampZoom } from './yeon-view.mjs';
-import { withDeadline, parsePhraseList, stripPhrases, hasPhrase, collectEchoPhrases, wordStem, looseStem, pickBundleValues, resolveBundleName, switchBundle, saveBundle, deleteBundle, renameBundle, exportBundle, parseBundleFile, diffStableEntries, shouldRefreeze, createActivityLog, findRivalExtensions, splitClosedLine, sleepStaleThreads, pickPledges, stripOpenLines, THREAD_KINDS, recallRest, pushRecallHistory, isEndedValue, ungroundedFigures, roughTokens, tallyUsage, usageTotals, groundedIn, soundsHedged, noteThreadSightings, threadTouched, rareQueryWords, findConflicts, seemsRefusal, looksBlocked, strayHidden, pickTranscript, transcriptTerms, crossScriptPairs, crossScriptSame, pickPledgesToCheck, ensembleLabel, firstOf, listOf, joinValue, clampScore, splitPair, jsonRepairVariants, normalizeRecordLabels, BOND_KINDS, bondKindOf, summaryHoles, spanWindows, TIC_TYPES, readTicPicks, keptMilestones, sameTrait, mergeTraits, startsWithFieldLabel, looksLikeAlias, looksLikeAge, storyOnly, endsMidSentence, mergeLoss, sameText, cardVoicesMany, contentWords, verbStems, conceptTags, wordsOf, jaStems, cjkStop, enStems, enStop, koCommon, isNoSpaceCjk, toSimp, isStopWord, evalKoCue, setSimpMode, adnominalStems, bookendOrder, hanCanon, extractFuriganaForms, phoneticKey } from './craft-engine.mjs';
+import { withDeadline, parsePhraseList, stripPhrases, hasPhrase, collectEchoPhrases, wordStem, looseStem, pickBundleValues, resolveBundleName, switchBundle, saveBundle, deleteBundle, renameBundle, exportBundle, parseBundleFile, diffStableEntries, shouldRefreeze, createActivityLog, findRivalExtensions, splitClosedLine, sleepStaleThreads, pickPledges, stripOpenLines, THREAD_KINDS, recallRest, pushRecallHistory, isEndedValue, ungroundedFigures, roughTokens, tallyUsage, usageTotals, groundedIn, soundsHedged, noteThreadSightings, threadTouched, rareQueryWords, findConflicts, seemsRefusal, looksBlocked, strayHidden, pickTranscript, transcriptTerms, crossScriptPairs, crossScriptSame, pickPledgesToCheck, ensembleLabel, firstOf, listOf, joinValue, clampScore, splitPair, jsonRepairVariants, normalizeRecordLabels, BOND_KINDS, bondKindOf, summaryHoles, spanWindows, adjoiningRuns, nestedArcSplits, TIC_TYPES, readTicPicks, keptMilestones, sameTrait, mergeTraits, startsWithFieldLabel, looksLikeAlias, looksLikeAge, storyOnly, endsMidSentence, mergeLoss, sameText, cardVoicesMany, contentWords, verbStems, conceptTags, wordsOf, jaStems, cjkStop, enStems, enStop, koCommon, isNoSpaceCjk, toSimp, isStopWord, evalKoCue, setSimpMode, adnominalStems, bookendOrder, hanCanon, extractFuriganaForms, phoneticKey } from './craft-engine.mjs';
 import { isOocText, looksOocReply, attributeQuote, addressTermsIn, tallyAddress, pickAddressLines, personNowLine, detectSpeechShift, speechRegistersIn } from './stage-engine.mjs';
 import { parseStoryDate, storyDatesOf, isIsoDate, trackerText, trackerLineOf, pickBeats, beatLines, veilLeaks } from './calendar-engine.mjs';
 import { peopleList, matchPerson, personPage, nameSuggestions, planMerge, pairKey, WIPE_KINDS, wipeCounts, NOW_ORDER, strayPeople, mentions } from './people-engine.mjs';
@@ -4222,7 +4222,8 @@ function removeDerivedForTurn(store, turnIndex) {
         if (m.guessers && !m.guessers.length) delete m.guessers;
     }
     for (const it of (store.items || [])) if (it.dormant === turnIndex) delete it.dormant;
-    store.worldRules = rollbackOrDrop(store.worldRules, turnIndex);
+    store.worldRules = rollbackOrDrop(store.worldRules, turnIndex)
+        .map(r => (r.expired === turnIndex ? { ...r, expired: undefined } : r));
     store.entityStates = rollbackOrDrop(store.entityStates, turnIndex)
         .map(s => (s.expired === turnIndex ? { ...s, expired: undefined } : s));
     // 스와이프 롤백은 "그 턴에 처음 생긴" 서약만 지운다 — 옛 서약이 이 턴에 재발행돼
@@ -4343,12 +4344,15 @@ function upsertWorldRule(store, rule, turnIndex) {
     const cur = store.worldRules[idx];
     const createdTurn = cur.createdTurn ?? cur.turnIndex; // 처음 생긴 턴 보존 — 스와이프 롤백 증발 방지
     if ((cur.turnIndex || 0) > turnIndex) return; // 최신성 보호: 옛 턴 재기록이 새 사실을 덮지 못함
-    if (cur.value === rule.value) { cur.turnIndex = turnIndex; cur.createdTurn = createdTurn; if (cur.valueTurn == null) cur.valueTurn = createdTurn; return; } // 재확인 — 이전값 이력 유지
+    // 다시 적혔다는 것은 아직 맞는 설정이라는 뜻 — "지나간 설정" 표시를 걷는다
+    if (cur.value === rule.value) { cur.turnIndex = turnIndex; cur.createdTurn = createdTurn; if (cur.valueTurn == null) cur.valueTurn = createdTurn; delete cur.expired; return; } // 재확인 — 이전값 이력 유지
     if ((cur.valueTurn ?? cur.turnIndex ?? 0) === turnIndex) {
         store.worldRules[idx] = { ...cur, ...rule, id: cur.id, turnIndex, valueTurn: turnIndex, createdTurn };
+        delete store.worldRules[idx].expired;
         return;
     }
     const next = { ...cur, ...rule, id: cur.id, turnIndex, valueTurn: turnIndex, createdTurn, prev: cur.value, prevTurn: cur.valueTurn ?? cur.turnIndex };
+    delete next.expired;
     appendHistory(next, { value: cur.value, turn: cur.valueTurn ?? cur.turnIndex });
     store.worldRules[idx] = next;
 }
@@ -6018,6 +6022,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     await maybeSummarizeChunk(store, deferGapFill ? { gapLimit: 0 } : {});
     if (getStore() !== store) return true;
     await maybeConsolidate(store);
+    if (untangleNestedArcs(store)) renderSummariesPanel();
     await maybeConsolidateArcs(store);
     await maybeFoldEras(store);
     await maybeAuditPledges(store);
@@ -6201,6 +6206,30 @@ function previousSummariesForContext(store, beforeTurn = Infinity) {
     return `Previous summaries (for continuity of names, time, place, relationships — do not restate their events):\n${picked.map(s => `[${s.tag}] ${s.text}`).join('\n')}\n`;
 }
 
+/** 기록이 있는 턴 번호 — 요약 둘이 이어져 있는지 볼 때 쓴다 */
+function recordedTurnIndexes(store) {
+    return store.turns.filter(t => t.summary && t.turnIndex > 0).map(t => t.turnIndex);
+}
+
+/**
+ * 다른 요약을 품은 연대기 풀기 (모델을 부르지 않는다). 사이 구간을 건너뛴 채 합쳐진 연대기(t1–t48 안에 t17–t32가 따로)를
+ * 합치기 전 묶음으로 되돌려 시간 순서대로 놓는다. 되돌린 것들은 다음 연대기 정리 · 옛 이야기 접기 때 순서대로 다시 합쳐진다.
+ */
+function untangleNestedArcs(store) {
+    const splits = nestedArcSplits(store.arcSummaries, store.chunkSummaries);
+    if (!splits.length) return 0;
+    checkpointBeforeChange(store, '겹친 연대기 풀기 전');
+    for (const { arc, pieces } of splits) {
+        store.arcSummaries = [
+            ...store.arcSummaries.filter(a => a !== arc),
+            ...pieces.map(x => ({ id: uuidv4(), ...x, sourceChunks: [{ ...x }] })),
+        ];
+        if ((store.arcReviewCursor || 0) >= arc.fromTurn) store.arcReviewCursor = Math.max(0, arc.fromTurn - 1);
+        logActivity('summary', `t${arc.fromTurn}–t${arc.toTurn} 연대기가 다른 요약을 사이에 품고 있어 합치기 전 ${pieces.length}개로 되돌렸어요 (시간 순서대로 다시 놓여요)`);
+    }
+    return splits.length;
+}
+
 /** 요약이 이미 다룬 마지막 턴 (청크·연대기·건너뛴 창 커서 중 가장 뒤) */
 function summaryCoveredTurn(store) {
     return Math.max(
@@ -6314,7 +6343,9 @@ async function maybeFoldEras(store) {
     const keep = Math.max(3, Math.round(Number(getSettings().eraKeep) || 8));
     const local = store.arcSummaries.filter(a => !a.carried).sort((a, b) => a.fromTurn - b.fromTurn);
     if (local.length <= keep) return false;
-    const folding = local.slice(0, Math.max(3, local.length - keep + 2));
+    // 이어진 것끼리만 접는다 — 사이 구간이 아직 묶음 요약으로 남아 있는데 그 앞뒤를 접으면 접은 글이 그 구간을 건너뛴 채 덮는다
+    const folding = adjoiningRuns(local.slice(0, Math.max(3, local.length - keep + 2)), recordedTurnIndexes(store))[0] || [];
+    if (folding.length < 2) return false;
     // 지난번에 줄어든 답만 와서 미뤄 둔 접기는 몇 턴 뒤에 다시 해 본다 (매 턴 같은 호출을 되풀이하지 않는다)
     const held = Number(store.eraFoldHeld) || 0;
     if (held && store.turnCounter >= held && store.turnCounter - held < 8) return false;
@@ -6942,10 +6973,13 @@ async function summarizeChunks(store, { flushAll = false, onProgress = null, sho
             ...tagStale('m', store.memories.filter(x => STANDING_KINDS.has(x.kind) && !x.retired && !x.disabled && !x.manual && !x.pinned
                 && (x.shown || 0) >= 3 && (x.turnIndex || 0) > 0 && x.turnIndex < fromTurn)
                 .sort((a, b) => (b.shown || 0) - (a.shown || 0)).slice(0, 6), x => `memory (${x.kind}) — ${x.summary}`),
+            // 세계관 줄: 이야기가 뒤집은 설정("완고한 이성애자")이나 끝난 사정("감금 한 달째")이 영영 남지 않게 — 오래 살펴보지 않은 것부터
+            ...tagStale('r', store.worldRules.filter(x => x.expired == null && !x.manual && (x.turnIndex || 0) < fromTurn)
+                .sort((a, b) => ((a.checkedTurn ?? -1) - (b.checkedTurn ?? -1)) || ((a.turnIndex || 0) - (b.turnIndex || 0))).slice(0, 6), x => `canon — ${x.key} = ${x.value}`),
         ];
         const staleBlock = staleLines.length ? `Standing records on file:\n${staleLines.join('\n')}\n` : '';
         const staleDirective = staleLines.length
-            ? '\n\nSTALE CHECK: the file also lists standing records tagged like [s1], [i2], [m3] — a status value, an item, a remembered fact — all written before these turns. After the record, add ONE final line "STALE: s1, m3" naming every listed record that these turns show is no longer true or no longer matters: healed, left behind, used up, handed over, overturned, carried out. Not being mentioned is NOT a reason — name a record only when the turns show the change. Write "STALE: none" when nothing changed. This line is filing metadata, not part of the record.'
+            ? '\n\nSTALE CHECK: the file also lists standing records tagged like [s1], [i2], [m3], [r4] — a status value, an item, a remembered fact, a canon line about the world or a person — all written before these turns. After the record, add ONE final line "STALE: s1, m3" naming every listed record that these turns show is no longer true or no longer matters: healed, left behind, used up, handed over, overturned, carried out. Not being mentioned is NOT a reason — name a record only when the turns show the change. A canon line [r] is meant to last: name it only when the story has plainly overturned it or the temporary situation it describes has ended — these turns or the earlier records shown above may be the evidence. Write "STALE: none" when nothing changed. This line is filing metadata, not part of the record.'
             : '';
         try {
             if (!pinned) pinned = away() ? { ref: '', tail: languageTail(), dir: languageDirective(), chunk: settings.prompts.chunk }
@@ -7018,12 +7052,13 @@ async function summarizeChunks(store, { flushAll = false, onProgress = null, sho
                 for (const tag of reply.stale || []) {
                     const row = staleTags.get(tag);
                     if (!row) continue;
-                    if (tag[0] === 's') row.expired = toTurn;
+                    if (tag[0] === 's' || tag[0] === 'r') row.expired = toTurn;
                     else if (tag[0] === 'i') row.dormant = toTurn;
                     else row.retired = { turn: toTurn, now: '' };
                     aged++;
                 }
-                if (aged) logActivity('summary', `더는 맞지 않는 상태·물건·기억 ${aged}개를 주입에서 뺐어요 (서고에는 남아 있고, 되살릴 수 있어요)`);
+                for (const [tag, row] of staleTags) if (tag[0] === 'r') row.checkedTurn = toTurn;
+                if (aged) logActivity('summary', `더는 맞지 않는 상태·물건·기억·세계관 ${aged}개를 주입에서 뺐어요 (서고에는 남아 있고, 되살릴 수 있어요)`);
             }
         } catch (e) {
             if (strict) throw e;
@@ -7063,8 +7098,9 @@ async function summarizeChunks(store, { flushAll = false, onProgress = null, sho
     if (made && store.chunkSummaries.length > cap) {
         try { await regroupChunksIntoArcs(store); } catch (e) { console.warn(`[${MODULE_NAME}] 안전 상한 재그룹핑 실패`, e); }
         while (store.chunkSummaries.length > cap && !shouldStop?.()) {
-            const oldest = store.chunkSummaries.slice(0, 4);
-            store.chunkSummaries = store.chunkSummaries.slice(4);
+            // 사이에 연대기가 낀 묶음끼리는 합치지 않는다
+            const oldest = adjoiningRuns(store.chunkSummaries.slice(0, 4), recordedTurnIndexes(store))[0];
+            store.chunkSummaries = store.chunkSummaries.slice(oldest.length);
             await pushArcFromChunks(store, oldest);
         }
     }
@@ -7283,7 +7319,9 @@ async function regroupChunksIntoArcs(store) {
 
     let mergedGroups = 0;
     const remaining = [];
-    for (const group of resolvedGroups) {
+    // 사이에 다른 요약(연대기)이 낀 묶음끼리는 합치지 않는다 — 합친 글이 그 구간을 건너뛴 채 덮는다
+    const recorded = recordedTurnIndexes(store);
+    for (const group of resolvedGroups.flatMap(g => adjoiningRuns(g, recorded))) {
         if (group.length < 2) { remaining.push(group[0]); continue; }
         // 합친 글이 검수에 걸리면 묶음을 그대로 둔다
         if (await pushArcFromChunks(store, group, { keepOnFail: true })) mergedGroups++;
@@ -7369,7 +7407,9 @@ async function maybeConsolidateArcs(store) {
 
     let mergedCount = 0;
     const finalArcs = [];
-    for (const group of resolvedGroups) {
+    // 목록에서는 이웃이어도 사이 구간이 아직 묶음 요약으로 남아 있는 연대기끼리는 합치지 않는다
+    const recorded = recordedTurnIndexes(store);
+    for (const group of resolvedGroups.flatMap(g => adjoiningRuns(g, recorded))) {
         if (group.length < 2) { finalArcs.push(group[0]); continue; }
         const one = await mergeArcsIntoOne(store, group);
         if (one) { finalArcs.push(one); mergedCount++; } else finalArcs.push(...group);
@@ -9325,7 +9365,8 @@ async function buildPacketSections(query, supervisorPlan) {
         if (drop.size) for (let i = locks.length - 1; i >= 0; i--) if (drop.has(locks[i].id)) locks.splice(i, 1);
     }
     const plans = store.locks.filter(l => normLockKind(l.kind) === 'author_plan' && l.status === 'active' && l.veil).slice(-4).map(l => ({ id: l.id, veil: String(l.veil) }));
-    const rules = store.worldRules.slice(-8);
+    // 요약 때 "뒤집혔다 · 끝났다"고 본 세계관 줄은 싣지 않는다 (서고에는 남고, 다시 적히면 돌아온다)
+    const rules = store.worldRules.filter(r => r.expired == null).slice(-8);
     const scene = getSceneSnapshot(store);
     // 가장 최근 상태창 — 옛 답변이 숨겨지거나 막간이 끼어도 시간·날짜·장소가 이어지게.
     // 다시 생성하는 중이면 지금 다시 쓰는 답변의 상태창은 빼고 그 앞의 것을 알려준다.
@@ -9376,6 +9417,22 @@ async function buildPacketSections(query, supervisorPlan) {
         const k = String(s.entity || '').toLowerCase();
         moveAnchor.set(k, Math.max(moveAnchor.get(k) || 0, s.turnIndex || 0));
     }
+    // 돌아온 사람: 행방("어디 갔다")이 적힌 뒤에 그 사람이 있는 자리가 적혔거나, 장면의 "함께 있는 사람"에 올랐으면 그 행방은 지난 것이다
+    // (퇴근길이던 사람이 집에 와 한 장면에 있는데 "퇴근길 운전 중"이 계속 실리던 것). 자리에 없는 사람의 행방은 그대로 둔다
+    const presentRow = [...store.entityStates].reverse().find(s => String(s.entity || '').toLowerCase() === 'scene' && String(s.slot || '').toLowerCase() === 'present');
+    const presentLow = String(presentRow?.value || '').toLowerCase();
+    const backAnchor = new Map();
+    for (const s of store.entityStates) {
+        if (canonSlot(s.slot) !== 'location' || s.claim === 'belief') continue;
+        const k = entityKey(s.entity);
+        backAnchor.set(k, Math.max(backAnchor.get(k) || 0, s.turnIndex || 0));
+    }
+    if (presentLow) for (const c of store.characters) {
+        if (!cardNamedIn(presentLow, c)) continue;
+        const k = entityKey(c.name);
+        // 함께 있다고 적힌 사람은 그 뒤에 하던 일이 적힌 것도 돌아왔다는 뜻이다
+        backAnchor.set(k, Math.max(backAnchor.get(k) || 0, presentRow.turnIndex || 0, actAnchor.get(String(c.name || '').toLowerCase()) || 0));
+    }
     // 장면 우선: 최근 메시지에 이름(별칭 포함)이 등장한 인물을 먼저 싣는다 —
     // 대인원 채팅에서 "지금 장면에 있는" 인물이 상한(10명)에 잘려 나가지 않게
     // 숨은 패킷 속 이름이 "장면에 있다"로 오인되지 않게 걷어낸 본문으로 판정
@@ -9423,6 +9480,7 @@ async function buildPacketSections(query, supervisorPlan) {
                 const at = s.turnIndex || 0;
                 if (at < sceneAnchorTurn || at < (actAnchor.get(String(s.entity || '').toLowerCase()) || 0) || filedEarlierDay(s)) return false;
             }
+            if (canonSlot(s.slot) === 'whereabouts' && (s.turnIndex || 0) < (backAnchor.get(entityKey(s.entity)) || 0)) return false;
             // 오래 그대로인 상태는 그 인물이 장면에 있을 때만 — 자리에 없는 사람의 옛 상태는 다시 등장할 때 돌아온다
             return age <= 40 || stateInScene(s);
         })
@@ -9944,7 +10002,10 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
             // 그 대목이 이야기 며칠째의 일인지 — 절대값이라 턴이 지나도 바뀌지 않는다 (고정 장부의 캐시를 깨지 않는다)
             const dA = s.carried ? null : parts.storyAges?.dayOf?.get(s.fromTurn), dB = s.carried ? null : parts.storyAges?.dayOf?.get(s.toTurn);
             const span = (parts.storyTotalDays || 0) >= 1 && dA && dB ? ` · story day${dA === dB ? ` ${dA}` : `s ${dA}–${dB}`}` : '';
-            entry('Story So Far', s.id || `${s.fromTurn}-${s.toTurn}`, `- [${tag}${span}]${summaryBody(body)}`);
+            // 앞 요약의 범위 안에 든 구간 (풀지 못한 겹침) — 차례로 읽으면 뒤의 일처럼 보이니 그 안쪽 일임을 밝힌다
+            const inside = !s.carried && !s.recalled && sums.some(o => o !== s && !o.carried && !o.recalled && o.fromTurn < s.fromTurn && o.toTurn > s.toTurn)
+                ? ' · happened within the span of an entry above, not after it' : '';
+            entry('Story So Far', s.id || `${s.fromTurn}-${s.toTurn}`, `- [${tag}${span}${inside}]${summaryBody(body)}`);
         });
     }
     if (parts.locks.length) {
@@ -10580,6 +10641,8 @@ function renumberTurns(store) {
         if (r.createdTurn != null) r.createdTurn = remap(r.createdTurn);
         if (r.valueTurn != null) r.valueTurn = remap(r.valueTurn);
         for (const h of (r.hist || [])) h.turn = remap(h.turn);
+        if (r.expired != null) r.expired = remap(r.expired);
+        if (r.checkedTurn != null) r.checkedTurn = remap(r.checkedTurn);
     }
     for (const s of store.entityStates) {
         s.turnIndex = remap(s.turnIndex);
@@ -12561,6 +12624,7 @@ function conflictClaims(store) {
         claims.push({ key: `s:${st.id}`, about: aboutOf(st.entity), text: value, turn: st.turnIndex || 0, label: `상태 · ${st.entity}.${st.slot}`, show: st.value });
     }
     for (const r of store.worldRules) {
+        if (r.expired != null) continue;
         const about = firstPerson(`${r.key} ${r.value}`);
         if (about) claims.push({ key: `r:${r.id || r.key}`, about, text: r.value, turn: r.turnIndex || 0, label: `캐논 · ${r.key}`, show: r.value });
     }
@@ -12631,8 +12695,8 @@ function renderStatePanel() {
     if (!store.worldRules.length) $rules.append('<div class="memoria__empty">기록된 캐논이 없습니다.</div>');
     for (const r of store.worldRules) {
         $rules.append($(cardRow({
-            attrs: `data-id="${escapeHtml(r.id)}"`,
-            head: `<b>${escapeHtml(r.key)}</b>`, meta: `${escapeHtml(r.scope)}${r.scopeName ? `:${escapeHtml(r.scopeName)}` : ''} · t${r.turnIndex}`,
+            cls: r.expired != null ? ' is-dormant' : '', attrs: `data-id="${escapeHtml(r.id)}"`,
+            head: `${r.expired != null ? '<span class="memoria__badge memoria-rule-revive" role="button" tabindex="0" title="요약할 때 이야기가 뒤집었거나 끝난 사정으로 보아 주입에서 뺐습니다. 이야기에서 다시 적히면 돌아옵니다 — 누르면 바로 되살립니다">지나감 ↺</span>' : ''}<b>${escapeHtml(r.key)}</b>`, meta: `${escapeHtml(r.scope)}${r.scopeName ? `:${escapeHtml(r.scopeName)}` : ''} · t${r.turnIndex}`,
             body: escapeHtml(r.value),
             actions: [rowBtn('memoria-rule-delete', 'fa-trash', '삭제')],
         })));
@@ -14234,6 +14298,12 @@ function bindUI() {
         if (!it) return;
         delete it.dormant;
         persistStore(); renderItemsPanel(); updateInjection();
+    });
+    $('#memoria_settings').on('click', '.memoria-rule-revive', function () {
+        const r = getStore().worldRules.find(x => x.id === $(this).closest('.memoria__row').data('id'));
+        if (!r) return;
+        delete r.expired;
+        persistStore(); renderStatePanel(); updateInjection();
     });
     $('#memoria_settings').on('click', '.memoria-state-revive', function () {
         const st = getStore().entityStates.find(x => x.id === $(this).closest('.memoria__row').data('id'));

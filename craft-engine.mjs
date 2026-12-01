@@ -1092,7 +1092,7 @@ export function splitClosedLine(raw) {
         return '';
     }).replace(/^[ \t]*STALE[ \t]*[:：](.*)$/gim, (m, rest) => {
         // "STALE: s2, m1" — 이 구간을 읽고 보니 더는 맞지 않는 상태·물건·기억 (같은 호출에 얹어 묻는다)
-        for (const tag of String(rest).toLowerCase().match(/\b[smi]\d{1,2}\b/g) || []) if (!stale.includes(tag)) stale.push(tag);
+        for (const tag of String(rest).toLowerCase().match(/\b[smir]\d{1,2}\b/g) || []) if (!stale.includes(tag)) stale.push(tag);
         return '';
     }).replace(/\n{3,}/g, '\n\n').trim();
     return { text, closed, stale };
@@ -1805,6 +1805,44 @@ export function summaryHoles({ turnIndexes = [], spans = [], coveredTurn = 0, vo
         else { last.toTurn = i; last.turns++; }
     }
     return gaps;
+}
+
+/**
+ * 요약 줄(fromTurn 순)을 "이어진 것끼리" 나눈다 — 이웃한 두 줄 사이에 기록된 턴이 끼어 있으면 거기서 끊는다.
+ * 연대기 목록에서는 이웃이어도 그 사이 구간이 아직 묶음 요약으로 남아 있을 수 있다. 그런 둘을 합치면
+ * 합친 글(t1–t48)이 사이 구간(t17–t32)을 건너뛴 채 그 범위를 덮고, 나중에 사이 구간이 따로 연대기가 되어 시간 순서가 뒤집힌다.
+ * 반환: [[줄, ...], ...]
+ */
+export function adjoiningRuns(list, turnIndexes = []) {
+    const turns = [...new Set((turnIndexes || []).map(Number))].sort((a, b) => a - b);
+    const between = (a, b) => turns.some(t => t > a && t < b);
+    const runs = [];
+    for (const row of list || []) {
+        const last = runs[runs.length - 1];
+        if (last && !between(Number(last[last.length - 1].toTurn), Number(row.fromTurn))) last.push(row);
+        else runs.push([row]);
+    }
+    return runs;
+}
+
+/**
+ * 다른 요약을 통째로 품은 연대기를 찾아, 합치기 전 묶음(sourceChunks)으로 되돌릴 수 있는 것을 고른다.
+ * 품긴 요약이 어느 묶음과도 겹치지 않고(=그 구간을 건너뛴 채 합쳐진 것) 되돌린 조각이 max 개를 넘지 않을 때만.
+ * 반환: [{ arc, pieces: [{ fromTurn, toTurn, text }] }]
+ */
+export function nestedArcSplits(arcs, others = [], max = 8) {
+    const out = [];
+    const all = [...(arcs || []), ...(others || [])];
+    for (const arc of arcs || []) {
+        if (arc.carried) continue;
+        const inside = all.filter(o => o !== arc && !o.carried && o.fromTurn > arc.fromTurn && o.toTurn < arc.toTurn);
+        if (!inside.length) continue;
+        const src = (Array.isArray(arc.sourceChunks) ? arc.sourceChunks : []).filter(x => x && x.text && Number(x.toTurn) >= Number(x.fromTurn));
+        if (src.length < 2 || src.length > max) continue;
+        if (inside.some(o => src.some(x => x.fromTurn <= o.toTurn && x.toTurn >= o.fromTurn))) continue;
+        out.push({ arc, pieces: [...src].sort((a, b) => a.fromTurn - b.fromTurn).map(x => ({ fromTurn: Number(x.fromTurn), toTurn: Number(x.toTurn), text: String(x.text) })) });
+    }
+    return out;
 }
 
 /** 턴 번호 목록을 size개씩 나눈다. 끝에 남는 자투리(절반 미만)는 앞 묶음에 붙인다. 반환: [[...], ...] */
