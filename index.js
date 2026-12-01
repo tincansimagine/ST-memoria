@@ -6897,6 +6897,36 @@ function digestTag(t) {
 }
 
 const RECALL_KEEP_RATIO = 0.5;
+/** 흔한 풀이말의 이음꼴인가 — "보고 · 놓고 · 주며 · 하면서". 낱말로는 내용이 아니다 */
+const VERB_LINK_ENDS = ['면서', '어서', '아서', '지만', '는데', '다가', '고도', '고', '며', '면', '다', '는', '던', '어', '아', '게', '지', '자', '서', '니', '도'];
+function commonVerbForm(t) {
+    const w = String(t || '');
+    if (COMMON_VERB_STEM.has(w) || verbStems(w).some(v => COMMON_VERB_STEM.has(v))) return true;
+    return VERB_LINK_ENDS.some(e => w.length > e.length && w.endsWith(e) && COMMON_VERB_STEM.has(w.slice(0, -e.length)));
+}
+/** 뜻보다 문법 구실을 하는 이름씨 — 드문 낱말로 치지 않는다 ("나올 동안 · 하나 꺼내") */
+const FUNC_NOUN = new Set(['동안', '하나', '둘', '잠깐', '잠시', '정도', '때문', '다음', '이후', '이전', '도중', '가운데', '대신', '만큼', '대로', '쪽', '번', '조금', '약간', '그냥', '일단', '우선', '먼저', '나중', '금방', '방금', '아까', '이따']);
+
+/** 지금 하자는 말 · 해 달라는 말인가 — 권하기(-ㄹ래 · -ㄹ까 · -자), 부탁(-줘 · -줄래), 하겠다는 말(-ㄹ게). 옛일을 짚거나(했던 · 또 · 다시) 사실을 묻는 말(왜 · 언제 · 얼마)은 아니다 */
+function isNowTalk(text) {
+    const t = String(text || '');
+    if (!t.trim() || SAID_BEFORE_RE.test(t) || PAST_QUERY_RE.test(t)) return false;
+    if (/(?:^|[^가-힣])(?:또|다시|저번|지난|왜|언제|어디서|누가|누구|얼마|몇|어떻게\s*됐|뭐였|뭐라고\s*했)/.test(t) || /[았었였했](?:어|다|지|네|는데|잖|나|니|냐|더라)/.test(t)) return false;
+    // 지문 한 줄("(휴대폰을 집어 들고 시간을 확인한다)" · "*의자를 빼고 앉는다*")도 지금 하는 일이다
+    if (/^\s*(?:\([^()]*\)|\*[^*]+\*|（[^（）]*）)\s*$/.test(t)) return true;
+    const jong = (ch) => (ch && ch >= '가' && ch <= '힣' ? (ch.charCodeAt(0) - 0xAC00) % 28 : -1);
+    for (const clause of t.split(/[.?!~…,，\n"“”]+/)) {
+        const w = (clause.trim().split(/\s+/).pop() || '').replace(/[^가-힣]/g, '');
+        if (w.length < 2) continue;
+        const last = w[w.length - 1], prev = w[w.length - 2];
+        if (/(?:줘|줄래|주라|주세요|주실래요|줄래요)$/.test(w)) return true;
+        // "-ㄹ까"는 넣지 않는다 — 권하는 말("먹을까")이기도 하지만 궁금해하는 말("괜찮을까")이기도 하다
+        if ((last === '래' || last === '게') && jong(prev) === 8) return true;                           // 쉴래 · 할게
+        if (/(?:래요|게요)$/.test(w) && jong(w[w.length - 3]) === 8) return true;                         // 바를래요 · 할게요
+        if (/^(?:먹자|가자|자자|하자|쉬자|보자|놀자|씻자|나가자|들어가자|일어나자)$/.test(w) || /하자$/.test(w)) return true;
+    }
+    return false;
+}
 // 어느 글에나 나오는 풀이말 줄기 — 이것이 맞았다고 내용이 맞은 것은 아니다
 const COMMON_VERB_STEM = new Set(['하', '되', '있', '없', '이', '아니', '가', '오', '보', '주', '받', '같', '말하', '알', '모르', '싶', '않', '못하', '나', '내', '두', '놓', '지', '들', '만들', '생기', '나오', '들어가', '나가', '보이', '대하', '위하', '그러', '이러', '어떻', '그렇', '좋', '싫', '크', '작', '많', '적']);
 // 옛일을 짚는 말씨 — "했던 · 줬었는데 · 그랬잖아 · 아직도 · 생각나". 눈앞의 것을 말한 낱말이라도 이런 말이면 옛 장면을 찾는 것이다
@@ -8050,7 +8080,7 @@ function centeredCos(C, q, m, v) {
 /** 평균을 빼고 보면 거의 닮지 않은 짝(흔한 결로만 닮음)은 의미 유사도를 덜 믿는다: 0 이하 → 0.4배, 0.1 이상 → 그대로 */
 const genericGate = (cc) => (cc == null ? 1 : cc <= 0 ? 0.4 : cc >= 0.1 ? 1 : 0.4 + 6 * cc);
 
-async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
+async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { continuing = false } = {}) {
     // 아직 원문으로 보이는 기억인가 — 장부에는 싣지 않는다 (buildPacketSections 와 같은 잣대)
     const seenFrom = visibleFrom();
     const stillSeen = (m) => !m.pinned && ((getStore().turnCounter - (m.turnIndex || 0)) <= 1 || (Number.isInteger(Number(m.mesId)) && Number(m.mesId) >= seenFrom && chat[Number(m.mesId)] && !chat[Number(m.mesId)].is_system));
@@ -8181,7 +8211,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
     })();
     // 장면 글과 닿았는지 볼 때, 이 서고에 흔한 낱말은 세지 않는다 — 둘이 한집에서 지내는 이야기에서는 "소파 · 무릎 · 방문 · 목소리"가 기억 수십 개에 나와,
     // 직전 답에 그런 낱말 둘만 있어도 "응." 한마디에 옛 장면 서넛이 딸려 왔다. 서고의 스무 개 중 하나 넘게 나오는 낱말은 그 이야기의 배경이지 단서가 아니다
-    const tailSkip = { grams: commonNames.grams, has: (t) => commonNames.has(t) || (lexW.wordDf.get(t) || 0) > Math.max(3, Math.floor(lexW.n * 0.05)) };
+    const tailSkip = { grams: commonNames.grams, has: (t) => commonNames.has(t) || (lexW.wordDf.get(t) || 0) > Math.max(3, Math.floor(lexW.n * 0.05)) || koCommon(t) || FUNC_NOUN.has(t) || BROAD_CUE.has(t) || commonVerbForm(t) };
     const knownNames = [name1, name2, ...(store.characters || []).flatMap(c => [c.name, ...(c.aliases || [])])]
         .map(n => String(n || '').toLowerCase()).filter(n => n.length >= 2);
     let coolBefore = chat.length - 1;
@@ -8237,15 +8267,16 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
     const TEMPORAL_META = new Set(['지금', '현재', '요즘', '처음', '초반', '예전', '옛날', '최근', '방금', '아까', '직전', '직후', '나중', '원래', '당시', '그때', 'before', 'after', 'first', 'recently', 'currently', 'now', 'latest', 'originally', '最初', '当初', '现在', '最近', '今', '以前', '之后']);
     const isTemporalMeta = (w) => TEMPORAL_META.has(w) || TEMPORAL_META.has(looseStem(w));
     const earlyQuery = /(?:처음|초반|첫날|첫\s*만남|맨\s*처음|원래|예전|옛날|이전에|전에는|한때|at first|first time|originally|in the beginning|used to|back then|formerly|最初|当初|以前|昔|第一次|从前|原来)/i.test(queryLower);
-    const latestQuery = !earlyQuery && /(?:가장\s*최근|제일\s*최근|지금|현재|요즘|방금|최근에|most recent|latest|right now|currently|nowadays|最近|现在|今)/i.test(queryLower);
-    const beforeQuery = /(?:직전|하기\s*전|기\s*전|전에|앞서|before|prior to|just before|直前|之前)/i.test(queryLower);
-    const afterQuery = /(?:직후|난\s*뒤|한\s*뒤|고\s*난\s*뒤|그\s*뒤|그\s*후|이후에|afterwards|following|直後|之后|以后)/i.test(queryLower);
-    const whyQuery = /(?:왜|어쩌다|이유|까닭|때문|무슨\s*일|why|how come|what caused|reason|なぜ|なんで|どうして|为什么|为何)/i.test(queryLower);
+    const latestQuery = !earlyQuery && /(?:가장\s*최근|제일\s*최근|지금|현재|요즘|방금|최근에|아직도|여전히|이제는|이젠|이제\s*와서|still\b|anymore|any longer|most recent|latest|right now|currently|nowadays|最近|现在|今)/i.test(queryLower);
+    const beforeQuery = !continuing && /(?:직전|하기\s*전|기\s*전|전에|앞서|before|prior to|just before|直前|之前)/i.test(queryLower);
+    const afterQuery = !continuing && /(?:직후|난\s*뒤|한\s*뒤|고\s*난\s*뒤|그\s*뒤|그\s*후|이후에|afterwards|following|直後|之后|以后)/i.test(queryLower);
+    const whyQuery = !continuing && /(?:왜|어쩌다|이유|까닭|때문|무슨\s*일|why|how come|what caused|reason|なぜ|なんで|どうして|为什么|为何)/i.test(queryLower);
     const allNames = [...new Set([name1, name2, ...(store.characters || []).flatMap(c => [c.name, ...(c.aliases || [])])].map(n => String(n || '').toLowerCase()).filter(Boolean).flatMap(n => [n, toSimp(n)]))];
     const isNameBit = (w) => { const st = looseStem(w); return allNames.some(n => n.includes(st) || n.includes(w)); };
     const rareWords = rareQueryWords(queryText, [...indexLower.values()]).filter(r => (lexW.wordDf.get(r.word) || 0) <= Math.max(2, lexW.n * 0.02) && !isNameBit(r.word) && !isTemporalMeta(r.word) && !verbStems(r.word).length && !koCommon(r.word) && !ONE_SYL_VERB_FORM.test(r.word) && !BROAD_CUE.has(r.word) && !BROAD_CUE.has(looseStem(r.word))
         // 한 글자 이름씨에 조사가 붙은 말("문을 · 손이")은 글자 조각으로 세면 딴 낱말("방문을 · 양손이")에 걸린다 — 한 글자 이름씨는 아래에서 따로, 더 엄하게 센다
-        && !(/^[가-힣]{2}$/.test(r.word) && [...looseStem(r.word)].length === 1));
+        && !(/^[가-힣]{2}$/.test(r.word) && [...looseStem(r.word)].length === 1)
+        && !FUNC_NOUN.has(r.word) && !FUNC_NOUN.has(looseStem(r.word)) && !commonVerbForm(r.word));
     // 서고에 드문 말로 무언가를 콕 집어 물었으면("나침반 어디 뒀더라") 그 물음이 앞선다 — 장면을 닮은 흔한 기억이 끼어들지 않게
     // 낱말 축의 무게: 그 채팅에서 드문 낱말 · 조각일수록 무겁다 (서고 기억과 채팅 원문으로 센다)
     const qStems = stemSet(lexQueryText);
@@ -8302,6 +8333,10 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
         }
     }
     const isCasualChat = CASUAL_SMALLTALK_RE.test(queryLower);
+    // 지금 하자는 말 · 해 달라는 말("핸드크림 바를래? · 수건 좀 꺼내 놔줘 · 소파에 누워서 쉴래?") — 옛일을 짚지도 묻지도 않는다.
+    // 이런 말에 든 물건 이름 하나로 그 물건이 나온 옛 장면(대개 가장 센 장면)이 실리면 일상 장면이 그쪽으로 끌려간다
+    const nowTalk = !continuing && isNowTalk(queryLower);
+    const stillAsk = /아직도|여전히|이제는|이젠|still\b|anymore|any longer/.test(queryLower);
     // 단서가 몇 개의 기억에 달려 있는지 — 여러 기억에 두루 달린 단서("음식 · 날씨 · 방법")는 하나 맞았다고 그 기억을 가리키는 것이 아니다
     const hintDf = new Map();
     for (const m of active) for (const h of new Set((m.hints || []).map(x => String(x).toLowerCase().trim()))) hintDf.set(h, (hintDf.get(h) || 0) + 1);
@@ -8493,7 +8528,12 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
         const whoHit = entityHit && !selfOnly && (matchedEntities.some(rareWho) || saidSomething());
         const hereHit = presenceHit && ((m.entities || []).some(e => presentEntities.has(keyOfEntity(e)) && !everywhere(e)) || saidSomething());
         const tLexHit = Boolean(tLex && lex >= 0.05 && lexContentHit(lexW, m.id, tLex, everywhereOn ? tailSkip : commonNames, everywhereOn ? 2 : 1));
-        const hasSignal = (lex >= 0.035 && (namedHere || (wordHits >= 2 && lexContentHit(lexW, m.id, qLex, saidSkip)))) || tLexHit || whoHit || hintSure || rareSure || conceptSure;
+        // "아직도 치마만 입어야 해?" — 지금도 그런지를 묻는 말은 그 낱말이 든 가장 최근 기록을 찾는 것이다. 낱말 하나만 맞아도 후보로 둔다 (최신 쪽이 앞선다)
+        const hasSignal = (lex >= 0.035 && (namedHere || ((wordHits >= 2 || (stillAsk && wordHits >= 1)) && lexContentHit(lexW, m.id, qLex, saidSkip)))) || tLexHit || whoHit || hintSure || rareSure || conceptSure;
+        // 지금 하자는 말에는 옛 기억을 싣지 않는다 — 늘 따라붙는 것(알레르기 · 금기)은 그대로. 드문 낱말을 끼고 낱말 둘이 맞은 기억만 남긴다
+        if (nowTalk && !m.lasting && !(rareHits.length && lexContentHit(lexW, m.id, qLex, saidSkip, 2))) continue;
+        // 입력 없이 이어 받을 때는 장면 글이 물음 노릇을 한다 — 내 말이 아니니 드문 낱말 하나 · 단서 하나로는 싣지 않고, 서고에 흔하지 않은 낱말이 여럿 닿은 기억만
+        if (continuing && !lexContentHit(lexW, m.id, qLex, tailSkip, everywhereOn ? 3 : 2)) continue;
         if (!hasSignal && !(hereHit && cos >= settings.minCosine * 0.5)) {
             if (!hasSemantic) continue;
             if (cos < settings.minCosine) continue;
@@ -8612,8 +8652,11 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
     if (candidates.length && (whyQuery || beforeQuery || afterQuery)) {
         const anchor = candidates[0];
         if (anchor.score >= 0.24 && Number.isFinite(anchor.m.turnIndex) && anchor.m.turnIndex > 0) {
+            // 물음에 맞은 기억(앵커)은 꼭 싣는다 — 앞 턴 기억 셋이 위로 올라가 종류별 자리(셋)를 다 쓰면 정작 앵커가 빠졌다 ("머리 왜 잘랐지"에 자른 날이 빠지고 그 전날 일만)
+            anchor.lastingKeep = true;
+            let lifted = 0;
             const anchorKeys = new Set((anchor.m.entities || []).map(keyOfEntity));
-            const anchorSelfExplains = /(?:때문|바람에|탓에|생겼|넘어져|스쳐|맞아|걸려|두고|이유로|로\s*인해|because|from\s+the|over\s+|due\s+to)/i.test(String(anchor.m.summary || ''));
+            const anchorSelfExplains = /(?:때문|바람에|탓에|생겼|넘어져|스쳐|맞아|걸려|두고|이유로|로\s*인해|못해|않으려|하려고|하려던|려고|위해|격분하여|분노해|질투해|because|from\s+the|over\s+|due\s+to|so that|in order to)/i.test(String(anchor.m.summary || ''));
             const wantBefore = whyQuery || beforeQuery;
             const wantAfter = afterQuery && !beforeQuery;
             for (const m of eligible) {
@@ -8627,7 +8670,9 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
                 const sharesEntity = (m.entities || []).some(e => anchorKeys.has(keyOfEntity(e)));
                 if (!sharesEntity) continue;
                 // 인접 직전/직후 기억 승격: 앵커 자체가 원인을 설명하지 않는 "왜" 질의나, 명시적 "직전/직후" 질의면 앵커 바로 앞/위로 올린다
-                const promoteAbove = (beforeQuery && dt < 0) || (afterQuery && dt > 0) || (whyQuery && dt < 0 && !anchorSelfExplains);
+                // 앵커 위로 올리는 것은 둘까지 — 그 뒤는 앵커 바로 아래에 둔다
+                const promoteAbove = ((beforeQuery && dt < 0) || (afterQuery && dt > 0) || (whyQuery && dt < 0 && !anchorSelfExplains)) && lifted < 2;
+                if (promoteAbove) lifted++;
                 const boostScore = promoteAbove ? anchor.score + 0.025 / Math.abs(dt) : Math.max(0.24, anchor.score * 0.94);
                 const existing = candidates.find(c => c.m.id === m.id);
                 if (existing) {
@@ -8827,6 +8872,8 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
                 maxSim = Math.max(maxSim, sim);
                 // 같은 턴의 사실상 동일한 기억(원문 에피소드 vs 사서의 사건 기억)은 하나만 싣는다
                 if (s.m.turnIndex === c.m.turnIndex && sim > 0.82) { sameTurnDupe = true; break; }
+                // 턴 기록에서 만든 기억(episode_raw)과 사서가 따로 적은 기억은 같은 일을 말만 바꿔 적는다 — 벡터로는 덜 닮아 보여 둘 다 실리고 자리를 두 칸 썼다
+                if (s.m.turnIndex === c.m.turnIndex && ts >= 0.3 && ((s.m.tags || []).includes('episode_raw') !== (c.m.tags || []).includes('episode_raw'))) { sameTurnDupe = true; break; }
             }
             if (sameTurnDupe) continue;
             const val = lambda * c.score - (1 - lambda) * maxSim;
@@ -9479,7 +9526,7 @@ async function buildPacketSections(query, supervisorPlan) {
     // 입력 없이 이어 받는 중이면 내 지난 입력은 몇 턴 전 것이다 — 그걸 보조 질의로 쓰면 그때의 장면이 다시 떠오른다
     const lastTold = [...chat].reverse().find(m => m && !m.is_system && !isSideMessage(m));
     const recallContext = narratorMode || (lastTold && !lastTold.is_user) ? [] : recentUserTexts.slice(1);
-    const { selected, hiddenProtected, pinned, triggered, trace = new Map(), intent: recallIntent = "", shortQ: recallShort = false, centered: recallCentered = false } = await retrieveMemories(query, recallContext, lastAssistantText);
+    const { selected, hiddenProtected, pinned, triggered, trace = new Map(), intent: recallIntent = "", shortQ: recallShort = false, centered: recallCentered = false } = await retrieveMemories(query, recallContext, lastAssistantText, { continuing: !narratorMode && !!lastTold && !lastTold.is_user });
     const recallCandidates = [...pinned, ...triggered, ...selected];
 
     const publicRecall = [];
