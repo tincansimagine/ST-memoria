@@ -131,6 +131,8 @@ export function looseStem(word) {
         if (!p) break;
         w = w.slice(0, -p.length);
     }
+    // 높임 "님"은 뜻을 바꾸지 않는다 — "편집장님 · 선배님 · 사장님"은 "편집장 · 선배 · 사장"과 같은 사람이다 (손님 · 스님 같은 두 글자 말은 그대로)
+    if (w.endsWith('님') && [...w].length >= 3) w = w.slice(0, -1);
     return w;
 }
 
@@ -1367,11 +1369,16 @@ export function rareQueryWords(queryText, docs, { share = 0.05, minDocs = 8 } = 
     if (n < minDocs) return [];
     const limit = Math.max(1, Math.floor(n * share));
     const out = [];
-    for (const word of contentWords(queryText)) {
-        if (KO_COMMON.has(word) || EN_STOP.has(word)) continue;
-        let df = 0;
-        for (const d of docs) { if (d.includes(word) && ++df > limit) break; }
-        if (df >= 1 && df <= limit) out.push({ word, idf: Math.log((n + 1) / df) });
+    for (const raw of contentWords(queryText)) {
+        if (KO_COMMON.has(raw) || EN_STOP.has(raw)) continue;
+        // 높임 "님"을 붙여 부른 말("편집장님 · 선배님")은 기록에 "편집장 · 선배"로 적혀 있다 — 붙인 꼴로 없으면 뗀 꼴로 센다
+        const bare = /^[가-힣]{3,}님$/.test(raw) ? raw.slice(0, -1) : '';
+        for (const word of bare ? [raw, bare] : [raw]) {
+            let df = 0;
+            for (const d of docs) { if (d.includes(word) && ++df > limit) break; }
+            if (df >= 1 && df <= limit) { out.push({ word, idf: Math.log((n + 1) / df) }); break; }
+            if (df > limit) break;
+        }
     }
     return out;
 }

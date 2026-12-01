@@ -2637,17 +2637,22 @@ function lexScore(L, id, q, t) {
  * 낱말 축 점수는 서고에 없는 낱말을 셈에서 빼고 매긴다 — 그래서 이야기와 상관없는 물음("포르투갈의 수도가 어디야?")은
  * 남은 흔한 말("어디 · is · the")만으로 높은 점수를 받는다. 실을지 말지는 이쪽으로 가린다.
  */
-function lexContentHit(L, id, q) {
+function lexContentHit(L, id, q, skip = null, min = 1) {
     const d = L.docs.get(id);
     if (!d) return false;
+    // min: 서로 다른 낱말이 몇 개 닿아야 하나 — 같은 낱말의 다른 꼴("식탁 · 식탁에서")은 하나로 센다
+    const seen = new Set();
     for (const t of q.stems) {
-        if (t.startsWith('~p:') || !d.words.has(t) || lexTermWeight(t) < 0.4) continue;
-        if (t.startsWith('~')) return true;
+        if (t.startsWith('~p:') || !d.words.has(t) || lexTermWeight(t) < 0.4 || skip?.has(t)) continue;
         const n = [...t].length;
-        if (/^[a-z0-9]+$/.test(t) ? n >= 3 : /\p{Script=Han}/u.test(t) ? true : /^[\p{Script=Hiragana}\p{Script=Katakana}ー]+$/u.test(t) ? n >= 3 : n >= 2) return true;
+        if (!(t.startsWith('~') || (/^[a-z0-9]+$/.test(t) ? n >= 3 : /\p{Script=Han}/u.test(t) ? true : /^[\p{Script=Hiragana}\p{Script=Katakana}ー]+$/u.test(t) ? n >= 3 : n >= 2))) continue;
+        seen.add(t.startsWith('~') ? t : [...t].slice(0, 2).join(''));
+        if (seen.size >= min) return true;
     }
+    if (min > 1) return false;
     let shared = 0;
-    for (const g of q.grams) if (d.grams.has(g) && ++shared >= 2) return true;
+    // 흔한 이름을 뺄 때는 글자 조각 둘로는 모자라다 — 이름에 붙은 조사("온의 · 겸이")와 어미("했다")만 겹쳐도 둘은 채운다
+    for (const g of q.grams) if (d.grams.has(g) && !skip?.grams.has(g) && ++shared >= (skip?.grams.size ? 5 : 2)) return true;
     return false;
 }
 
@@ -7931,7 +7936,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
     const eligible = [];
 
     // 다른 이름 · 호칭 · 이종 문자(レオン↔레온, 桜(さくら)↔사쿠라) · 외래어 음운 흔들림(세바스챤↔세바스찬)으로 불린 사람 매칭
-    const calledKeys = new Set(), calledHay = String(queryText || '').toLowerCase();
+    const calledKeys = new Set(), namedKeys = new Set(), calledHay = String(queryText || '').toLowerCase(); // namedKeys: 호칭이 아니라 이름(다른 표기 · 흔들린 철자 포함)으로 부른 사람
     let selfKey = ''; // '나'로 가리킨 플레이어 — 이름으로 부른 것보다 약한 증거다
     if (settings.recallTune !== false && calledHay.trim()) {
         const qNameTokens = [...new Set(wordsOf(queryText).flatMap(w => { const st = looseStem(w); return st !== w ? [w, st] : [w]; }))].filter(w => [...w].length >= 2);
@@ -7951,7 +7956,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
                 }
                 return false;
             });
-            if (directHit || scriptOrPhonHit) calledKeys.add(entityKey(c.name));
+            if (directHit || scriptOrPhonHit) { calledKeys.add(entityKey(c.name)); namedKeys.add(entityKey(c.name)); }
         }
         for (const k of titleReferred(store, calledHay)) calledKeys.add(k);
         // "내 슬라이드 · where did I stay · 俺と美咲" — 사서는 기억을 이름으로 적지만 플레이어는 자기를 '나'라고 한다
@@ -8005,6 +8010,24 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
     const coolHistory = settings.recallRest !== false ? recallHistoryFor(getCurrentChatId()) : [];
     const entityKeyMemo = new Map();
     const keyOfEntity = (e) => { const r = String(e); if (!entityKeyMemo.has(r)) entityKeyMemo.set(r, entityKey(canonEntityName(store, r))); return entityKeyMemo.get(r); };
+    // 어느 기억에나 나오는 이름은 단서가 아니다 — 둘이서 하는 이야기에서는 거의 모든 기억에 두 사람이 있어서, "형" 한마디나 장면에 있다는 것만으로
+    // 서고 전체가 후보가 되고, 그 가운데 중요하고 최근인 기억(대개 가장 센 장면)이 무슨 말에든 딸려 왔다. 서고의 넷 중 하나 넘게 나오는 사람은 낱말 · 단서가 함께 맞을 때만 친다
+    const whoDf = new Map();
+    for (const m of active) for (const k of new Set((m.entities || []).map(keyOfEntity))) whoDf.set(k, (whoDf.get(k) || 0) + 1);
+    const everywhere = (e) => active.length >= 20 && (whoDf.get(keyOfEntity(e)) || 0) / active.length > 0.4;
+    // 그런 사람의 이름은 낱말로 겹쳐도 내용이 닿은 것이 아니다 (장면 글에 이름이 있다는 것만으로 "어휘 일치"가 되던 것)
+    // 둘이서 하는 긴 이야기에서는 장면 글의 낱말 하나("식탁")만 겹쳐도 그 자리의 옛 장면이 답마다 떠오른다 — 그런 서고에서는 장면 글과 낱말 둘이 닿아야 한다
+    const everywhereOn = (store.characters || []).some(c => !c.disabled && everywhere(c.name));
+    const commonNames = { words: new Set(), grams: new Set(), has(t) { if (this.words.has(t)) return true; for (const w of this.words) if ([...w].length >= 2 && t.startsWith(w)) return true; return false; } };
+    for (const c of store.characters || []) {
+        if (c.disabled || !everywhere(c.name)) continue;
+        for (const n of [c.name, ...(c.aliases || [])]) {
+            const low = String(n || '').toLowerCase().trim();
+            if (!low) continue;
+            for (const w of wordsOf(low)) { commonNames.words.add(w); commonNames.words.add(looseStem(w)); }
+            for (const g of toCharGrams(low)) commonNames.grams.add(g);
+        }
+    }
     const knownNames = [name1, name2, ...(store.characters || []).flatMap(c => [c.name, ...(c.aliases || [])])]
         .map(n => String(n || '').toLowerCase()).filter(n => n.length >= 2);
     let coolBefore = chat.length - 1;
@@ -8301,16 +8324,22 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
             return (df <= 2 && (len >= 3 || /^\p{Script=Han}{2,}$/u.test(r.word))) || (df <= 1 && len >= 2 && !/^[a-z0-9]+$/.test(r.word));
         }));
         const conceptSure = conceptHits.length > 0 && (entityHit || wordHits >= 2 || (wordHits >= 1 && (topicByWord.length < 3 || conceptHits.some(r => (lexW.wordDf.get(r.word) || 0) <= 2))));
-        const tLexHit = Boolean(tLex && lex >= 0.05 && lexContentHit(lexW, m.id, tLex));
-        const hasSignal = (lex >= 0.035 && (namedHere || (wordHits >= 2 && lexContentHit(lexW, m.id, qLex)))) || tLexHit || (entityHit && !selfOnly) || hintSure || rareSure || conceptSure;
-        if (!hasSignal && !(presenceHit && cos >= settings.minCosine * 0.5)) {
+        // 사람이 맞았다는 것이 단서가 되는가 — 어디에나 나오는 사람을 호칭("형")으로 불렀거나 그 사람이 장면에 있다는 것만으로는 서고 전체가 걸린다.
+        // 그럴 때는 내 말의 낱말이 하나라도 그 기억에 닿아야 한다. 이름을 직접 적었으면(다른 표기 · 흔들린 철자 포함) 그 사람을 찾는 것이다
+        const rareWho = (e) => !everywhere(e) || namedKeys.has(keyOfEntity(e)) || queryLower.includes(String(e).toLowerCase());
+        const saidSomething = () => lexContentHit(lexW, m.id, qLex, commonNames);
+        const whoHit = entityHit && !selfOnly && (matchedEntities.some(rareWho) || saidSomething());
+        const hereHit = presenceHit && ((m.entities || []).some(e => presentEntities.has(keyOfEntity(e)) && !everywhere(e)) || saidSomething());
+        const tLexHit = Boolean(tLex && lex >= 0.05 && lexContentHit(lexW, m.id, tLex, commonNames, everywhereOn ? 2 : 1));
+        const hasSignal = (lex >= 0.035 && (namedHere || (wordHits >= 2 && lexContentHit(lexW, m.id, qLex, commonNames)))) || tLexHit || whoHit || hintSure || rareSure || conceptSure;
+        if (!hasSignal && !(hereHit && cos >= settings.minCosine * 0.5)) {
             if (!hasSemantic) continue;
             if (cos < settings.minCosine) continue;
             // 낱말은 하나도 안 맞고 의미로만 걸린 기억: 서고에서 뚜렷이 튀는 것만 (질의 표준편차 2배, 배경 장면만으로는 2.5배)
             const zQ = standsOut(m.id), zS = standsOutScene(m.id);
             if ((zQ != null || zS != null) && (zQ == null || zQ < 2) && (zS == null || zS < 2.5)) continue;
         }
-        if (!hasSemantic && !tLexHit && !entityHit && !hintSure && !rareSure && !conceptSure && !presenceHit && lex < 0.06 && cos < 0.45) continue;
+        if (!hasSemantic && !tLexHit && !whoHit && !hintSure && !rareSure && !conceptSure && !hereHit && lex < 0.06 && cos < 0.45) continue;
 
         // 지나간 기억(잃어버린 물건, 이미 치른 약속, 뒤집힌 사실)은 평소 회상에서 빠진다.
         // 사용자가 그 일을 직접 꺼내거나 옛일을 되짚을 때만 후보가 되고, 주입될 때 "지금은 이렇다"가 붙는다.
