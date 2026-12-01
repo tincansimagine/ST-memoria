@@ -384,13 +384,19 @@ export function pastStateFilter(states, turns) {
     let acc = 0; const dayOf = new Map();
     for (const t of byIndex) { acc += Number(t.elapsedDays) || 0; dayOf.set(t.turnIndex, Math.floor(acc + 1e-6) + 1); }
     const today = Math.floor(acc + 1e-6) + 1;
-    let moved = 0;
-    for (const st of states || []) if (low(st.entity) === 'scene' && ['location', 'place', 'date', 'time_of_day', 'time'].includes(low(st.slot))) moved = Math.max(moved, st.valueTurn ?? st.turnIndex ?? 0);
+    // 장부와 같은 기준: 사람의 상태는 장소·날짜가 바뀔 때만 지난 것이 되고, 장면 분위기는 시간대만 바뀌어도 내려간다
+    let moved = 0, clock = 0;
+    for (const st of states || []) {
+        if (low(st.entity) !== 'scene') continue;
+        const at = st.valueTurn ?? st.turnIndex ?? 0, slot = low(st.slot);
+        if (['location', 'place', 'date'].includes(slot)) moved = Math.max(moved, at);
+        else if (['time_of_day', 'time'].includes(slot)) clock = Math.max(clock, at);
+    }
     return (st) => {
         if (st.claim === 'belief') return false;
         if (st.expired != null) return true;
         const slot = low(st.slot), at = st.turnIndex || 0, earlierDay = (dayOf.get(at) ?? today) < today;
-        if (low(st.entity) === 'scene') return slot === 'mood' && at < moved;
+        if (low(st.entity) === 'scene') return slot === 'mood' && at < Math.max(moved, clock);
         if (!VOLATILE.has(slot)) return false;
         return slot === 'outfit' ? earlierDay : (at < moved || earlierDay);
     };
