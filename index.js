@@ -5564,10 +5564,16 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
         ? `\n\nSTORY CLOCK: before ${batch ? 'this run' : 'this exchange'} the story stood at day ${dayBefore} (day 1 is the day the story began)${[sceneBefore.date, sceneBefore.time].filter(Boolean).length ? ` — last filed as "${[sceneBefore.date, sceneBefore.time].filter(Boolean).join(' ')}"` : ''}. Say where it stands at the END: ${batch ? 'give every "digests" entry a "day" — the day the story has reached when that exchange ends' : 'add a top-level "clock":{"day":N} — the day the story has reached when this exchange ends'}. Also give a top-level "now": one short line, in the language of your other notes, saying when it is in the story at the end and how that sits against what came before, the way a reader would put it ("early winter evening, two months after the festival night", "the morning after the fight"). The clock is required: an answer without it is incomplete. Count every skip the text states or implies, wherever it appears — the player's message, a line of narration, a status bar showing a new date: "the next morning" is +1, "a week later" +7, "two months later" about +60, "three years later" about +1095. A stated skip is never left out or shrunk; this overrides the caution about "time_passed" above. The clock never runs backward — a flashback or a story told inside a scene does not move it. If the day did not change, repeat ${dayBefore} and put the hours in "time_passed".`
         : '';
     /** 사서가 적은 "며칠째"와 흐른 시간으로 이 교환의 경과 일수를 정한다. cursor: 이 교환 직전의 며칠째 */
-    const elapsedFrom = (cursor, dayRaw, parsed) => {
-        const day = readStoryDay(dayRaw);
-        if (Number.isFinite(day) && day > cursor && day - cursor <= 36500) return Math.round(day) - cursor; // 날이 넘어갔다 — 며칠째가 기준
-        return parsed || 0; // 같은 날 — 사서가 적은 흐른 시간(몇 시간)을 따른다
+    // total: 이 교환 직전까지 흐른 날 수(소수 포함). 며칠째 = 내림(total) + 1
+    const elapsedFrom = (total, dayRaw, parsed) => {
+        const cursor = Math.floor(total + 1e-6) + 1, day = readStoryDay(dayRaw);
+        // 날이 넘어갔다 — 며칠째가 기준. 새 날은 그날의 처음에서 시작한다: 앞날에 쌓인 몇 시간을 그대로 이고 가면,
+        // 같은 날 안의 20~30분들이 더해지다 한낮에 하루가 저절로 넘어갔다 (화요일 아침에 day 9 → 10)
+        if (Number.isFinite(day) && day > cursor && day - cursor <= 36500) return Math.round(day) - 1 - total;
+        const p = parsed || 0;
+        // 사서가 같은 날이라고 적었으면, 흐른 시간이 쌓여도 날을 넘기지 않는다
+        if (Number.isFinite(day) && day >= 1 && day <= cursor) return Math.max(0, Math.min(p, cursor - total - 0.01));
+        return p; // 며칠째를 안 적었으면 사서가 적은 흐른 시간을 따른다
     };
     const digests = new Map(); // 묶어 기록할 때: 교환 번호 → 그 턴의 요약·무게·흐른 시간
 
@@ -5735,13 +5741,13 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     // 요약 자리에는 다이제스트(없으면 첫 문장)만 넣고, 원문 발췌는 인용 칸에만 둔다.
     // 사서가 다이제스트에 원문을 그대로 복사해 온 경우(부분 문자열 일치)도 첫 문장으로 대체.
     const rows = [];
-    let dayCursor = dayBefore;
+    let totalCursor = store.turns.reduce((a, t) => a + (t.turnIndex < units[0].turn.turnIndex ? (t.elapsedDays || 0) : 0), 0);
     if (nowNote) turn.nowNote = nowNote; else delete turn.nowNote;
     units.forEach((u, i) => {
         const d = batch ? digests.get(i + 1) : { summary: extracted.turnSummary, importance: extracted.importance, elapsedDays: extracted.elapsedDays, day: extracted.clockDay };
         if (d) {
-            d.elapsedDays = elapsedFrom(dayCursor, d.day, d.elapsedDays);
-            dayCursor = Math.floor(dayCursor - 1 + d.elapsedDays + 1e-6) + 1;
+            d.elapsedDays = elapsedFrom(totalCursor, d.day, d.elapsedDays);
+            totalCursor += d.elapsedDays;
         }
         const mine = extracted.memories.filter(m => (batch ? (m.n === i + 1 || (i === units.length - 1 && !(m.n >= 1 && m.n <= units.length))) : true));
         u.turn.failed = !answered || (!d?.summary && !mine.length);
@@ -7018,7 +7024,8 @@ async function summarizeChunks(store, { flushAll = false, onProgress = null, sho
         // 점검 차례: 가장 오래 살펴보지 않은 떡밥부터 (checkedTurn). 오래된 비밀·정보 격차도 몇 개 함께 올린다 — 이쪽은 닫지 않고 "해소된 듯" 의견만 붙인다
         const byWait = (a, b) => ((a.checkedTurn ?? -1) - (b.checkedTurn ?? -1)) || ((a.turnIndex || 0) - (b.turnIndex || 0));
         const threads = [
-            ...store.locks.filter(l => l.status === 'active' && THREAD_KINDS.includes(normLockKind(l.kind))).sort(byWait).slice(0, 12),
+            // 이 구간이 끝난 뒤에 생긴 떡밥은 올리지 않는다 — 요약은 몇 턴 늦게 만들어져, t58에 생긴 떡밥을 t49~56 요약이 "풀렸다"고 닫는 일이 있었다
+            ...store.locks.filter(l => l.status === 'active' && THREAD_KINDS.includes(normLockKind(l.kind)) && (l.createdTurn ?? l.turnIndex ?? 0) <= toTurn).sort(byWait).slice(0, 12),
             ...store.locks.filter(l => l.status === 'active' && SOFT_LOCK_KINDS.includes(normLockKind(l.kind)) && (l.turnIndex || 0) < fromTurn).sort(byWait).slice(0, 4),
         ];
         const threadTags = new Map(threads.map((l, i) => [`o${i + 1}`, l]));
@@ -7038,11 +7045,18 @@ async function summarizeChunks(store, { flushAll = false, onProgress = null, sho
                 .sort((a, b) => (a.turnIndex || 0) - (b.turnIndex || 0)).slice(0, 8), x => `status — ${x.entity}.${x.slot} = ${x.value}`),
             ...tagStale('i', (settings.itemTracking ? store.items : []).filter(x => !x.disabled && !x.manual && x.dormant == null && (x.updatedTurn || 0) < fromTurn)
                 .sort((a, b) => (a.updatedTurn || 0) - (b.updatedTurn || 0)).slice(0, 4), x => `item — ${x.name}${x.holder ? ` (held by ${x.holder})` : ''}${x.status ? ` [${x.status}]` : ''}`),
-            ...tagStale('m', store.memories.filter(x => STANDING_KINDS.has(x.kind) && !x.retired && !x.disabled && !x.manual && !x.pinned
-                && (x.shown || 0) >= 3 && (x.turnIndex || 0) > 0 && x.turnIndex < fromTurn)
-                .sort((a, b) => (b.shown || 0) - (a.shown || 0)).slice(0, 6), x => `memory (${x.kind}) — ${x.summary}`),
+            // 착각 · 오해는 몇 번 실렸든 올린다 — 풀린 오해가 기록할 때 한 번 놓치면 영영 "아직 그렇게 안다"로 남았다 (오래 살펴보지 않은 것부터)
+            ...tagStale('m', [
+                ...store.memories.filter(x => x.misbelief && !x.retired && !x.disabled && !x.pinned && (x.turnIndex || 0) > 0 && x.turnIndex < fromTurn)
+                    .sort((a, b) => ((a.checkedTurn ?? -1) - (b.checkedTurn ?? -1)) || ((a.turnIndex || 0) - (b.turnIndex || 0))).slice(0, 3),
+                ...store.memories.filter(x => STANDING_KINDS.has(x.kind) && !x.misbelief && !x.retired && !x.disabled && !x.manual && !x.pinned
+                    && (x.shown || 0) >= 3 && (x.turnIndex || 0) > 0 && x.turnIndex < fromTurn)
+                    .sort((a, b) => (b.shown || 0) - (a.shown || 0)).slice(0, 6),
+            ], x => (x.misbelief ? `mistaken belief of ${x.owner || 'someone'} — ${x.summary}${x.truth ? ` (in truth: ${x.truth})` : ''}` : `memory (${x.kind}) — ${x.summary}`)),
             // 인물 카드의 특성: 특성은 카드를 채울 때 한 번만 받으니, 이야기가 뒤집은 것("이성애자 · 결벽적")이 영영 남는다 — 특성이 많이 쌓인 카드, 오래 살펴보지 않은 카드부터
-            ...tagStale('t', store.characters.filter(c => !c.disabled && !c.locked && !c.manual && (c.traits || []).length && (c.firstTurn || 0) < fromTurn)
+            // 꼬리표는 p — t 는 턴 기록의 꼬리표([t12])와 겹친다
+            // 직접 고친 카드도 본다 — 한 번 손댄 카드는 내내 점검에서 빠져 "동성애혐오" 같은 뒤집힌 특성이 남았다. 내린 특성은 인물 탭에서 되살릴 수 있고, 건드리지 말아야 할 카드는 잠그면 된다
+            ...tagStale('p', store.characters.filter(c => !c.disabled && !c.locked && (c.traits || []).length && (c.firstTurn || 0) < fromTurn)
                 .sort((a, b) => ((a.traitCheckedTurn ?? -1) - (b.traitCheckedTurn ?? -1)) || ((b.traits.length) - (a.traits.length))).slice(0, 2)
                 .flatMap(c => c.traits.slice(0, 10).map(t => ({ card: c, trait: t }))).slice(0, 12), x => `trait — ${x.card.name}: ${x.trait}`),
             // 세계관 줄: 이야기가 뒤집은 설정("완고한 이성애자")이나 끝난 사정("감금 한 달째")이 영영 남지 않게 — 오래 살펴보지 않은 것부터
@@ -7051,7 +7065,7 @@ async function summarizeChunks(store, { flushAll = false, onProgress = null, sho
         ];
         const staleBlock = staleLines.length ? `Standing records on file:\n${staleLines.join('\n')}\n` : '';
         const staleDirective = staleLines.length
-            ? '\n\nSTALE CHECK: the file also lists standing records tagged like [s1], [i2], [m3], [r4], [t5] — a status value, an item, a remembered fact, a canon line about the world or a person, one trait on the card of a person — all written before these turns. After the record, add ONE final line "STALE: s1, m3" naming every listed record that these turns show is no longer true or no longer matters: healed, left behind, used up, handed over, overturned, carried out. Not being mentioned is NOT a reason — name a record only when the turns show the change. A canon line [r] is meant to last: name it only when the story has plainly overturned it or the temporary situation it describes has ended — these turns or the earlier records shown above may be the evidence. A trait [t] is the same: name it only when the person plainly is no longer like that (the story reversed it), never because they merely acted otherwise once. Write "STALE: none" when nothing changed. This line is filing metadata, not part of the record.'
+            ? '\n\nSTALE CHECK: the file also lists standing records tagged like [s1], [i2], [m3], [r4], [p5] — a status value, an item, a remembered fact, a canon line about the world or a person, one trait on the card of a person — all written before these turns. After the record, add ONE final line "STALE: s1, m3" naming every listed record that these turns show is no longer true or no longer matters: healed, left behind, used up, handed over, overturned, carried out. Not being mentioned is NOT a reason — name a record only when the turns show the change. A mistaken belief is stale once its holder has learned the truth or been told otherwise. A canon line [r] is meant to last: name it only when the story has plainly overturned it or the temporary situation it describes has ended — these turns or the earlier records shown above may be the evidence. A trait [p] is the same: name it only when the person plainly is no longer like that (the story reversed it), never because they merely acted otherwise once. Write "STALE: none" when nothing changed. This line is filing metadata, not part of the record.'
             : '';
         try {
             if (!pinned) pinned = away() ? { ref: '', tail: languageTail(), dir: languageDirective(), chunk: settings.prompts.chunk }
@@ -7124,7 +7138,7 @@ async function summarizeChunks(store, { flushAll = false, onProgress = null, sho
                 for (const tag of reply.stale || []) {
                     const row = staleTags.get(tag);
                     if (!row) continue;
-                    if (tag[0] === 't') {
+                    if (tag[0] === 'p') {
                         // 뒤집힌 특성은 카드에서 내려 「지나간 특성」에 둔다 — 장부에 안 실리고, 인물 탭에서 눌러 되살릴 수 있다
                         const { card, trait } = row;
                         if (!(card.traits || []).includes(trait)) continue;
@@ -7135,7 +7149,7 @@ async function summarizeChunks(store, { flushAll = false, onProgress = null, sho
                     else row.retired = { turn: toTurn, now: '' };
                     aged++;
                 }
-                for (const [tag, row] of staleTags) { if (tag[0] === 'r') row.checkedTurn = toTurn; else if (tag[0] === 't') row.card.traitCheckedTurn = toTurn; }
+                for (const [tag, row] of staleTags) { if (tag[0] === 'r' || (tag[0] === 'm' && row.misbelief)) row.checkedTurn = toTurn; else if (tag[0] === 'p') row.card.traitCheckedTurn = toTurn; }
                 if (aged) logActivity('summary', `더는 맞지 않는 상태·물건·기억·세계관·인물 특성 ${aged}개를 주입에서 뺐어요 (서고에는 남아 있고, 되살릴 수 있어요)`);
             }
         } catch (e) {
@@ -8546,8 +8560,11 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '') {
         const retiredMult = m.retired ? (earlyQuery ? 1.1 : latestQuery ? 0.6 : 0.7) : 1;
         // 늘 따라붙는 조건(lasting)은 이름만 불린 잡담에서는 싣지 않되, 실제로 단서·상황이 닿았을 때(topicHit) 확실히 앞세운다
         const lastingBonus = m.lasting && !m.retired && topicHit ? 0.08 : 0;
+        // 많이 실린 기억은 조금씩 뒤로 — 연달아 실린 것은 쉬어가기가 미루지만, 몇 턴 건너 한 번씩 계속 불려 나오는 것(센 초반 장면이 비슷한 장면마다 다시 실려
+        // 58턴에 열두 번)은 막지 못했다. 네 번째부터 한 번에 4%씩, 많아야 30%. 그 일을 직접 꺼냈거나(드문 낱말 · 단서) 옛일을 묻는 말이면 그대로 둔다
+        const worn = (m.shown || 0) > 3 && !m.lasting && !rareStrong && !hintSure && !pastQuery && !earlyQuery ? 1 - Math.min(0.3, ((m.shown || 0) - 3) * 0.04) : 1;
         const score = (W.c * Math.max(0, cos) + W.lex * lex + W.imp * m.importance + W.rec * recency
-            + (entityHit ? 0.08 + Math.min(0.1, (matchedEntities.length - 1) * 0.05) : 0) + (indirectEntityHit ? 0.04 : 0) + (hintSure ? (ownCue ? (entityHit ? 0.2 : 0.13) : 0.07) : 0) + (presenceHit ? 0.05 : 0) + lastingBonus + rareBoost + quoteBonus + temporalBias) * cool * era * settled * retiredMult;
+            + (entityHit ? 0.08 + Math.min(0.1, (matchedEntities.length - 1) * 0.05) : 0) + (indirectEntityHit ? 0.04 : 0) + (hintSure ? (ownCue ? (entityHit ? 0.2 : 0.13) : 0.07) : 0) + (presenceHit ? 0.05 : 0) + lastingBonus + rareBoost + quoteBonus + temporalBias) * cool * era * settled * retiredMult * worn;
         const situationalLasting = Boolean(m.lasting && !m.retired && entityHit && !selfOnly && !isCasualChat && !shortQ && !pastQuery && !earlyQuery && substance >= 2);
         if (score < settings.minScore && !situationalLasting) continue;
         candidates.push({ m, score, vec, nameOnlyRisk, topicHit, situationalLasting, whoKeys: matchedEntities.map(keyOfEntity) });

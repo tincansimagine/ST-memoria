@@ -397,7 +397,7 @@ export function buildStoryBibleMarkdown(store, { title = '', exportedAt = '', sp
         lines.push('## 1. 세계관과 규칙');
         for (const r of rules) {
             const scope = r.scopeName || (r.scope && r.scope !== 'world' ? r.scope : '');
-            lines.push(`- ${scope ? `[${scope}] ` : ''}**${r.key}**: ${r.value}`);
+            lines.push(`- ${scope ? `[${scope}] ` : ''}**${r.key}**: ${r.value}${r.expired != null ? ' _(지나감 — 장부에는 싣지 않음)_' : ''}`);
         }
         lines.push('');
     }
@@ -467,7 +467,7 @@ export function buildStoryBibleMarkdown(store, { title = '', exportedAt = '', sp
     if (locks.length) {
         lines.push('## 6. 서약 · 복선 · 약속');
         for (const l of locks) {
-            const status = l.status === 'active' ? '진행 중' : l.status === 'resolved' ? '해결' : l.status === 'broken' ? '어김' : l.status;
+            const status = l.status === 'active' ? (l.suggestResolved && !l.manual ? '풀린 듯' : '진행 중') : l.status === 'resolved' ? '해결' : l.status === 'broken' ? '어김' : l.status;
             lines.push(`- [${l.kind || 'promise'} · ${status}] ${l.summary}${l.latest?.text ? ` — 현재: ${l.latest.text}` : ''}`);
         }
         lines.push('');
@@ -477,7 +477,7 @@ export function buildStoryBibleMarkdown(store, { title = '', exportedAt = '', sp
     if (items.length) {
         lines.push('## 7. 주요 물건');
         for (const it of items) {
-            lines.push(`- **${it.name}** (소유: ${it.holder || '미상'} · 상태: ${it.status || '유지'})${it.meaning ? ` — ${it.meaning}` : ''}`);
+            lines.push(`- **${it.name}** (소유: ${it.holder || '미상'} · 상태: ${it.status || '유지'}${it.dormant != null ? ' · 지나감' : ''})${it.meaning ? ` — ${it.meaning}` : ''}`);
         }
         lines.push('');
     }
@@ -485,8 +485,25 @@ export function buildStoryBibleMarkdown(store, { title = '', exportedAt = '', sp
     const states = (s.entityStates || []).filter(st => !st.disabled);
     if (states.length) {
         lines.push('## 8. 현재 상태 보드');
+        // 장부에 실을 때와 같은 잣대로 지난 것을 가린다 — 가리지 않으면 며칠 전 기분 · 하던 일이 지금 것처럼 섞여 보인다 (서고에는 그대로 있다)
+        const low = (v) => String(v || '').toLowerCase();
+        const VOLATILE = new Set(['mood', 'outfit', 'holding', 'activity', 'expression', 'condition']);
+        const turnsByIndex = [...(s.turns || [])].sort((a, b) => (a.turnIndex || 0) - (b.turnIndex || 0));
+        let acc = 0; const dayOf = new Map();
+        for (const t of turnsByIndex) { acc += Number(t.elapsedDays) || 0; dayOf.set(t.turnIndex, Math.floor(acc + 1e-6) + 1); }
+        const today = Math.floor(acc + 1e-6) + 1;
+        let moved = 0;
+        for (const st of states) if (low(st.entity) === 'scene' && ['location', 'place', 'date', 'time_of_day', 'time'].includes(low(st.slot))) moved = Math.max(moved, st.valueTurn ?? st.turnIndex ?? 0);
+        const past = (st) => {
+            if (st.claim === 'belief') return false;
+            if (st.expired != null) return true;
+            const slot = low(st.slot), at = st.turnIndex || 0, earlierDay = (dayOf.get(at) ?? today) < today;
+            if (low(st.entity) === 'scene') return slot === 'mood' && at < moved;
+            if (!VOLATILE.has(slot)) return false;
+            return slot === 'outfit' ? earlierDay : (at < moved || earlierDay);
+        };
         for (const st of states) {
-            lines.push(`- **${st.entity}.${st.slot}**: ${st.value}`);
+            lines.push(`- **${st.entity}.${st.slot}**: ${st.value}${past(st) ? ' _(지난 장면의 것 — 장부에는 싣지 않음)_' : ''}`);
         }
         lines.push('');
     }
