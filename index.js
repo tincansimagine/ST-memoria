@@ -3163,6 +3163,8 @@ async function callVertexApi(systemPrompt, userPrompt, tokens, model = '') {
     const extraBody = parseJsonObjectSetting(cfg.extraBody);
     if (extraBody) Object.assign(body, extraBody);
     const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` };
+    // 절감 티어: Vertex 는 본문이 아니라 헤더 둘로 받는다 (global 위치에서만 된다) — 대기 시간만 늘리고 헤더를 안 붙이면 정가로 나간다
+    if (cfg.flexTier && cfg.flexTier !== 'off') { headers['X-Vertex-AI-LLM-Request-Type'] = 'shared'; headers['X-Vertex-AI-LLM-Shared-Request-Type'] = 'flex'; }
     const extraHeaders = parseJsonObjectSetting(cfg.extraHeaders);
     if (extraHeaders) for (const [k, v] of Object.entries(extraHeaders)) headers[k] = String(v);
 
