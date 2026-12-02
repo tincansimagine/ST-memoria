@@ -33,22 +33,33 @@ Copyright (c) 2026 tincansimagine. All rights reserved.
      원본이든 수정본이든, 유료든 무료든, 전체든 일부든 마찬가지입니다.
   3. 다른 확장, 프로그램, 묶음(모드팩, 설치 꾸러미, 프리셋 묶음 등)에 넣거나 함께 배포하는 것.
   4. 판매, 대여, 재허락(서브라이선스), 상업적 이용, 유료 서비스나 호스팅에 쓰는 것.
-  5. 소스 코드, 프롬프트, 화면 구성, 문구를 옮겨 다른 확장이나 프로그램을 만드는 것.
+  5. 소스 코드, 프롬프트, 화면 구성, 문구, 시험 자료를 옮기거나, 그것을 보고 본떠서
+     다른 확장이나 프로그램, 기능을 만드는 것("참고"라는 이름으로 하는 것도 포함합니다).
   6. 인공지능 모델의 학습, 미세조정, 평가 자료로 쓰거나 그런 목적으로 모으고 가공하는 것.
   7. 저작권 표시, 이 라이선스, 저작자 이름을 지우거나 가리거나 바꾸는 것.
   8. 위의 금지를 피하려고 남에게 시키거나 돕는 것.
 
 
-제3조 (미리 허락을 받은 경우)
+제3조 (kkangtong.xyz 안에서, 미리 허락을 받은 경우)
 
-https://kkangtong.xyz 에서 미리 허락을 받으면, 제2조에서 금지한 이용(수정, 일부 떼어 쓰기,
-배포 등)도 그 허락이 정한 범위에서 할 수 있습니다. 단, 허락을 받았더라도 다음은 안 됩니다.
+이 소프트웨어는 저작자가 오랜 시간을 들여 만든 자료입니다. 그래서 참고해 쓰는 길은
+https://kkangtong.xyz 안에서만, 그리고 미리 허락을 받은 경우에만 열어 둡니다.
 
-  1. 원본을 그대로 또는 거의 그대로 옮긴 것을 배포하는 것.
-     이름, 모양, 문구만 바꾼 것도 여기에 들어갑니다.
-  2. 저작권 표시, 원저작자 이름(tincansimagine), 공식 저장소 주소를 지우는 것.
-
-허락은 저작자가 분명하게 답한 경우에만 성립합니다. 요청을 보낸 것만으로는 허락이 아닙니다.
+  1. kkangtong.xyz 안에서 공개 · 배포하는 것에 한해, 이 소프트웨어를 참고하거나
+     고치거나 일부를 떼어 쓰려는 사람은 그 기능이나 결과물을 배포하기 전에
+     kkangtong.xyz 에서 저작자에게 무엇을 어떻게 쓸지 알리고 허락을 받아야 합니다.
+     허락을 받으면 그 허락이 정한 범위에서 제2조가 금지한 이용을 할 수 있습니다.
+  2. 먼저 배포하고 나중에 알리는 것은 허락이 아닙니다. 허락은 배포보다 앞서야 합니다.
+  3. 허락은 저작자가 분명하게 답한 경우에만 성립합니다. 요청을 보낸 것만으로는
+     허락이 아닙니다.
+  4. kkangtong.xyz 밖(다른 사이트, 커뮤니티, 저장소, 메신저, 파일 공유 등)에서는
+     허락의 길이 없습니다. 수정, 재배포, 일부 떼어 쓰기, 참고해 만든 것의 배포를
+     포함해 제2조가 금지한 이용은 모두 금지됩니다. kkangtong.xyz 에서 허락받아 만든
+     것을 밖으로 옮겨 배포하는 것도 마찬가지입니다.
+  5. 허락을 받았더라도 다음은 안 됩니다.
+     가. 원본을 그대로 또는 거의 그대로 옮긴 것을 배포하는 것.
+         이름, 모양, 문구만 바꾼 것도 여기에 들어갑니다.
+     나. 저작권 표시, 원저작자 이름(tincansimagine), 공식 저장소 주소를 지우는 것.
 
 
 제4조 (GitHub에서 보기와 포크)
@@ -127,23 +138,36 @@ documentation (README), test material in this repository, and every past and fut
    (3) including it in, or distributing it with, other extensions, programs or bundles
        (mod packs, installers, preset bundles, etc.);
    (4) selling, renting, sublicensing, commercial use, or use in paid services or hosting;
-   (5) copying its source code, prompts, interface layout or wording to build another extension
-       or program;
+   (5) copying its source code, prompts, interface layout, wording or test material, or
+       imitating them, to build another extension, program or feature (including when this is
+       described as "reference");
    (6) using it to train, fine-tune or evaluate artificial-intelligence models, or collecting or
        processing it for that purpose;
    (7) removing, obscuring or altering copyright notices, this license, or the author's name;
    (8) having or helping others do any of the above to get around these restrictions.
 
-3. Prior permission
-   If you obtain permission in advance at https://kkangtong.xyz, you may make the uses prohibited
-   in section 2 (such as modifying, using parts, or distributing) within the scope that
-   permission sets. Even with permission, you may not:
-   (1) distribute the original as is or nearly as is, including copies that only change the
-       name, look or wording;
-   (2) remove the copyright notice, the original author's name (tincansimagine), or the address
-       of the official repository.
-   Permission exists only when the author has clearly said so. Sending a request is not
-   permission.
+3. Within kkangtong.xyz, with prior permission
+   The Software is the result of long work by the author. Using it as a reference is therefore
+   possible only within https://kkangtong.xyz, and only with permission obtained in advance.
+   (1) Only for things published or distributed within kkangtong.xyz: anyone who wants to
+       reference, modify or use parts of the Software must, before releasing that feature or
+       result, tell the author at kkangtong.xyz what will be used and how, and obtain
+       permission. With permission, the uses prohibited in section 2 are allowed within the
+       scope that permission sets.
+   (2) Releasing first and telling the author afterwards is not permission. Permission must
+       come before release.
+   (3) Permission exists only when the author has clearly said so. Sending a request is not
+       permission.
+   (4) Outside kkangtong.xyz (other sites, communities, repositories, messengers, file sharing,
+       etc.) no permission is available. Every use prohibited in section 2 remains prohibited,
+       including modification, redistribution, partial use, and distributing anything made by
+       referencing the Software. This also applies to taking something made with permission
+       on kkangtong.xyz and distributing it elsewhere.
+   (5) Even with permission, you may not:
+       (a) distribute the original as is or nearly as is, including copies that only change
+           the name, look or wording;
+       (b) remove the copyright notice, the original author's name (tincansimagine), or the
+           address of the official repository.
 
 4. Viewing and forking on GitHub
    Because the repository is public on GitHub, you may view and fork it within GitHub to the
