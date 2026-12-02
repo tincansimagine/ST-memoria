@@ -371,7 +371,7 @@ const DEFAULT_SETTINGS = Object.freeze({
     yieldToChat: true,        // 답변을 생성하는 동안에는 사서·요약 호출을 시작하지 않고 기다린다
     watchUpdates: true,       // 다른 확장이 고친 메시지(MESSAGE_UPDATED)도 본문이 실제로 바뀌었으면 다시 기록
     nowAsUser: false,         // 고정 장부를 켰을 때 지금 쪽 장부를 user 말로 보낸다 (대화 가운데 system 글을 맨 앞으로 합치는 연결용)
-    splitInjection: false,    // 고정 장부 — 안정 구간을 얼려 따로 주입하고 매 턴 바뀌는 것만 최근 대화 옆에 (프롬프트 캐시)
+    splitInjection: true,     // 고정 장부 — 안정 구간을 얼려 따로 주입하고 매 턴 바뀌는 것만 최근 대화 옆에 (프롬프트 캐시)
     stableRefreshTurns: 24,   // 고정 장부를 이 턴 수마다 새로 뜬다 (0 = 달라진 줄이 넘칠 때만)
     styleGuard: true,         // "기록은 사실만 — 문체는 지금 대화를 따른다" 지시
     uiPaper: 'auto',          // 서고 지면 — auto(실리태번 테마의 밝기를 따름) | light | dark
