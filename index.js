@@ -7944,7 +7944,7 @@ async function applyAutoHide() {
         // 이 확장이 숨긴 것에만 표시를 남긴다 — 나중에 요약이 걷히면 이것만 되돌린다 (직접 숨긴 메시지는 건드리지 않는다)
         const hide = autoHideIndexes(store, hideEnd);
         // 새로 숨기는 턴은 대화 앞머리가 바뀌어 어차피 캐시가 새로 잡힌다 — 고정 장부도 이때 함께 새로 떠서, 캐시가 깨지는 턴을 따로 한 번 더 만들지 않는다
-        if (hide.length) stableFreeze = null;
+        if (hide.length) { stableFreeze = null; delete store.frozenLedger; }   // 서고에 적어 둔 것도 지운다 — 다음 턴 전에 새로고침해도 옛 장부가 되살아나지 않게
         for (const i of hide) {
             const m = chat[i];
             if (typeof m.extra !== 'object' || !m.extra) m.extra = {};
@@ -8960,7 +8960,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
         candidates.sort((x, y) => y.score - x.score);
         // 이름은 고리로 치지 않는다 — 성과 이름이 따로 쪼개진 것("teodor")과 조사가 붙은 것("하린은")까지. 이름만 같아도 통과하면 같은 사람의 아무 기록이나 올라온다
         const nameBits = new Set(knownNames.flatMap(n => [n, ...String(n).split(/\s+/)]).filter(Boolean));
-        const plainWords = (id) => [...(lexW.docs.get(id)?.words || [])].filter(w => !w.startsWith('~') && [...w].length >= 2 && !LEX_FUNC_LOW.has(w) && !koCommon(w) && !enStop(w) && !cjkStop(w) && !nameBits.has(w) && !nameBits.has(looseStem(w)));
+        const plainWords = (id) => [...(lexW.docs.get(id)?.words || [])].filter(w => !w.startsWith('~') && [...w].length >= 2 && !LEX_FUNC_LOW.has(w) && !koCommon(w) && !enStop(w) && !cjkStop(w) && !/^[a-z]{1,3}$/.test(w) && !nameBits.has(w) && !nameBits.has(looseStem(w)));   // 영어 짧은 말(to · on · by)은 고리가 못 된다
         for (const old of candidates.slice(0, 3)) {
             if (!old.topicHit || old.m.retired || !(old.m.entities || []).length) continue;
             const oldWords = new Set(plainWords(old.m.id));
