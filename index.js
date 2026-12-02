@@ -370,6 +370,7 @@ const DEFAULT_SETTINGS = Object.freeze({
     recallWaitSec: 5,         // 답변 전 회상(임베딩 왕복) 최대 대기 초 — 넘으면 내장 검색만으로 바로 생성 (0 = 제한 없음)
     yieldToChat: true,        // 답변을 생성하는 동안에는 사서·요약 호출을 시작하지 않고 기다린다
     watchUpdates: true,       // 다른 확장이 고친 메시지(MESSAGE_UPDATED)도 본문이 실제로 바뀌었으면 다시 기록
+    nowAsUser: false,         // 고정 장부를 켰을 때 지금 쪽 장부를 user 말로 보낸다 (대화 가운데 system 글을 맨 앞으로 합치는 연결용)
     splitInjection: false,    // 고정 장부 — 안정 구간을 얼려 따로 주입하고 매 턴 바뀌는 것만 최근 대화 옆에 (프롬프트 캐시)
     stableRefreshTurns: 24,   // 고정 장부를 이 턴 수마다 새로 뜬다 (0 = 달라진 줄이 넘칠 때만)
     styleGuard: true,         // "기록은 사실만 — 문체는 지금 대화를 따른다" 지시
@@ -2996,7 +2997,8 @@ async function callCustomApi(systemPrompt, userPrompt, tokens, model = '') {
     if (extraBody) Object.assign(body, extraBody);
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), Math.max(10, cfg.timeoutSec || 90) * 1000);
+    // 절감 티어는 몰릴 때 몇 분씩 걸린다 — 90초에 끊으면 값만 치르고 답을 못 받는다
+    const timeoutId = setTimeout(() => controller.abort(), Math.max(cfg.flexTier && cfg.flexTier !== 'off' ? 300 : 10, cfg.timeoutSec || 90) * 1000);
     try {
         const response = await fetch(url, {
             method: 'POST',
@@ -3165,7 +3167,8 @@ async function callVertexApi(systemPrompt, userPrompt, tokens, model = '') {
     if (extraHeaders) for (const [k, v] of Object.entries(extraHeaders)) headers[k] = String(v);
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), Math.max(10, cfg.timeoutSec || 90) * 1000);
+    // 절감 티어는 몰릴 때 몇 분씩 걸린다 — 90초에 끊으면 값만 치르고 답을 못 받는다
+    const timeoutId = setTimeout(() => controller.abort(), Math.max(cfg.flexTier && cfg.flexTier !== 'off' ? 300 : 10, cfg.timeoutSec || 90) * 1000);
     try {
         const response = await fetch(url, { method: 'POST', headers, signal: controller.signal, body: JSON.stringify(body) });
         if (!response.ok) {
@@ -7074,7 +7077,7 @@ function looksBack(text) {
  * 정작 떠올라야 할 것("복숭아 깎아 줄래?"의 알레르기, "문 잠그고 들어가자"의 금기)이 막혔다.
  */
 /** 바뀌었다고 적은 글 — 지금을 묻는 말에서 같은 일의 옛 기록보다 앞세운다 */
-const CHANGED_RE = /옮겼|옮기|이사했|이사하|바꿨|바꾸었|바뀌었|그만두|그만뒀|관두|떠났|헤어졌|화해했|새로\s|이제는|더는|더 이상|\b(?:now|no longer|moved|left|quit|switched|changed|replaced|made peace|started)\b|辞め|引っ越|替え|変え|始めた|やめ|搬到|搬家|换了|辞职|不再|改成|和好/i;
+const CHANGED_RE = /옮겼|옮기|이사했|이사하|바꿨|바꾸었|바뀌었|그만두|그만뒀|관두|떠났|헤어졌|화해했|새로\s|이제는|더는|더 이상|\b(?:now|no longer|moved|left(?!\s+(?:a|an|the|behind|him|her|them|me|us|it|some|his|their|my|our)\b)|quit|switched|changed|replaced|made peace|started)\b|辞め|引っ越|替え|変え|始めた|やめ|搬到|搬家|换了|辞职|不再|改成|和好/i;
 const INTIMATE_RE = /성기|음경|귀두|고환|사정했|사정할|사정하[고며려자]|사정시|사정감|정액|쿠퍼액|삽입|피스톤|추삽|구강성교|펠라|성교|성관계|섹스|자위|수음|애무|유두|젖꼭지|엉덩이|항문|후장|전립선|질내|질 안|(?<![가-힣])(?:보지|자지)[가를에는도의로이]?(?![가-힣])(?!\s*(?:못|않|말|마))|발기|절정|오르가|신음|알몸|나체|속옷|브래지어|팬티|벗기|벗게|벗겨|핥|빨아(?:들|올|당|댔|대[며고는])|결박|\b(?:sex|cock|dick|penis|pussy|vagina|anal|orgasm|cum|came inside|ejaculat|blowjob|handjob|nipple|naked|nude|underwear|panties|thrust|moan|masturbat|erection|foreplay)\w*|セックス|性器|射精|挿入|愛撫|乳首|喘|全裸|下着|絶頂|自慰|勃起|性交|阴茎|射精|插入|爱抚|乳头|呻吟|裸体|内衣|高潮|自慰|勃起/i;
 // 어느 글에나 나오는 풀이말 줄기 — 이것이 맞았다고 내용이 맞은 것은 아니다
 const COMMON_VERB_STEM = new Set(['하', '되', '있', '없', '이', '아니', '가', '오', '보', '주', '받', '같', '말하', '알', '모르', '싶', '않', '못하', '나', '내', '두', '놓', '지', '들', '만들', '생기', '나오', '들어가', '나가', '보이', '대하', '위하', '그러', '이러', '어떻', '그렇', '좋', '싫', '크', '작', '많', '적']);
@@ -7940,6 +7943,8 @@ async function applyAutoHide() {
         // 기록되고 요약이 덮은 것만 숨긴다. 기록이 없는 답(이 확장을 켜기 전의 메시지 · 기록 실패)은 요약에도 없으니 원문을 그대로 둔다.
         // 이 확장이 숨긴 것에만 표시를 남긴다 — 나중에 요약이 걷히면 이것만 되돌린다 (직접 숨긴 메시지는 건드리지 않는다)
         const hide = autoHideIndexes(store, hideEnd);
+        // 새로 숨기는 턴은 대화 앞머리가 바뀌어 어차피 캐시가 새로 잡힌다 — 고정 장부도 이때 함께 새로 떠서, 캐시가 깨지는 턴을 따로 한 번 더 만들지 않는다
+        if (hide.length) stableFreeze = null;
         for (const i of hide) {
             const m = chat[i];
             if (typeof m.extra !== 'object' || !m.extra) m.extra = {};
@@ -8440,7 +8445,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
     const earlyRaw = /(?:처음|초반|첫날|첫\s*만남|맨\s*처음|원래|예전|옛날|이전에|전에는|한때|at first|first time|originally|in the beginning|used to|back then|formerly|最初|当初|以前|昔|第一次|从前|原来)/i.test(queryLower);
     // 끝이 어떻게 됐는지를 묻는 말("결국 어떻게 됐더라 · 그래서 어떻게 됐어") — 그 일의 나중 쪽 기록이 답이다. "예전에 보냈던"의 '예전'에 끌려 처음 쪽을 앞세우면 안 된다
     const outcomeAsk = /결국|어떻게\s*(?:됐|되었|된)|그래서\s*어떻게|끝내\s|in the end|what became of|how did (?:it|that) (?:end|turn out)|結局|どうなった|后来|最后怎么/i.test(queryLower);
-    const latestRaw = /(?:가장\s*최근|제일\s*최근|지금|현재|요즘|방금|최근에|아직도|여전히|이제는|이젠|이제\s*와서|(?:^|[^가-힣])이제(?=\s|$)|still\b|anymore|any longer|most recent|latest|right now|currently|nowadays|these days|lately|at the moment|at present|最近|现在|如今|目前|今|この頃|近頃)/i.test(queryLower);
+    const latestRaw = /(?:가장\s*최근|제일\s*최근|지금|현재|요즘|방금|최근에|아직도|여전히|이제는|이젠|이제\s*와서|(?:^|[^가-힣])이제(?=\s|$)|still\b|anymore|any longer|most recent|latest|right now|currently|nowadays|these days|lately|at the moment|at present|最近|现在|如今|目前|今(?![日夜朝年週月回後度晩])|この頃|近頃)/i.test(queryLower);
     // 예전과 지금을 함께 말하면("이제 단 커피도 마셔? 예전엔 아메리카노만 마시더니") 견주는 말이다 — '예전'에 끌려 처음 쪽을 앞세우지 않는다
     const contrastNow = earlyRaw && latestRaw;
     const earlyQuery = earlyRaw && !latestRaw && !outcomeAsk;
@@ -8953,7 +8958,9 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
     // 옛 기록은 물음의 낱말("알바 · job")을 그대로 들고 있어 점수가 높고, 바뀐 뒤의 기록("편의점을 그만두고 빵집에서 일한다")은 그 낱말이 없어 밀렸다
     if (candidates.length > 1 && latestQuery && !earlyQuery && !contrastNow) {
         candidates.sort((x, y) => y.score - x.score);
-        const plainWords = (id) => [...(lexW.docs.get(id)?.words || [])].filter(w => !w.startsWith('~') && [...w].length >= 2 && !LEX_FUNC_LOW.has(w) && !koCommon(w) && !enStop(w) && !cjkStop(w) && !knownNames.includes(w));
+        // 이름은 고리로 치지 않는다 — 성과 이름이 따로 쪼개진 것("teodor")과 조사가 붙은 것("하린은")까지. 이름만 같아도 통과하면 같은 사람의 아무 기록이나 올라온다
+        const nameBits = new Set(knownNames.flatMap(n => [n, ...String(n).split(/\s+/)]).filter(Boolean));
+        const plainWords = (id) => [...(lexW.docs.get(id)?.words || [])].filter(w => !w.startsWith('~') && [...w].length >= 2 && !LEX_FUNC_LOW.has(w) && !koCommon(w) && !enStop(w) && !cjkStop(w) && !nameBits.has(w) && !nameBits.has(looseStem(w)));
         for (const old of candidates.slice(0, 3)) {
             if (!old.topicHit || old.m.retired || !(old.m.entities || []).length) continue;
             const oldWords = new Set(plainWords(old.m.id));
@@ -10918,6 +10925,7 @@ async function buildPacketWithinBudget(query, supervisorPlan) {
 
 // 얼려 둔 안정 구간: { chatId, key, level, opts, turn, entries, text, tokens }
 let stableFreeze = null;
+let freezeRestorable = true;   // 새로고침 · 채팅을 다시 연 직후 — 서고에 적어 둔 고정 장부를 한 번 되살릴 수 있다
 const STABLE_OPT_KEYS = ['summaryLimit', 'ruleLimit', 'charLimit', 'extraLimit'];
 const NOW_GUIDE = 'Live notes from Memoria, newer than the <memoria_ledger> block earlier in this prompt. Wherever the two differ, these notes are right.';
 
@@ -10932,6 +10940,11 @@ async function composeSplitPacket(parts, opts, level) {
     const chatId = getCurrentChatId();
     // 머리말 문구가 달라지는 조건이 바뀌면 얼려 둔 장부도 낡은 것이다
     const key = [effectivePerspective(), settings.styleGuard !== false, settings.authorizeCharPrivate, getStringHash(String(settings.bannedPhrases || '')), settings.recallVoice || '', settings.storyPace || ''].join('|');
+    if (!stableFreeze && freezeRestorable) {
+        const kept = getStore().frozenLedger;
+        if (kept?.text && kept.key === key && Array.isArray(kept.entries)) stableFreeze = { chatId, key: kept.key, level: kept.level || 0, opts: kept.opts || {}, turn: kept.turn || 0, entries: kept.entries, text: kept.text, tokens: await getTokenCountAsync(kept.text) };
+    }
+    freezeRestorable = false;
     for (let pass = 0; pass < 2; pass++) {
         const reuse = pass === 0 && stableFreeze && stableFreeze.chatId === chatId && stableFreeze.key === key && level <= stableFreeze.level;
         // 얼려 둔 장부와 견줄 때는 그 장부를 뜰 때의 축소 단수로 안정 구간을 다시 그린다 (예산이 넉넉해졌다고 캐시를 깨지 않는다)
@@ -10965,6 +10978,8 @@ async function composeSplitPacket(parts, opts, level) {
         if (why) {
             const text = [PACKET_HEADER, ...r.head, ...r.stable, PACKET_FOOTER].join('\n');
             stableFreeze = { chatId, key, level, opts: stableOptsOf(opts), turn: parts.turnNow || 0, entries: collect, text, tokens: await getTokenCountAsync(text) };
+            // 서고에도 적어 둔다 — 새로고침하거나 다른 채팅에 다녀오면 얼린 장부가 사라져, 글자 하나 안 바뀌었는데도 새로 떠서 캐시가 깨졌다
+            if (getStore() === store) { store.frozenLedger = { key, level, opts: stableFreeze.opts, turn: stableFreeze.turn, entries: collect, text }; saveMetadataDebounced(); }
             delta = [];
             const reason = { new: '새로 뜸', budget: '예산에 맞춰 줄임', removed: '지워진 항목 반영', drift: '달라진 줄이 많아짐', age: '정해 둔 턴 수가 지남' }[why] || why;
             logActivity('ledger', `고정 장부를 새로 떴어요 (${reason}) — 이번 턴은 캐시가 새로 잡혀요`);
@@ -11062,7 +11077,8 @@ function applyLedger(main, stable = '') {
     lastInjected = { main, stable };
     const stableType = settings.injectPosition === 'before' ? extension_prompt_types.BEFORE_PROMPT : extension_prompt_types.IN_PROMPT;
     setExtensionPrompt(INJECT_KEY_STABLE, stable, stableType, 0, false, extension_prompt_roles.SYSTEM);
-    setExtensionPrompt(INJECT_KEY, main, stable ? extension_prompt_types.IN_CHAT : injectionType(), ledgerDepth(), false, extension_prompt_roles.SYSTEM);
+    // 지금 쪽 장부의 말머리 — 대화 가운데의 system 글을 맨 앞 시스템 글로 끌어올려 합치는 연결에서는, 턴마다 바뀌는 이 글이 프롬프트 맨 앞을 바꿔 캐시를 통째로 깬다. 그런 연결은 user 로 보낸다
+    setExtensionPrompt(INJECT_KEY, main, stable ? extension_prompt_types.IN_CHAT : injectionType(), ledgerDepth(), false, stable && settings.nowAsUser === true ? extension_prompt_roles.USER : extension_prompt_roles.SYSTEM);
 }
 
 /**
@@ -13718,6 +13734,7 @@ function renderSettingsPanel() {
     $('#memoria_yield_to_chat').prop('checked', s.yieldToChat !== false);
     $('#memoria_watch_updates').prop('checked', s.watchUpdates !== false);
     $('#memoria_split_injection').prop('checked', s.splitInjection === true);
+    $('#memoria_now_as_user').prop('checked', s.nowAsUser === true);
     $('#memoria_style_guard').prop('checked', s.styleGuard !== false);
     $('#memoria_recall_quotes').prop('checked', s.recallQuotes !== false);
     for (const [id, key] of [['raw_recall', 'rawRecall'], ['present_now', 'presentNow'], ['address_terms', 'addressTerms'], ['due_dates', 'dueDates'], ['guard_secrets', 'guardSecrets'], ['skip_ooc', 'skipOoc'], ['check_confirm', 'checkConfirm'], ['wait_typing', 'waitTyping']]) {
@@ -15502,6 +15519,7 @@ function bindUI() {
     flagBind('#memoria_yield_to_chat', 'yieldToChat', { reinject: false });
     flagBind('#memoria_watch_updates', 'watchUpdates', { reinject: false });
     flagBind('#memoria_split_injection', 'splitInjection');
+    flagBind('#memoria_now_as_user', 'nowAsUser');
     flagBind('#memoria_skip_card_people', 'skipCardPeople');
     $('#memoria_shelves').on('change', 'input[data-shelf]', function () {
         const st = getSettings();
@@ -17447,6 +17465,7 @@ function bindEvents() {
         for (const t of updateTimers.values()) clearTimeout(t);
         updateTimers.clear();
         stableFreeze = null;
+        freezeRestorable = true;   // 이 채팅에 적어 둔 고정 장부가 있으면 그대로 되살린다
         lastPacketText = '';
         lastPacketTokens = 0;
         lastPacketDiagnostics = recallAudit = null;

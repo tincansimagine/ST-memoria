@@ -2,7 +2,7 @@
     <!-- Memoria — Copyright (c) 2026 tincansimagine. All rights reserved. 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고. -->
     <div class="inline-drawer">
         <div class="inline-drawer-toggle inline-drawer-header">
-            <b class="memoria__brand"><span class="memoria__moon" aria-hidden="true"></span><span class="memoria__brand-text"><small>MEMORIA</small><span>장기기억 서고</span></span><span class="memoria__stars" aria-hidden="true">✦ ✧</span><span class="memoria__version" title="© 2026 tincansimagine · All rights reserved · 수정 · 재배포 금지">v2.31.40</span></b>
+            <b class="memoria__brand"><span class="memoria__moon" aria-hidden="true"></span><span class="memoria__brand-text"><small>MEMORIA</small><span>장기기억 서고</span></span><span class="memoria__stars" aria-hidden="true">✦ ✧</span><span class="memoria__version" title="© 2026 tincansimagine · All rights reserved · 수정 · 재배포 금지">v2.31.41</span></b>
             <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content">
@@ -1001,6 +1001,10 @@
                     <label class="memoria__toggle-row" for="memoria_split_injection">
                         <input type="checkbox" id="memoria_split_injection">
                         <span><strong>고정 장부 (프롬프트 캐시 아끼기)</strong><small>장부 가운데 잘 안 바뀌는 부분(캐논·인물·관계선·요약·서약)은 한 번 떠서 프롬프트 앞쪽에 그대로 두고, 매 턴 바뀌는 것(회상·지금 장면·상태·그 뒤 달라진 줄)만 최근 대화 옆에 따로 넣습니다. 프롬프트 앞부분이 매 턴 같아져 캐시를 지원하는 모델에서 비용과 지연이 줄어듭니다. 고정 장부를 새로 뜨는 턴에는 캐시가 한 번 새로 잡히므로, <b>주입 위치가 "메인 프롬프트 앞/뒤"이거나 자동 숨김을 함께 쓸 때</b> 가장 이득이 큽니다.</small></span>
+                    </label>
+                    <label class="memoria__toggle-row" for="memoria_now_as_user" data-dev-only="1">
+                        <input type="checkbox" id="memoria_now_as_user">
+                        <span><strong>지금 쪽 장부를 사용자 말로 보내기</strong><small>고정 장부를 켰을 때만 쓰입니다. 매 턴 바뀌는 쪽 장부는 최근 대화 옆에 system 글로 들어가는데, 대화 가운데의 system 글을 프롬프트 맨 앞으로 끌어올려 합치는 연결(일부 Gemini 연결 · 프록시)에서는 그 때문에 맨 앞이 매 턴 바뀌어 캐시가 통째로 깨집니다. 다시 생성할 때는 캐시가 맞는데 새 턴만 0%라면 켜 보세요.</small></span>
                     </label>
                 </div>
                 <div class="memoria__section" data-dev-only="1">
