@@ -8962,7 +8962,8 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
         candidates.sort((x, y) => y.score - x.score);
         // 이름은 고리로 치지 않는다 — 성과 이름이 따로 쪼개진 것("teodor")과 조사가 붙은 것("하린은")까지. 이름만 같아도 통과하면 같은 사람의 아무 기록이나 올라온다
         const nameBits = new Set(knownNames.flatMap(n => [n, ...String(n).split(/\s+/)]).filter(Boolean));
-        const plainWords = (id) => [...(lexW.docs.get(id)?.words || [])].filter(w => !w.startsWith('~') && [...w].length >= 2 && !LEX_FUNC_LOW.has(w) && !koCommon(w) && !enStop(w) && !cjkStop(w) && !/^[a-z]{1,3}$/.test(w) && !nameBits.has(w) && !nameBits.has(looseStem(w)));   // 영어 짧은 말(to · on · by)은 고리가 못 된다
+        const linkDfMax = Math.max(3, Math.floor(lexW.n * 0.02));
+        const plainWords = (id) => [...(lexW.docs.get(id)?.words || [])].filter(w => !w.startsWith('~') && [...w].length >= 2 && !LEX_FUNC_LOW.has(w) && !koCommon(w) && !enStop(w) && !cjkStop(w) && !/^[a-z]{1,3}$/.test(w) && !nameBits.has(w) && !nameBits.has(looseStem(w)) && (lexW.wordDf.get(w) || 0) <= linkDfMax);   // 영어 짧은 말(to · on · by)은 고리가 못 된다 · 서고에 흔한 낱말 하나가 겹친 것도
         for (const old of candidates.slice(0, 3)) {
             if (!old.topicHit || old.m.retired || !(old.m.entities || []).length) continue;
             const oldWords = new Set(plainWords(old.m.id));
