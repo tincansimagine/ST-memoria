@@ -2167,7 +2167,8 @@ const vecCache = new Map();
 const SLIM_DIMS = 1024;
 const FRONT_LOADED_EMBED_RX = /text-embedding-3|gemini-embedding|embeddinggemma|qwen3-embedding|voyage-(?:3|4|code-3)|jina-embeddings-v[34]|nomic-embed-text-v(?:1\.5|2)/i;
 function slimDims(n) {
-    return n > 1536 && FRONT_LOADED_EMBED_RX.test(String(getSettings().embedApi?.model || 'text-embedding-3-small')) ? SLIM_DIMS : n;
+    // 모델 이름을 비워 둔 연결은 어떤 모델인지 모른다 — 건드리지 않는다
+    return n > 1536 && FRONT_LOADED_EMBED_RX.test(String(getSettings().embedApi?.model || '')) ? SLIM_DIMS : n;
 }
 /** 이미 저장된 큰 벡터를 줄여 다시 적는다 (호출 없음). 반환: 줄인 개수 */
 function slimStoredVecs(store) {
@@ -8744,11 +8745,12 @@ const veilCache = new Map();
 function unveiledSummaryText(store, sum, auth) {
     const text = String(sum?.text || '');
     if (!text || sum.carried || !(sum.fromTurn > 0) || hostCardOf(store)) return text;
-    auth = withUserView(store, auth);
+    // 지금 시점(맡은 인물)이 모르는 일 가운데 — 사용자 쪽 인물도 모르면 덜어 내고, 사용자 쪽 인물은 알면 남기되 누가 아는 일인지 밝힌다 (전환점과 같은 기준)
+    const view = withUserView(store, auth);
     const veiled = (store.memories || []).filter(m => !m.disabled && m.turnIndex >= sum.fromTurn && m.turnIndex <= sum.toTurn
         && (m.visibility || 'public') !== 'public' && m.kind !== 'impression' && !m.misbelief && !knowsMemory(m, auth));
     if (!veiled.length) return text;
-    const key = `${sum.id || `${sum.fromTurn}-${sum.toTurn}`}|${text.length}|${getStringHash(text)}|${veiled.map(m => m.id).join(',')}`;
+    const key = `${sum.id || `${sum.fromTurn}-${sum.toTurn}`}|${text.length}|${getStringHash(text)}|${veiled.map(m => `${m.id}${knowsMemory(m, view) ? '+' : ''}`).join(',')}`;
     if (veilCache.has(key)) return veilCache.get(key);
     // 이름은 빼고 견준다 — 두 사람 이야기는 어느 줄에나 같은 이름이 있어, 이름만 겹쳐도 닮은 글로 잡힌다 ("A는 B를 ○○라 부름")
     const names = [name1, name2, ...(store.characters || []).flatMap(c => [c.name, ...(c.aliases || [])])].map(n => String(n || '').trim()).filter(n => [...n].length >= 2)
@@ -8756,18 +8758,37 @@ function unveiledSummaryText(store, sum, auth) {
     const nameRx = names.length ? new RegExp(names.join('|'), 'gi') : null;
     const bare = (t) => (nameRx ? String(t || '').replace(nameRx, ' ') : String(t || '')).replace(/\s+/g, ' ').trim();
     const near = (x, y) => Math.max(textOverlap(x, y), stemOverlap(x, y));
-    const marks = veiled.map(m => bare(m.summary)).filter(t => t.length >= 8);
-    const sealed = (piece) => { const t = bare(piece); return t.length >= 8 && marks.some(m => near(t, m) >= 0.6); };
+    const marks = veiled.map(m => ({ m, text: bare(m.summary) })).filter(x => x.text.length >= 8);
+    const whoKnows = (m) => {
+        const seen = new Set(), out = [];
+        for (const n of [m.owner, ...(m.knowers || []), ...(!m.owner && !(m.knowers || []).length ? (m.entities || []) : [])]) {
+            const name = canonEntityName(store, String(n || '').trim());
+            if (name && !seen.has(entityKey(name))) { seen.add(entityKey(name)); out.push(name); }
+        }
+        return out.slice(0, 4);
+    };
+    // 반환: null(그대로) | '' (덜어 냄) | 꼬리표
+    const verdict = (piece) => {
+        const t = bare(piece);
+        if (t.length < 8) return null;
+        let best = null, score = 0.6;
+        for (const x of marks) { const v = near(t, x.text); if (v >= score) { score = v; best = x.m; } }
+        if (!best) return null;
+        if (!knowsMemory(best, view)) return '';
+        const who = whoKnows(best);
+        return who.length ? ` [only ${who.join(', ')} know${who.length === 1 ? 's' : ''}]` : null;
+    };
     const out = [];
     for (const line of text.split('\n')) {
         const tail = line.match(/^(\s*(?:SHIFTS|OPEN)\s*[:：]\s*)(.*)$/i);
         if (tail) {
-            const items = tail[2].split(' · ').filter(x => !sealed(x));
+            const items = tail[2].split(' · ').map((x) => { const v = verdict(x); return v == null ? x : v === '' ? null : `${x}${v}`; }).filter(x => x != null);
             if (items.length || !tail[2].trim()) out.push(tail[1] + items.join(' · '));
             continue;
         }
         if (/^\s*(?:WHEN|PLOT)\s*[:：]\s*$/i.test(line) || /^\s*WHEN\s*[:：]/i.test(line)) { out.push(line); continue; }
-        if (!sealed(line.replace(/^\s*(?:PLOT\s*[:：]|[-•*])\s*/i, ''))) out.push(line);
+        const v = verdict(line.replace(/^\s*(?:PLOT\s*[:：]|[-•*])\s*/i, ''));
+        if (v == null) out.push(line); else if (v !== '') out.push(`${line.trimEnd()}${v}`);
     }
     const res = out.join('\n');
     if (veilCache.size > 400) veilCache.clear();
