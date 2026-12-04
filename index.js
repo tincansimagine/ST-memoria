@@ -4499,6 +4499,8 @@ function upsertWorldRule(store, rule, turnIndex) {
         const twin = val.length >= 8 ? store.worldRules.find(r => r.expired == null && r.scope === rule.scope && (r.scopeName || '') === (rule.scopeName || '')
             && negated(r.value || '') === negated(val) && Math.max(textOverlap(r.value || '', val), stemOverlap(r.value || '', val)) >= 0.8 && Math.min(String(r.value || '').length, val.length) / Math.max(String(r.value || '').length, val.length) >= 0.6) : null;
         if (twin) { if ((twin.turnIndex || 0) <= turnIndex) twin.turnIndex = turnIndex; return; }
+        // 세계관이 아니라고 내린 줄과 값이 거의 같은 것 — 열쇠만 바꿔 다시 올라오지 않게
+        if (val.length >= 8 && store.worldRules.some(r => r.offCanon && r.expired != null && Math.max(textOverlap(r.value || '', val), stemOverlap(r.value || '', val)) >= 0.8)) return;
     }
     if (idx < 0) {
         store.worldRules.push({ id: uuidv4(), ...rule, turnIndex, valueTurn: turnIndex, createdTurn: turnIndex, prev: null, prevTurn: null, hist: [] });
@@ -4508,6 +4510,7 @@ function upsertWorldRule(store, rule, turnIndex) {
     const createdTurn = cur.createdTurn ?? cur.turnIndex; // 처음 생긴 턴 보존 — 스와이프 롤백 증발 방지
     if ((cur.turnIndex || 0) > turnIndex) return; // 최신성 보호: 옛 턴 재기록이 새 사실을 덮지 못함
     // 다시 적혔다는 것은 아직 맞는 설정이라는 뜻 — "지나간 설정" 표시를 걷는다
+    if (cur.offCanon && cur.expired != null && cur.value === rule.value) return; // 세계관이 아니라고 내린 줄 — 같은 값이 또 적혀도 되살리지 않는다
     if (cur.value === rule.value) { cur.turnIndex = turnIndex; cur.createdTurn = createdTurn; if (cur.valueTurn == null) cur.valueTurn = createdTurn; delete cur.expired; return; } // 재확인 — 이전값 이력 유지
     if ((cur.valueTurn ?? cur.turnIndex ?? 0) === turnIndex) {
         store.worldRules[idx] = { ...cur, ...rule, id: cur.id, turnIndex, valueTurn: turnIndex, createdTurn };
@@ -5674,6 +5677,17 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
         .sort((x, y) => y.here - x.here || (bondNow(y.b).turn || 0) - (bondNow(x.b).turn || 0)).slice(0, 12).map(x => x.b)
         .map(b => `${b.from} → ${b.to}: ${bondNow(b).stage}${bondNow(b).calls ? ` (calls them: ${bondNow(b).calls})` : ''}${tieOn ? tieReadTag(Ties.tieOf(b)) : ''}`);
 
+    // 이미 적힌 세계관 — 사서가 열쇠 이름만 바꿔 같은 설정을 또 적거나, 바뀐 설정을 새 줄로 따로 쌓지 않게
+    // 이번 교환에 낱말이 걸리는 줄을 먼저, 그다음 최근에 확인된 줄. 열 줄까지만 (턴마다 붙는 글이라 길어지면 값이 든다)
+    const canonHit = (r) => (String(r.value || '').toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || []).filter(w => hayLower.includes(w)).length + (r.scopeName && hayLower.includes(String(r.scopeName).toLowerCase()) ? 2 : 0);
+    const canonLines = (store.worldRules || []).filter(r => r.expired == null && r.key && r.value)
+        .map(r => ({ r, hit: canonHit(r) }))
+        .sort((x, y) => y.hit - x.hit || (y.r.turnIndex || 0) - (x.r.turnIndex || 0)).slice(0, 10)
+        .map(({ r }) => `(${r.scope || 'session'}${r.scopeName ? `: ${r.scopeName}` : ''}) ${r.key} = ${cleanStr(r.value, 100)}`);
+    const canonDirective = canonLines.length
+        ? '\n\nCANON ON FILE: the file lists world settings already shelved. Do not file a listed setting again under another key. If this exchange changes one of them, file the new value under the SAME scope and key as listed.'
+        : '';
+
     // 카드 본문은 바탕을 적을 때 필요하다 — 주요 인물의 바탕이 다 적혔으면 이름만 보낸다 (턴마다 수백 토큰 절약)
     const coreSettled = store.characters.length >= 2 && store.characters.filter(c => !c.disabled).slice(0, 4).every(c => c.core || c.locked);
     const refBlock = await buildReferenceBlock({ lean: coreSettled });
@@ -5685,6 +5699,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
         cueFillLines.length ? `Older memories needing recall cues (for CUE FILL only):\n${cueFillLines.join('\n')}\n` : '',
         castLine, hostLine,
         bondLines.length ? `Bonds on file (current stage — refile one only if this exchange moved it):\n${bondLines.join('\n')}\n` : '',
+        canonLines.length ? `Canon on file ((scope) key = value):\n${canonLines.join('\n')}\n` : '',
         recent ? `Already shelved (do not refile) — recent turn digests:\n${recent}\n` : '',
         cutLast ? 'One reply in this exchange stops abruptly at the mark "[the reply was cut off here]" — it was interrupted before it finished. File only what the text fully shows up to that point: never complete the broken last sentence, never guess how the moment ended, and never file as done something the cut-off ending only began.\n' : '',
         ...(batch
@@ -5729,7 +5744,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     let ties = null;     // 같은 답에 함께 받은 인연 읽기 · 전환점
     let fresh = null;    // 이번에 모델이 준 답 (스와이프로 돌아왔을 때 다시 쓰려고 간직한다)
     // 턴마다 달라지는 말(며칠째 · 묶음 수)은 맨 뒤에 둔다 — 앞쪽 글이 그대로면 그만큼 프롬프트 캐시를 탄다
-    const sysPrompt = `${settings.prompts.archivist}${archivistTrackingDirective()}${askDue ? DUE_DIRECTIVE : ''}${pledgeDirective}${shelfDirective}${cueFillDirective}${extraDirective}${batchDirective}${clockDirective}\n\n${languageDirective()}`;
+    const sysPrompt = `${settings.prompts.archivist}${archivistTrackingDirective()}${askDue ? DUE_DIRECTIVE : ''}${pledgeDirective}${shelfDirective}${cueFillDirective}${extraDirective}${batchDirective}${canonDirective}${clockDirective}\n\n${languageDirective()}`;
     // 같은 답을 다시 만났을 때(스와이프로 앞선 답으로 돌아옴) — 그 답을 읽은 사서의 답을 그대로 다시 쓴다. 모델을 부르지 않는다.
     // 열쇠는 이 답들의 자리와 사서가 읽은 글(이번 교환 · 지시문 · 사서 연결)뿐이다. 꼬리표([p1] · [m1] · [k1])는 그때 가리킨 기록으로 되살린다 — 이번에 고른 순서가 달라도 엇갈리지 않게
     const recKey = `${units.map(u => u.mesId).join(',')}:${getStringHash([recordModelSig(), sysPrompt, ...units.map(u => `${u.userLabel}\u0001${u.userText}\u0001${u.charLabel}\u0001${u.text}`), cutLast ? 'cut' : ''].join('\u0000'))}`;
@@ -7769,6 +7784,7 @@ async function runConsolidation(store, { review = false, onDraft = null } = {}) 
     const stats = { merged: 0, dropped: 0, reweighted: 0 };
     const removeIds = new Set();
     const mergedKeepIds = new Set();
+    const absorbedInto = new Map();
 
     for (const mg of (Array.isArray(plan.merge) ? plan.merge : []).slice(0, 20)) {
         const keep = idMap.get(tagOf(mg?.keep));
@@ -7781,23 +7797,7 @@ async function runConsolidation(store, { review = false, onDraft = null } = {}) 
         mergedKeepIds.add(keep.id);
         const newSummary = cleanStr(mg?.summary, 300);
         if (newSummary) keep.summary = newSummary;
-        // 병합: 흡수되는 기억의 개체·태그·힌트를 합치고, 중요도는 최댓값 유지
-        for (const a of absorb) {
-            keep.entities = [...new Set([...(keep.entities || []), ...(a.entities || [])])].slice(0, 8);
-            keep.tags = [...new Set([...(keep.tags || []), ...(a.tags || [])])].slice(0, 8);
-            keep.hints = [...new Set([...(keep.hints || []), ...(a.hints || [])])].slice(0, 12);
-            keep.importance = Math.max(keep.importance, a.importance);
-            // 합쳐지는 기억이 들고 있던 것도 잇는다 — 찾기 낱말 · 이어진 기억 · 오래가는 사정 · 원문 인용 · 아는 사람이 합치면서 사라졌다
-            const uni = (x, y, n) => { const v = [...new Set([...(x || []), ...(y || [])])].slice(0, n); return v.length ? v : undefined; };
-            for (const [k, n] of [['cues', 12], ['links', 8], ['knowers', 6], ['unaware', 6], ['keepFrom', 6], ['guessers', 4]]) { const v = uni(keep[k], a[k], n); if (v) keep[k] = v; }
-            if (keep.links) keep.links = keep.links.filter(id => id !== keep.id && id !== a.id);
-            if (a.lasting) keep.lasting = true;
-            if (!keep.aspect && a.aspect) keep.aspect = a.aspect;
-            if (!keep.excerpt && a.excerpt) keep.excerpt = a.excerpt;
-            const origins = m => m.sources || store.turns.filter(t => t.mesId === m.mesId).map(t => ({ turnId: t.id, mesHash: t.mesHash }));
-            keep.sources = [...new Map([...origins(keep), ...origins(a)].map(s => [s.turnId, s])).values()];
-            removeIds.add(a.id);
-        }
+        for (const a of absorb) { absorbMemory(store, keep, a); removeIds.add(a.id); absorbedInto.set(a.id, keep.id); }
         keep.vec = encodeVec(embedText(memoryIndexText(keep)));
         keep.cvec = memoryCueText(keep).length >= 4 ? encodeVec(embedText(memoryCueText(keep))) : '';
         keep.avec = null; // 임베딩 API 사용 시 다음 재계산 때 갱신
@@ -7820,6 +7820,7 @@ async function runConsolidation(store, { review = false, onDraft = null } = {}) 
     }
 
     if (removeIds.size) store.memories = store.memories.filter(m => !removeIds.has(m.id));
+    relinkMemories(store, absorbedInto);   // 합쳐져 사라진 기억을 가리키던 고리를 남은 기억으로
     const changes = archiveChanges(liveStore, store);
     if (!changes.length) return stats;
     onDraft?.(); // 정리안이 나왔다 — "만드는 중" 알림을 닫고 검토 창을 띄운다
@@ -7833,6 +7834,276 @@ async function runConsolidation(store, { review = false, onDraft = null } = {}) 
     checkpointBeforeChange(liveStore, review ? '검토한 서고 정리 전' : '자동 서고 정리 전');
     liveStore.memories = store.memories;
     persistStore();
+    return stats;
+}
+
+/* ------------------------------------------------------------
+ * 묵은 기록 손질 — 이미 쌓인 서고를 훑어 겹친 것과 낡은 것을 고른다.
+ * 찾기만 하고 고치지 않는다. 고른 것만 적용하며, 겹친 기억을 하나로 합치는 것 말고는 되살릴 수 있는 표시(끔 · 물림 · 지나감)만 쓴다.
+ * 빠른 손질은 모델을 부르지 않는다. 깊은 손질은 요약과 최근 기록을 근거로 모델에게 한 묶음씩 묻는다.
+ * ------------------------------------------------------------ */
+const SWEEP_BATCH = 25;
+const SWEEP_PROMPT = `You are re-checking the shelves of a long-running story against how the story stands NOW. You get STORY SO FAR (summaries oldest first, then the latest turns) and ENTRIES, each with a tag.
+Tags starting with r are world settings on the canon shelf. Tags starting with m are mistaken beliefs a character holds. Tags starting with s are standing memories (facts, plans, preferences, ties).
+Give each entry one verdict:
+- "keep": still holds as far as the story shows, or the story says nothing against it. When unsure, keep.
+- "stale": the story clearly shows it no longer holds — the rule was lifted or replaced, the plan was done or dropped, the fact changed, the mistaken belief was corrected or the truth came out to that person.
+- "off_canon" (r tags only): it still holds but is not a setting of the world or a standing rule — it is one person's looks, body or past, or something that happened once.
+Judge only from the story given. Never mark an entry stale because it is old or unmentioned.
+Return ONLY JSON: {"verdicts":[{"tag":"r1","verdict":"stale","why":"one short clause naming what in the story shows it"}]} — list only the entries that are NOT "keep". If all hold, return {"verdicts":[]}.`;
+
+/** 합쳐져 사라진 기억을 가리키던 고리를 남은 기억으로 옮긴다. gone: 사라진 id → 남은 id */
+function relinkMemories(store, gone) {
+    if (!gone.size) return;
+    for (const m of store.memories) {
+        if (!m.links?.length || !m.links.some(id => gone.has(id))) continue;
+        m.links = [...new Set(m.links.map(id => gone.get(id) || id))].filter(id => id !== m.id);
+        if (!m.links.length) delete m.links;
+    }
+}
+
+/** 한 기억(a)이 들고 있던 것을 남는 기억(keep)에 잇는다 — 낱말 · 고리 · 아는 사람 · 인용 · 출처 */
+function absorbMemory(store, keep, a) {
+    keep.entities = [...new Set([...(keep.entities || []), ...(a.entities || [])])].slice(0, 8);
+    keep.tags = [...new Set([...(keep.tags || []), ...(a.tags || [])])].slice(0, 8);
+    keep.hints = [...new Set([...(keep.hints || []), ...(a.hints || [])])].slice(0, 12);
+    keep.importance = Math.max(keep.importance ?? 0, a.importance ?? 0);
+    const uni = (x, y, n) => { const v = [...new Set([...(x || []), ...(y || [])])].slice(0, n); return v.length ? v : undefined; };
+    for (const [k, n] of [['cues', 12], ['links', 8], ['knowers', 6], ['unaware', 6], ['keepFrom', 6], ['guessers', 4]]) { const v = uni(keep[k], a[k], n); if (v) keep[k] = v; }
+    if (keep.links) keep.links = keep.links.filter(id => id !== keep.id && id !== a.id);
+    if (a.lasting) keep.lasting = true;
+    if (a.star) keep.star = true;
+    if (!keep.aspect && a.aspect) keep.aspect = a.aspect;
+    if (!keep.excerpt && a.excerpt) keep.excerpt = a.excerpt;
+    const origins = m => m.sources || store.turns.filter(t => t.mesId === m.mesId).map(t => ({ turnId: t.id, mesHash: t.mesHash }));
+    keep.sources = [...new Map([...origins(keep), ...origins(a)].map(s => [s.turnId, s])).values()];
+}
+
+/** 빠른 손질 — 모델 없이 찾는다: 같은 턴에 겹쳐 적힌 기억 · 사서의 기억이 이미 덮은 턴 기록 · 열쇠만 다른 같은 세계관 */
+function sweepQuick(store) {
+    const out = [];
+    const near = (x, y) => Math.max(textOverlap(x || '', y || ''), stemOverlap(x || '', y || ''));
+    const isRecord = (m) => (m.tags || []).includes('episode_raw');
+    const free = (m) => !m.pinned && !m.manual && !m.knowLock && !m.disabled && !m.retired;
+    const EVENTISH = new Set(['event', 'relationship', 'item', 'place', 'fact']);
+    const twin = (k, m) => sameKnowledgeScope(k, m) && (k.when || '') === (m.when || '')
+        && (k.kind === m.kind || (EVENTISH.has(k.kind) && EVENTISH.has(m.kind) && !k.lasting && !m.lasting))
+        && Boolean(k.closed) === Boolean(m.closed)
+        && negated(k.summary || '') === negated(m.summary || '') && near(k.summary, m.summary) >= 0.65;
+    const byTurn = new Map();
+    for (const m of store.memories) {
+        if (!Number.isFinite(m.turnIndex) || m.turnIndex <= 0) continue;
+        if (!byTurn.has(m.turnIndex)) byTurn.set(m.turnIndex, []);
+        byTurn.get(m.turnIndex).push(m);
+    }
+    for (const [turn, rows] of [...byTurn].sort((a, b) => a[0] - b[0])) {
+        const groups = [];
+        for (const m of rows) {
+            if (!free(m) || isRecord(m) || m.misbelief) continue;
+            const g = groups.find(g => g.some(k => twin(k, m)));
+            if (g) g.push(m); else groups.push([m]);
+        }
+        const going = new Set();
+        for (const g of groups) {
+            if (g.length < 2) continue;
+            const keep = g.slice().sort((a, b) => (b.importance ?? 0) - (a.importance ?? 0) || String(b.summary || '').length - String(a.summary || '').length)[0];
+            const drops = g.filter(m => m !== keep);
+            for (const d of drops) going.add(d.id);
+            out.push({ key: `t:${keep.id}`, zone: 1, type: 'twin', head: `겹친 기억 · t${turn}`, keep: keep.id, drops: drops.map(m => m.id),
+                lines: [`남김: ${keep.summary}`, ...drops.map(m => `합침: ${m.summary}`)] });
+        }
+        // 턴 기록 — 사서가 그 턴을 기억으로 이미 적었으면 같은 일이 두 번 실린다 (새 기록에서는 처음부터 안 만든다. 그 전에 쌓인 것을 끈다)
+        // 닮았다는 것만으로 끄지 않는다 — 턴 기록이 더 길면 기억에 없는 대목(까닭 · 뒷일)을 혼자 들고 있다. 기억 하나가 거의 다 덮을 때만 끈다
+        const open = rows.filter(m => !isRecord(m) && !m.disabled && !going.has(m.id) && (m.visibility || 'public') === 'public');
+        for (const r of rows.filter(m => isRecord(m) && free(m))) {
+            const by = open.slice().sort((a, b) => near(r.summary, b.summary) - near(r.summary, a.summary))[0];
+            if (!by || near(r.summary, by.summary) < 0.5 || String(r.summary || '').length > String(by.summary || '').length * 1.3) continue;
+            out.push({ key: `e:${r.id}`, zone: 1, type: 'record', head: `겹친 턴 기록 · t${turn}`, id: r.id, lines: [`끔: ${r.summary}`, `같은 일: ${by.summary}`] });
+        }
+    }
+    // 세계관 — 열쇠 이름만 다르고 값이 거의 같은 줄. 나중에 확인된 줄을 남기고 다른 줄은 지나간 것으로 둔다
+    const live = (store.worldRules || []).filter(r => r.expired == null && !r.locked && String(r.value || '').length >= 8);
+    const passed = new Set();
+    for (let i = 0; i < live.length; i++) {
+        for (let j = i + 1; j < live.length; j++) {
+            const a = live[i], b = live[j];
+            if (passed.has(a.id) || passed.has(b.id)) continue;
+            if (a.scope !== b.scope || (a.scopeName || '') !== (b.scopeName || '') || negated(a.value) !== negated(b.value)) continue;
+            const la = String(a.value).length, lb = String(b.value).length;
+            if (near(a.value, b.value) < 0.8 || Math.min(la, lb) / Math.max(la, lb) < 0.6) continue;
+            const keep = (b.turnIndex || 0) > (a.turnIndex || 0) || ((b.turnIndex || 0) === (a.turnIndex || 0) && lb > la) ? b : a, drop = keep === a ? b : a;
+            passed.add(drop.id);
+            out.push({ key: `c:${drop.id}`, zone: 1, type: 'canon', head: '겹친 세계관', id: drop.id, lines: [`남김: ${keep.key} = ${keep.value}`, `지나감: ${drop.key} = ${drop.value}`] });
+        }
+    }
+    return out;
+}
+
+/** 깊은 손질에서 물을 것 — 살아 있는 세계관 전부 · 풀리지 않은 오해 · 오래 살펴보지 않은 오래가는 기억 */
+function sweepDeepRows(store) {
+    const now = store.turnCounter || 0;
+    const wait = (a, b) => ((a.checkedTurn ?? -1) - (b.checkedTurn ?? -1)) || ((a.turnIndex || 0) - (b.turnIndex || 0));
+    const rules = (store.worldRules || []).filter(r => r.expired == null && !r.locked && r.key && r.value).sort(wait).slice(0, 40);
+    const beliefs = store.memories.filter(m => m.misbelief && !m.retired && !m.disabled && !m.pinned).sort(wait).slice(0, 20);
+    const standing = store.memories.filter(m => STANDING_KINDS.has(m.kind) && !m.misbelief && !m.retired && !m.disabled && !m.manual && !m.pinned
+        && (m.turnIndex || 0) > 0 && now - (m.turnIndex || 0) >= 6).sort(wait).slice(0, 40);
+    return [
+        ...rules.map((row, i) => ({ tag: `r${i + 1}`, shelf: 'rule', row, line: `(${row.scope || 'session'}, filed t${row.createdTurn ?? row.turnIndex ?? 0}) ${row.key} = ${row.value}` })),
+        ...beliefs.map((row, i) => ({ tag: `m${i + 1}`, shelf: 'belief', row, line: `(t${row.turnIndex}) ${row.owner || 'someone'} believes: ${row.summary}${row.truth ? ` (in truth: ${row.truth})` : ''}` })),
+        ...standing.map((row, i) => ({ tag: `s${i + 1}`, shelf: 'memory', row, line: `(${row.kind}, t${row.turnIndex}) ${row.summary}` })),
+    ];
+}
+
+/** 깊은 손질의 근거 — 요약(옛 것부터)과 아직 요약되지 않은 최근 턴 기록 */
+function sweepStory(store) {
+    const sums = [...store.arcSummaries, ...store.chunkSummaries].filter(s => String(s.text || '').trim()).sort((a, b) => (a.fromTurn || 0) - (b.fromTurn || 0) || (b.toTurn || 0) - (a.toTurn || 0));
+    // 갈래 요약이 덮은 구간의 잔 요약은 뺀다 — 같은 구간을 두 번 읽히지 않게. 길면 앞쪽(옛 일)을 줄인다
+    const arcs = store.arcSummaries.filter(a => !a.carried);
+    const rows = sums.filter(s => store.arcSummaries.includes(s) || !arcs.some(a => a.fromTurn <= s.fromTurn && a.toTurn >= s.toTurn))
+        .map(s => `[${s.carried ? 'earlier chat' : `t${s.fromTurn}–t${s.toTurn}`}] ${String(s.text).trim()}`);
+    const covered = Math.max(0, ...sums.filter(s => !s.carried).map(s => s.toTurn || 0));
+    const tail = store.turns.filter(t => t.turnIndex > covered && t.summary && !t.failed).sort((a, b) => a.turnIndex - b.turnIndex).slice(-30).map(t => `[t${t.turnIndex}] ${t.summary}`);
+    let text = rows.join('\n');
+    if (text.length > 14000) text = `…${text.slice(-14000)}`;
+    return [text, tail.length ? `Latest turns:\n${tail.join('\n')}` : ''].filter(Boolean).join('\n\n');
+}
+
+/** 깊은 손질 — 묶음마다 모델을 한 번 부른다. onStep(done, total). 돌려주는 것: 손질 거리 목록 (살펴본 줄은 asked 에 담는다) */
+async function sweepDeep(store, { onStep = null, asked = [] } = {}) {
+    const rows = sweepDeepRows(store), story = sweepStory(store);
+    const out = [];
+    if (!rows.length || !story) return out;
+    const total = Math.ceil(rows.length / SWEEP_BATCH);
+    for (let i = 0; i < total; i++) {
+        onStep?.(i, total);
+        const part = rows.slice(i * SWEEP_BATCH, (i + 1) * SWEEP_BATCH), at = new Map(part.map(x => [x.tag, x]));
+        const reply = await callAuxLLM(SWEEP_PROMPT, `STORY SO FAR:\n${story}\n\nENTRIES:\n${part.map(x => `[${x.tag}] ${x.line}`).join('\n')}${languageTail()}`, { task: 'summary', maxTokens: auxTokens(3000) });
+        const plan = parseJsonLoose(reply);
+        const list = Array.isArray(plan) ? plan : Array.isArray(plan?.verdicts) ? plan.verdicts : null;
+        if (!list) throw new Error(cleanStr(reply, 40) ? '모델의 답을 읽지 못했어요 (답이 중간에 잘렸을 수 있어요)' : '모델의 답이 비어 있어요');
+        asked.push(...part.map(x => x.row));
+        for (const v of list) {
+            const x = at.get(tagOf(v?.tag)), verdict = String(v?.verdict || '').toLowerCase().replace(/[^a-z]/g, '');
+            if (!x || !['stale', 'offcanon'].includes(verdict) || (verdict === 'offcanon' && x.shelf !== 'rule')) continue;
+            at.delete(x.tag);
+            const why = cleanStr(v?.why, 160);
+            out.push(x.shelf === 'rule'
+                ? { key: `r:${x.row.id}`, zone: 2, type: verdict === 'stale' ? 'rule-stale' : 'rule-off', head: verdict === 'stale' ? '지나간 세계관' : '세계관에서 내림', id: x.row.id, lines: [`${x.row.key} = ${x.row.value}`, why ? `까닭: ${why}` : ''].filter(Boolean) }
+                : { key: `m:${x.row.id}`, zone: 2, type: 'memory-stale', head: x.shelf === 'belief' ? `풀린 오해 · t${x.row.turnIndex}` : `낡은 기억 · t${x.row.turnIndex}`, id: x.row.id, lines: [x.row.summary, why ? `까닭: ${why}` : ''].filter(Boolean) });
+        }
+    }
+    onStep?.(total, total);
+    return out;
+}
+
+/** 고른 손질 거리를 서고에 적용한다. 돌려주는 것: { merged, off, passed, retired } */
+function applySweep(store, picks, asked = []) {
+    const stats = { merged: 0, off: 0, passed: 0, retired: 0 };
+    const mem = new Map(store.memories.map(m => [m.id, m])), rule = new Map((store.worldRules || []).map(r => [r.id, r]));
+    const gone = new Map();
+    for (const f of picks) {
+        if (f.type === 'twin') {
+            const keep = mem.get(f.keep), drops = f.drops.map(id => mem.get(id)).filter(m => m && !gone.has(m.id));
+            if (!keep || gone.has(keep.id) || !drops.length) continue;
+            for (const a of drops) { absorbMemory(store, keep, a); gone.set(a.id, keep.id); }
+            keep.vec = encodeVec(embedText(memoryIndexText(keep)));
+            keep.cvec = memoryCueText(keep).length >= 4 ? encodeVec(embedText(memoryCueText(keep))) : '';
+            keep.avec = null; keep.acvec = null;
+            stats.merged += drops.length;
+        } else if (f.type === 'record') {
+            const m = mem.get(f.id);
+            if (m && !m.disabled) { m.disabled = true; stats.off++; }
+        } else if (f.type === 'canon' || f.type === 'rule-stale' || f.type === 'rule-off') {
+            const r = rule.get(f.id);
+            if (!r || r.expired != null) continue;
+            r.expired = r.turnIndex ?? 0;
+            if (f.type === 'rule-off') r.offCanon = true;   // 세계관이 아니라고 내린 줄 — 같은 값이 또 적혀도 되살리지 않는다 (상태 탭에서 눌러 되살릴 수 있다)
+            stats.passed++;
+        } else if (f.type === 'memory-stale') {
+            const m = mem.get(f.id);
+            if (m && !m.retired) { m.retired = { turn: 0, now: '', manual: true }; stats.retired++; }
+        }
+    }
+    if (gone.size) {
+        store.memories = store.memories.filter(m => !gone.has(m.id));
+        relinkMemories(store, gone);
+    }
+    for (const row of asked) row.checkedTurn = store.turnCounter;   // 이번에 살펴본 줄 — 다음에는 다른 줄 차례
+    lexCache.delete(store);
+    stableFreeze = null; delete store.frozenLedger;   // 고정해 둔 장부에 사라진 줄이 남지 않게 다음 턴에 새로 짓는다
+    return stats;
+}
+
+/** 손질 거리를 보여 주고 고르게 한다. 깊은 손질은 창 안의 단추로 돌린다. 돌려주는 것: 고른 목록 (취소하면 null) */
+async function reviewSweep(store, quick) {
+    const ctx = getContext();
+    const picked = new Set(quick.map(f => f.key)), all = new Map(quick.map(f => [f.key, f])), asked = [];
+    const content = $('<div class="memoria-review memoria-sweep"></div>');
+    content.append($('<h3></h3>').text('묵은 기록 손질'), $('<p></p>').text('체크한 것만 적용해요. 겹친 기억은 하나로 합치고, 나머지는 지우지 않고 꺼 두거나 지나간 것으로 둬요.'));
+    const list = $('<div class="memoria-review__list"></div>').appendTo(content);
+    const row = (f) => {
+        const el = $('<label class="memoria-review__row memoria-sweep__row"></label>');
+        const box = $('<input type="checkbox">').prop('checked', picked.has(f.key)).on('change', function () { if (this.checked) picked.add(f.key); else picked.delete(f.key); });
+        const body = $('<div></div>').append($('<strong></strong>').text(f.head));
+        f.lines.forEach((t, i) => body.append($('<div></div>').toggleClass('memoria-review__before', i > 0).text(t)));
+        return el.append(box, body);
+    };
+    list.append($('<h4></h4>').text(`바로 손질 — 모델 없이 찾은 것 ${quick.length}개`));
+    if (quick.length) quick.forEach(f => list.append(row(f)));
+    else list.append($('<p class="memoria__hint"></p>').text('겹친 기록이 없어요.'));
+    const deepRows = sweepDeepRows(store), calls = Math.ceil(deepRows.length / SWEEP_BATCH);
+    const deep = $('<div class="memoria-sweep__deep"></div>').appendTo(list);
+    if (calls && sweepStory(store)) {
+        deep.append($('<h4></h4>').text('더 꼼꼼히'), $('<p class="memoria__hint"></p>').text(`세계관 · 오해 · 오래된 사실 ${deepRows.length}개가 지금 이야기와 맞는지 모델에게 물어요. 결과는 체크가 꺼진 채로 나와요.`));
+        const bar = $('<div class="memoria__button-row"></div>').appendTo(deep);
+        const go = $('<div class="menu_button"></div>').append('<i class="fa-solid fa-magnifying-glass"></i>', $('<span></span>').text(`모델로 살펴보기 (${calls}회 호출)`)).appendTo(bar);
+        const note = $('<span class="memoria__progress"></span>').appendTo(bar);
+        go.on('click', async () => {
+            if (go.hasClass('disabled')) return;
+            if (pendingCommits || llmBusy) { note.text('기록이 끝난 뒤 눌러 주세요.'); return; }
+            go.addClass('disabled');
+            try {
+                const found = await sweepDeep(store, { asked, onStep: (i, n) => note.text(i < n ? `살펴보는 중… ${i + 1}/${n}` : '') });
+                bar.remove();
+                if (!found.length) { deep.append($('<p class="memoria__hint"></p>').text('지금 이야기와 어긋나는 줄을 찾지 못했어요.')); return; }
+                found.forEach(f => all.set(f.key, f));
+                const toggle = $('<div class="menu_button"></div>').text('전체 선택 / 해제').on('click', () => {
+                    const on = !found.every(f => picked.has(f.key));
+                    found.forEach(f => { if (on) picked.add(f.key); else picked.delete(f.key); });
+                    deep.find('input[type=checkbox]').prop('checked', on);
+                });
+                deep.append($('<div class="memoria__button-row"></div>').append(toggle, $('<span class="memoria__progress"></span>').text(`${found.length}개`)));
+                found.forEach(f => deep.append(row(f)));
+            } catch (e) {
+                console.error(`[${MODULE_NAME}] 묵은 기록 손질 실패:`, e);
+                note.text(`실패했어요. ${e.message || ''}`);
+                go.removeClass('disabled');
+            }
+        });
+    }
+    const result = await scrollingPopup(ctx, content, ctx.POPUP_TYPE.CONFIRM, '', { okButton: '고른 것 적용', cancelButton: '닫기', wide: true });
+    if (!(result === true || result === ctx.POPUP_RESULT.AFFIRMATIVE)) return null;
+    return { picks: [...all.values()].filter(f => picked.has(f.key)), asked };
+}
+
+/** 묵은 기록 손질 — 찾고, 보여 주고, 고른 것만 적용한다. 돌려주는 것: 적용한 수 (없으면 null) */
+async function runSweep() {
+    const store = getStore(), chatId = getCurrentChatId();
+    const same = () => getCurrentChatId() === chatId && getStore() === store;
+    const chosen = await reviewSweep(store, sweepQuick(store));
+    if (!chosen || !chosen.picks.length) return null;
+    if (!same() || pendingCommits || llmBusy) throw new Error('그사이 채팅이 바뀌었거나 기록 중이에요. 다시 눌러 주세요.');
+    // 복구 지점 — 서고가 커서 못 만들어도 막지 않는다 (손질이 가장 필요한 것이 그런 긴 채팅이다). 대신 한 번 묻는다
+    if (!addCheckpoint(store, '묵은 기록 손질 전', uuidv4())) {
+        const ctx = getContext();
+        const ok = await scrollingPopup(ctx, '복구 지점을 못 만들었어요 — JSON 백업 후 그대로 적용할까요?\n(서고가 커서 복구 지점이 들어가지 않아요. 도구 탭의 「내보내기」로 먼저 받아 둘 수 있어요.)', ctx.POPUP_TYPE.CONFIRM, '', { okButton: '그대로 적용', cancelButton: '취소' });
+        if (!(ok === true || ok === ctx.POPUP_RESULT.AFFIRMATIVE)) return null;
+        if (!same() || pendingCommits || llmBusy) throw new Error('그사이 채팅이 바뀌었거나 기록 중이에요. 다시 눌러 주세요.');
+    }
+    const stats = applySweep(store, chosen.picks, chosen.asked);
+    persistStore();
+    if (getSettings().embedApi.mode === 'api') { try { await attachApiEmbeddings(store.memories.filter(m => !m.avec && !m.disabled)); } catch (e) { console.warn(`[${MODULE_NAME}] 임베딩 갱신 실패 (다음 재계산 때 채워요):`, e); } }
+    logActivity('update', `묵은 기록 손질 — 합침 ${stats.merged} · 턴 기록 끔 ${stats.off} · 세계관 지나감 ${stats.passed} · 기억 물림 ${stats.retired}`);
     return stats;
 }
 
@@ -14960,7 +15231,7 @@ function bindUI() {
     $('#memoria_settings').on('click', '.memoria-rule-revive', function () {
         const r = getStore().worldRules.find(x => x.id === $(this).closest('.memoria__row').data('id'));
         if (!r) return;
-        delete r.expired;
+        delete r.expired; delete r.offCanon;
         persistStore(); renderStatePanel(); updateInjection({ quiet: true });
     });
     $('#memoria_settings').on('click', '.memoria-state-revive', function () {
@@ -15884,6 +16155,22 @@ function bindUI() {
     });
 
     // ── 서고 정리 (수동)
+    $('#memoria_sweep_now').on('click', async function () {
+        if (!getCurrentChatId()) { toastr.warning('열린 채팅이 없습니다.', 'Memoria'); return; }
+        if ($(this).hasClass('disabled') || pendingCommits || llmBusy) { toastr.info('진행 중인 작업이 끝난 뒤 눌러 주세요.', 'Memoria'); return; }
+        const $btn = $(this).addClass('disabled');
+        try {
+            const stats = await runSweep();
+            if (!stats) return;
+            renderMemoriesPanel(); renderStatePanel(); renderCheckpoints(); updateStatusUI(); updateInjection({ quiet: true });
+            toastr.success(`손질했어요 — 합침 ${stats.merged} · 턴 기록 끔 ${stats.off} · 세계관 지나감 ${stats.passed} · 기억 물림 ${stats.retired}`, 'Memoria');
+        } catch (e) {
+            console.error(`[${MODULE_NAME}] 묵은 기록 손질 실패:`, e);
+            toastr.error(`손질하지 못했어요. ${e.message || ''}`, 'Memoria', { timeOut: 12000 });
+        } finally {
+            $btn.removeClass('disabled');
+        }
+    });
     $('#memoria_consolidate_now').on('click', async function () {
         if (!getCurrentChatId()) { toastr.warning('열린 채팅이 없습니다.', 'Memoria'); return; }
         if ($(this).hasClass('disabled') || pendingCommits || llmBusy) { toastr.info('진행 중인 작업이 끝난 뒤 정리해 주세요.', 'Memoria'); return; }
