@@ -2215,7 +2215,7 @@ export function cleanShift(raw) {
 const tieNorm = (s) => String(s ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 const tieGrams = (s) => { const g = new Set(); for (let i = 0; i < s.length - 1; i++) g.add(s.slice(i, i + 2)); return g; };
 // 뜻을 뒤집는 말 — 한쪽에만 있으면 글이 거의 같아도 반대말이다 ("완전한 신뢰" ≠ "완전한 신뢰 붕괴", "믿게 되었다" ≠ "안 믿게 되었다")
-const TURNED_RE = /붕괴|상실|파탄|무너[지졌짐진]|깨[지졌짐진]|잃[었음은고]|사라[지졌짐진]|끝[났남난]|식[었음은]|철회|거두[었음]|(?:lost|broken|gone|collapsed?|ended|shattered|faded)/i;
+const TURNED_RE = /붕괴|상실|파탄|무너[지졌짐진]|깨[지졌짐진]|잃[었음은고]|사라[지졌짐진]|끝[났남난]|식[었음은]|철회|거두[었음]|\b(?:lost|broken|gone|collapsed?|ended|shattered|faded)\b/i;
 const turnedSense = (t) => negated(t) || TURNED_RE.test(String(t ?? ''));
 /** 두 글이 사실상 같은 말인가 (띄어쓰기 · 문장부호 · 조사 조금 차이는 같은 것으로) */
 export function sameText(a, b) {
