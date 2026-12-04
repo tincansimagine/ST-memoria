@@ -8464,11 +8464,20 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
     const allNames = [...new Set([name1, name2, ...(store.characters || []).flatMap(c => [c.name, ...(c.aliases || [])])].map(n => String(n || '').toLowerCase()).filter(Boolean).flatMap(n => [n, toSimp(n)]))];
     // 이름 바로 뒤에 붙여 부른 직함("서이건 편집장님 · 김 과장님")은 그 사람을 가리킨 말이다 — 이름으로 이미 쳤으니 드문 낱말로 한 번 더 치지 않는다
     const titleAfterName = new Set();
-    for (const n of allNames) {
-        if ([...n].length < 2) continue;
-        const at = queryLower.indexOf(n);
-        const next = at < 0 ? null : queryLower.slice(at + n.length).match(/^\s+([가-힣]{2,6})/);
-        if (next) { titleAfterName.add(next[1]); titleAfterName.add(looseStem(next[1])); }
+    // 직함 · 호칭일 때만이다 — "서이건 계약서 · 윤시온 반지"의 뒷말은 물음의 알맹이라 그대로 드문 낱말로 친다.
+    // 직함인지는 말의 꼴(님 · 씨 · 장 · 선배 …)이나 그 사람 카드에 적힌 일 · 역할 · 부르는 말로 가린다
+    const TITLE_SHAPE = /(?:님|선배|후배|선생|교수|박사|작가|기자|형사|변호사|검사|판사|간호사|대표|사장|회장|원장|관장|국장|실장|팀장|부장|차장|과장|주임|반장|점장|편집장|소장|단장|감독|코치|매니저|비서|집사)$|^(?:씨|군|양|형|오빠|누나|언니|이모|삼촌|아저씨|아줌마|할머니|할아버지|도련님|아가씨|전하|폐하|공작|백작|남작)$/;
+    for (const c of [{ name: name1 }, { name: name2 }, ...(store.characters || [])]) {
+        const noted = `${c.role || ''} ${c.occupation || ''} ${(c.aliases || []).join(' ')} ${(store.bonds || []).filter(b => !b.disabled && b.to === c.name).map(b => bondNow(b)?.calls || '').join(' ')}`.toLowerCase();
+        for (const raw of [c.name, ...(c.aliases || [])]) {
+            const n = String(raw || '').toLowerCase();
+            if ([...n].length < 2) continue;
+            const at = queryLower.indexOf(n);
+            const next = at < 0 ? null : queryLower.slice(at + n.length).match(/^\s+([가-힣]{1,6})/);
+            if (!next) continue;
+            const st = looseStem(next[1]);
+            if (TITLE_SHAPE.test(st) || TITLE_SHAPE.test(next[1]) || ([...st].length >= 2 && noted.includes(st))) { titleAfterName.add(next[1]); titleAfterName.add(st); }
+        }
     }
     const isNameBit = (w) => { const st = looseStem(w); return titleAfterName.has(w) || titleAfterName.has(st) || allNames.some(n => n.includes(st) || n.includes(w)); };
     const rareWords = rareQueryWords(queryText, [...indexLower.values()]).filter(r => (lexW.wordDf.get(r.word) || 0) <= Math.max(2, lexW.n * 0.02) && !isNameBit(r.word) && !isTemporalMeta(r.word) && !verbStems(r.word).length && !koCommon(r.word) && !ONE_SYL_VERB_FORM.test(r.word) && !BROAD_CUE.has(r.word) && !BROAD_CUE.has(looseStem(r.word))
@@ -10485,7 +10494,7 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
     }
     const chars = (parts.characters || []).slice(0, charLimit === Infinity ? parts.characters?.length || 0 : charLimit);
     if (chars.length) {
-        stable.push('## Cast (who they are. "core" is the person underneath and stays constant — the story does not rewrite it. Where a card says "core at the start" and "now", the story has changed them: "now" is how they are and outranks the start)');
+        stable.push('## Cast (who they are — "core" is the person underneath and stays constant. Where a card gives "core at the start" and "now", the story changed them: "now" outranks the start)');
         stable.push('(Traits and voice are the grain of a person, not a script: how warm, guarded or blunt they are in a given line follows where the bond stands now and what this moment holds — shifting by degrees, never a sudden swap of personality.)');
         // 온전한 인물 노트는 장면에 있는 인물(고정 장부에서는 가장 최근에 움직인 넷)에게만
         // 누가 장면에 있는지는 글을 쓰는 모델이 지금 대화를 보고 가린다 — Memoria가 이름으로 짐작해 카드를 줄이지 않는다
@@ -10500,7 +10509,7 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
     if (bonds.length) {
         // 감정선은 "지금 일어나는 일"이 아니라 "여기까지 와 있다"는 좌표다 — 근거와 지나온 길을 함께 보여
         // 모델이 몇 단계를 건너뛰거나 처음으로 되돌아가지 않게 한다
-        stable.push('## Bonds (where each relationship stands now, one direction per line — hold this stage and this way of addressing each other; move it only as far as the scene earns)');
+        stable.push('## Bonds (each tie as it stands now, one direction per line — hold this stage and form of address; move it only as far as the scene earns)');
         for (const b of bonds) entry('Bonds', b.id, formatBondLine(b));
     }
     const items = takeLast(parts.items || [], extraLimit);
@@ -10553,7 +10562,7 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
     if (parts.locks.length) {
         // "지금 일어나는 일"이 아니라 "깔려 있는 압력"임을 명시 — 모델이 서약 소재를
         // 매 턴 억지로 무대에 올리거나 성급히 해소해 버리는 과잉 반응 방지
-        stable.push('## Pledges (what the story keeps — a secret stays with the people its entry names, an open thread stays open. These are standing background, kept rather than happening now; they surface when the scene reaches them, at the pace of the story. A [foreshadow] entry waits for its payoff)');
+        stable.push('## Pledges (standing background the story keeps, not something happening now — a secret stays with the people its entry names, an open thread stays open, a [foreshadow] waits for its payoff; each surfaces only when the scene reaches it)');
         for (const l of parts.locks) {
             const feel = normLockKind(l.kind) === 'feeling' && (l.cause || l.needs) ? ` (${[l.cause ? `from: ${l.cause}` : '', l.needs ? `would ease if: ${l.needs}` : ''].filter(Boolean).join('; ')})` : '';
             entry('Pledges', l.id || l.summary, `- [${normLockKind(l.kind)}] ${l.summary}${feel}${l.latest?.text ? ` — now: ${l.latest.text}` : ''}`);
@@ -10561,7 +10570,7 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
     }
     // 어긴 약속 · 새어 나간 비밀: 풀린 서약은 장부에서 빠지지만, 어긴 것은 그 일을 당한 사람의 마음에 남는다 — 다시 무대에 올리라는 뜻이 아니라 대하는 태도에 배어 있게
     if (parts.broken?.length) {
-        stable.push('## Broken (promises broken and secrets let out — already over, but remembered by the people it was owed to: it colors how they treat the one who broke it)');
+        stable.push('## Broken (promises broken, secrets let out — over, but those it was owed to remember: it colors how they treat the one who broke it)');
         for (const l of parts.broken) entry('Broken', l.id, `- [${normLockKind(l.kind)}] ${l.summary}${l.resolution ? ` — ${l.resolution}` : ''}`);
     }
     if (parts.plans?.length) {
@@ -10591,8 +10600,8 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
         const hasDistant = parts.storyAges
             && recall.some(m => (parts.storyAges.get(m.turnIndex) ?? 0) >= 30);
         lines.push(hasDistant
-            ? '## Recalled Moments (background relevant to now — bring one onto the page only where the scene calls for it, and once is enough: do not keep citing the same one as the reason for a worry or a piece of advice, and when it is asked about again, answer just that without retelling the story behind it. Entries marked "ago in-story" are the distant past, not the present scene)'
-            : '## Recalled Moments (background relevant to now — bring one onto the page only where the scene calls for it, and once is enough: do not keep citing the same one as the reason for a worry or a piece of advice, and when it is asked about again, answer just that without retelling the story behind it)');
+            ? '## Recalled Moments (background relevant to now — use one only where the scene calls for it, and once is enough: do not keep citing it as the reason for a worry or advice, and if asked about it again, answer just that without retelling the story behind it. Entries marked "ago in-story" are the distant past, not the present scene)'
+            : '## Recalled Moments (background relevant to now — use one only where the scene calls for it, and once is enough: do not keep citing it as the reason for a worry or advice, and if asked about it again, answer just that without retelling the story behind it)');
         // 가운데 놓인 글은 모델이 잘 놓친다 — 가장 맞는 기억을 맨 앞과 맨 끝에, 나머지를 가운데에 둔다.
         // 인용(excerptLimit)은 원래 관련도 순위 기준으로 상위 기억에 우선 배정한다.
         const orderedRecall = bookendOrder(recall.map((m, origIdx) => ({ m, origIdx })));
@@ -10601,7 +10610,7 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
     }
     // 원문 회상 — 숨긴 옛 대화의 그 대목 그대로. 매 턴 달라지는 것이라 여기에만 싣고, 인용을 떼는 단계에서는 함께 뗀다
     if (parts.transcript?.length && withExcerpts && recallLimit > 0) {
-        lines.push('## Original Lines (word for word from much earlier in this chat — surfaced because the user is looking back at it. Use it for what was actually said and done; it is the past, not the present scene, and its wording is not a model for the reply)');
+        lines.push('## Original Lines (word for word from much earlier in this chat, surfaced because the user is looking back — use it for what was said and done; it is the past, and its wording is not a model for the reply)');
         for (const h of parts.transcript) lines.push(`- ${h.lines.map(l => `${l.who}: ${cleanMultiline(l.text, 700).replace(/\n+/g, ' ')}`).join(' / ')}`);
     }
     // 장면 카드는 회상이 실릴 자리가 넉넉할 때만 (예산이 빠듯해 회상을 줄인 단계에서는 싣지 않는다)
@@ -10680,7 +10689,7 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
     }
     if (parts.feelings?.length && stateLimit > 0) {
         // 지금 사이 — 장면에 함께 있는 사람들의 인연 읽기와 가장 늦은 전환점. 고정 장부의 관계선보다 새것이다
-        lines.push('## Between Them Now (people sharing this scene: how each tie reads and its latest pivot, newer than Bonds where the two differ — it shows in manner and choices, not in statements)');
+        lines.push('## Between Them Now (people sharing this scene: how each tie reads and its latest pivot, newer than Bonds where they differ — shown in manner and choices, not statements)');
         for (const f of parts.feelings) {
             const r = f.read || {}, reads = [r.word ? `"${r.word}"` : '', tieTypesText(r.types)].filter(Boolean).join(', ');
             const turned = f.now ? `latest pivot (${f.way}): ${f.was ? `${f.was} → ` : ''}${f.now}${f.why ? `, because ${f.why}` : ''}` : '';
@@ -10690,7 +10699,8 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
     }
     if (parts.deadlines?.length && stateLimit > 0) {
         lines.push('## Promises with a Date (counted in story time, nearest first)');
-        for (const d of parts.deadlines) lines.push(`- ${d.label}: ${d.lock.summary}${d.lock.latest?.text ? ` — now: ${d.lock.latest.text}` : ''}`);
+        // 서약 칸에 같은 줄이 실렸으면 진행 상황("now")은 거기서 읽는다 — 같은 문장을 두 번 싣지 않는다
+        for (const d of parts.deadlines) lines.push(`- ${d.label}: ${d.lock.summary}${d.lock.latest?.text && !(parts.locks || []).some(l => l.id === d.lock.id) ? ` — now: ${d.lock.latest.text}` : ''}`);
     }
     if (states.length) {
         lines.push(parts.recordLag > 0
@@ -10724,7 +10734,7 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
         }
     }
     if (parts.returning?.length) {
-        lines.push('## Back in the Scene (people this story already knows, returning after a long absence. Nobody is meeting them for the first time: the ties below still stand as written, and everyone speaks to them as they always have. What happened around them back then is over unless the visible chat reopens it)');
+        lines.push('## Back in the Scene (people this story already knows, back after a long absence — nobody is meeting them for the first time: the ties below still stand and everyone addresses them as before. What happened around them then is over unless the visible chat reopens it)');
         for (const r of parts.returning) {
             lines.push(`- ${r.name}${r.who ? ` (${r.who})` : ''} — last on the page ${r.gap} exchanges back${r.core ? `. ${r.core}` : ''}`);
             for (const t of r.ties) lines.push(`  · ${t}`);
