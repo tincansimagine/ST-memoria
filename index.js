@@ -10687,7 +10687,7 @@ function mergeTwinMemories(list) {
     return out;
 }
 
-const overlapWords = new Map(), overlapGrams = new Map();
+const overlapWords = new Map(), overlapGrams = new Map(), overlapLatin = new Map();
 function textOverlap(a, b) {
     const overlapMin = (sa, sb) => {
         if (!sa.size || !sb.size) return 0;
@@ -10704,6 +10704,17 @@ function textOverlap(a, b) {
         for (let i = 0; i < s.length - 1; i++) g.add(s.slice(i, i + 2));
         return g;
     });
+    // 로마자로 적힌 글(영어 기록)은 두 글자 조각으로 견주지 않는다 — 글자가 스물여섯뿐이라 상관없는 두 문장도 조각의 4할이 겹친다 (nd · ed · er …).
+    // 뜻 없는 낱말(and · the · of)을 빼고 낱말의 줄기로 견준다. 한글 · 가나 · 한자 글은 그대로다
+    const lat = (t) => memo(overlapLatin, t, (k) => {
+        const letters = k.match(/\p{L}/gu) || [], roman = k.match(/[a-z]/gi) || [];
+        if (letters.length < 8 || roman.length / letters.length < 0.5) return { on: false };
+        const bag = new Set();
+        for (const w of words(k)) { if (/^[a-z]+$/.test(w)) { if (!enStop(w)) bag.add(enStems(w)[0] || w); } else bag.add(w); }
+        return { on: true, bag };
+    });
+    const la = lat(a), lb = lat(b);
+    if (la.on && lb.on) return la.bag.size >= 2 && lb.bag.size >= 2 ? overlapMin(la.bag, lb.bag) : overlapMin(words(a), words(b));
     const byWord = overlapMin(words(a), words(b));
     const ga = grams(a), gb = grams(b);
     // 아주 짧은 문자열은 bigram 통계가 무의미하므로 단어 일치만 사용
