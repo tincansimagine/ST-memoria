@@ -1299,7 +1299,7 @@ function gradeSummaries({ force = false, auto = false } = {}) {
     });
 }
 /** 고쳐 달라고 보낼 요약 — 채점에 걸린 것(그 뒤로 글이 바뀌지 않은 것)과 비었거나 너무 짧은 것. 넷까지 */
-function repairPlan(store = getStore()) {
+function repairPlan(store = getStore(), only = null) {
     const st = store.audit || {}, items = st.grade?.items || [], done = new Set(st.grade?.fixed || []);
     const weak = new Set(summaryIssues(store).list.filter(i => i.type === 'short' || i.type === 'empty' || i.type === 'cut').map(i => i.sum));
     return sumSecs(store, chat).filter(x => x.from >= 0).map(x => {
@@ -1308,15 +1308,15 @@ function repairPlan(store = getStore()) {
             x, weak: weak.has(x.s.id), refs: mine.flatMap(i => i.refs),
             notes: [...mine.map(i => `(${i.kind}) ${i.text}${i.refs.length ? ` [${i.refs.map(n => `#${n}`).join(', ')}]` : ''}`), ...(weak.has(x.s.id) ? ['(too short or cut off) the record is far shorter than the stretch it covers, or it was cut off mid-sentence at a length limit — write it out in full from the notes and excerpts, ending with its closing lines'] : [])],
         };
-    }).filter(p => p.notes.length).slice(-4);
+    }).filter(p => p.notes.length && (!only || only.has(p.x.s.id))).slice(-4);
 }
 /**
  * 고쳐 달라고 보내기 (호출 1회) — 걸린 요약만, 그 구간의 턴 기록과 원문 발췌를 함께 보내 다시 쓰게 한다.
  * 받은 글이 훨씬 짧아졌거나 있던 칸이 빠졌으면 그 요약만 한 번 더 시키고, 그래도 그러면 옛 글을 그대로 둔다. 바꾼 요약은 직전 글을 was 에 남긴다 (되돌릴 수 있다)
  */
-function repairSummaries() {
+function repairSummaries(only = null) {
     return queueAuditJob('요약 고치는 중…', async () => {
-        const store = getStore(), plan = repairPlan(store);
+        const store = getStore(), plan = repairPlan(store, only);
         if (!plan.length) return null;
         const clean = (m) => visibleProse(m.mes || ''), budget = Math.max(2000, Math.floor(9000 / plan.length));
         const capOf = (x) => (x.s.saga ? 2800 : x.level === 'arc' ? 2400 : 2000);
@@ -1383,6 +1383,14 @@ async function afterSummariesAudit(store = getStore()) {
     if (!settings.enabled || getStore() !== store) return;
     const st = auditState(store), keys = summaryIssues(store).list.map(i => i.key).sort(), seen = keys.join('\u0001'), fresh = seen !== (st.gradeSeen || ''), now = summaryCount(store);
     if (fresh) { st.gradeSeen = seen; persistStore(); if (keys.length) logActivity('summary', `요약 점검에 걸린 곳 ${keys.length}개 — 대조 탭에서 볼 수 있어요`); }
+    // 글자 수 상한에서 잘렸거나 비어 있는 요약은 묻지 않고 다시 쓰게 한다 (한 번에 넷까지 · 호출 1회 · 요약마다 한 번만 — 고치기 전 글은 남아 되돌릴 수 있다).
+    // 잘린 요약은 그 구간의 끝과 맺는 줄(SHIFTS · OPEN)이 없는 채로 장부에 실린다
+    const broken = summaryIssues(store).list.filter(i => i.type === 'cut' || i.type === 'empty').map(i => i.sum).filter(id => !(st.mendTried || []).includes(id)).slice(-4);
+    if (broken.length) {
+        st.mendTried = [...(st.mendTried || []), ...broken].slice(-200);
+        persistStore();
+        repairSummaries(new Set(broken)).catch(e => logActivity('error', `잘린 요약 고치기 실패: ${e?.message || e}`));
+    }
     const auto = () => gradeSummaries({ auto: true }).catch(e => logActivity('error', `요약 확인 실패: ${e?.message || e}`));
     if (settings.gradeMode === 'every') {
         if (st.gradeCount == null) { st.gradeCount = now; persistStore(); } else if (now - st.gradeCount >= gradeEveryOf(settings)) auto();
@@ -1998,7 +2006,9 @@ let checkpointWarnedChat = '';
 /** 복구 지점을 접어 둔다 (뒤에서) */
 function foldCheckpoints(store) {
     // 지점 객체를 제자리에서 바꾼다 — 따로 저장을 부르지 않아도 다음 저장에 접힌 채로 실린다
-    packCheckpoints(store).catch(e => console.debug(`[${MODULE_NAME}] 복구 지점 접기 실패`, e));
+    const chatId = getCurrentChatId();
+    packCheckpoints(store).then((n) => { if (n && chatId && getCurrentChatId() === chatId) saveMetadataDebounced(); })   // 접은 채로 곧 파일에 적는다 (서고 내용은 그대로라 장부는 다시 짓지 않는다)
+        .catch(e => console.debug(`[${MODULE_NAME}] 복구 지점 접기 실패`, e));
 }
 
 function checkpointBeforeChange(store, label) {
@@ -8113,6 +8123,22 @@ function sweepQuick(store) {
             out.push({ key: `c:${drop.id}`, zone: 1, type: 'canon', head: '겹친 세계관', id: drop.id, lines: [`남김: ${keep.key} = ${keep.value}`, `지나감: ${drop.key} = ${drop.value}`] });
         }
     }
+    // 같은 것을 다른 칸(범위)이나 다른 열쇠 이름으로 한 번 더 적은 줄 — 열쇠 낱말이 절반 넘게 같고 값도 절반은 겹칠 때.
+    // 한쪽에만 있는 내용이 있을 수 있어 체크를 풀어 두고 묻는다 (긴 줄을 남긴다)
+    const keyWords = (r) => new Set(String(r.key || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => [...w].length >= 2));
+    for (let i = 0; i < live.length; i++) {
+        for (let j = i + 1; j < live.length; j++) {
+            const a = live[i], b = live[j];
+            if (passed.has(a.id) || passed.has(b.id) || negated(a.value) !== negated(b.value)) continue;
+            const ka = keyWords(a), kb = keyWords(b), shared = [...ka].filter(w => kb.has(w)).length;
+            if (!shared || shared / Math.min(ka.size, kb.size) < 0.5 || near(a.value, b.value) < 0.5) continue;
+            const la = String(a.value).length, lb = String(b.value).length;
+            const keep = lb > la * 1.15 || (la <= lb * 1.15 && (b.turnIndex || 0) > (a.turnIndex || 0)) ? b : a, drop = keep === a ? b : a;
+            passed.add(drop.id);
+            out.push({ key: `c:${drop.id}`, zone: 1, type: 'canon', ask: true, head: '닮은 세계관', id: drop.id,
+                lines: [`남김: (${keep.scopeName || keep.scope || 'world'}) ${keep.key} = ${keep.value}`, `지나감: (${drop.scopeName || drop.scope || 'world'}) ${drop.key} = ${drop.value}`] });
+        }
+    }
     return out;
 }
 
@@ -8224,7 +8250,7 @@ function applySweep(store, picks, asked = []) {
 /** 손질 거리를 보여 주고 고르게 한다. 깊은 손질은 창 안의 단추로 돌린다. 돌려주는 것: 고른 목록 (취소하면 null) */
 async function reviewSweep(store, quick) {
     const ctx = getContext();
-    const picked = new Set(quick.map(f => f.key)), all = new Map(quick.map(f => [f.key, f])), asked = [];
+    const picked = new Set(quick.filter(f => !f.ask).map(f => f.key)), all = new Map(quick.map(f => [f.key, f])), asked = [];   // ask: 확실치 않아 체크를 풀어 두고 묻는 것
     const content = $('<div class="memoria-review memoria-sweep"></div>');
     content.append($('<h3></h3>').text('묵은 기록 손질'), $('<p></p>').text('체크한 것만 적용해요. 겹친 기억은 하나로 합치고, 나머지는 지우지 않고 꺼 두거나 지나간 것으로 둬요.'));
     const list = $('<div class="memoria-review__list"></div>').appendTo(content);
@@ -8303,6 +8329,18 @@ async function runSweep() {
 
 /** N턴마다 자동 서고 정리 (설정 0 = 끔) */
 async function maybeConsolidate(store) {
+    // 지난 장면의 순간 상태(하던 일 · 기분 · 든 것 · 있던 자리)는 열 턴마다 저절로 지나간 것으로 둔다 (모델을 부르지 않는다).
+    // 장부는 이미 걸러 싣지만 상태 탭에 수십 줄씩 살아 쌓였다. 다시 적히면 살아나고, 상태 탭에서 눌러 되살릴 수도 있다
+    if (store.turnCounter - (store.lastStateTidy || 0) >= 10) {
+        store.lastStateTidy = store.turnCounter;
+        try {
+            // 장부에 이미 안 실리는 줄만 건드린다 (고정해 둔 장부를 다시 짓지 않아도 된다)
+            const past = pastStateFilter(store.entityStates, store.turns), ids = new Set(sweepQuick(store).filter(f => f.type === 'state').map(f => f.id));
+            let n = 0;
+            for (const x of store.entityStates) if (ids.has(x.id) && x.expired == null && past(x)) { x.expired = x.turnIndex ?? 0; n++; }
+            if (n) logActivity('update', `지난 장면의 상태 ${n}줄을 지나간 것으로 뒀어요`);
+        } catch (e) { console.warn(`[${MODULE_NAME}] 지난 상태 정리 실패`, e); }
+    }
     const every = getSettings().consolidateEvery;
     if (!every || every < 1) return;
     if (store.turnCounter - (store.lastConsolidateTurn || 0) < every) return;
@@ -10530,10 +10568,23 @@ async function buildPacketSections(query, supervisorPlan) {
         .slice(0, 12)
         .map(x => x.s);
     const hostLabel = hostCardOf(store); // 여러 인물을 맡는 카드의 이름 — 인물로 싣지 않는다
+    // 오래 나오지 않은 사람 — 장면에 없고, 마흔 턴 넘게 어떤 기록(기억 · 상태 · 관계선 · 카드)에도 오르지 않은 인물은 싣지 않는다.
+    // 인물이 많은 이야기에서는 열 자리를 한참 전에 퇴장한 사람들이 채웠다 (카드 하나가 600자쯤). 이름이 다시 불리면 장면 인물로 바로 돌아온다.
+    // 직접 고정한 카드 · 대화의 두 주인공은 그대로 두고, 그래도 셋은 남긴다
+    const lastSeen = new Map();
+    const seeAt = (name, turn) => { const k = entityKey(name); if (k && (turn || 0) > (lastSeen.get(k) || 0)) lastSeen.set(k, turn || 0); };
+    for (const m of store.memories) if (!m.disabled) for (const e of (m.entities || [])) seeAt(canonEntityName(store, e), m.turnIndex);
+    for (const st of store.entityStates) seeAt(canonEntityName(store, st.entity), st.turnIndex);
+    for (const b of (store.bonds || [])) if (!b.disabled && bondNow(b)) { seeAt(b.from, bondNow(b).turn); seeAt(b.to, bondNow(b).turn); }
+    const lastTurnOf = (c) => Math.max(c.updatedTurn || 0, lastSeen.get(entityKey(c.name)) || 0);
+    const AWAY_TURNS = 40;
+    const leads = new Set([name1, name2].map(entityKey).filter(Boolean));
+    const longAway = (c) => !c.locked && !c.pinned && !leads.has(entityKey(c.name)) && !(c.aliases || []).some(a => leads.has(entityKey(a))) && (store.turnCounter || 0) - lastTurnOf(c) > AWAY_TURNS;
     const characters = store.characters
         .filter(c => !c.disabled && !(hostLabel && entityKey(c.name) === entityKey(hostLabel)))
         .map(c => ({ c, scene: inScene(c) ? 1 : 0 }))
-        .sort((a, b) => (b.scene - a.scene) || ((b.c.updatedTurn || 0) - (a.c.updatedTurn || 0)))
+        .sort((a, b) => (b.scene - a.scene) || (lastTurnOf(b.c) - lastTurnOf(a.c)))
+        .filter((x, i) => x.scene || i < 3 || !longAway(x.c))
         .slice(0, 10)
         .map(x => ({ ...x.c, sceneNow: x.scene === 1, wearStale: wearIsStale(x.c) }));
     // 관계선: 장면에 있는 인물이 얽힌 줄을 먼저, 그다음 최근에 움직인 줄
@@ -10545,6 +10596,8 @@ async function buildPacketSections(query, supervisorPlan) {
         .filter(b => !b.disabled && bondNow(b))
         .map(b => ({ b, scene: (sceneNames.has(entityKey(b.from)) ? 1 : 0) + (sceneNames.has(entityKey(b.to)) ? 1 : 0), turn: bondNow(b).turn || 0 }))
         .sort((a, z) => (z.scene - a.scene) || (z.turn - a.turn))
+        // 장면 밖 두 사람 사이의 줄이 마흔 턴 넘게 그대로면 싣지 않는다 (직접 적은 줄 · 둘 중 하나라도 장면에 있으면 그대로)
+        .filter((x, i) => x.scene || i < 2 || x.b.manual || x.b.pinned || (store.turnCounter || 0) - x.turn <= AWAY_TURNS)
         .slice(0, 12) // 네댓 명이 한 장면에 모이면 오가는 줄만 열 개가 넘는다 — 예산이 빠듯하면 장부 단계가 줄인다
         .map(x => x.b); // 앞선 것이 중요한 차례 그대로 넘긴다 — 가나다 정렬은 장부에서 자른 뒤에 한다
     // 장면 속 인물의 실제 남긴 말 — 요약된 원문이 숨겨져도 말투를 붙잡아 둔다
@@ -18075,7 +18128,12 @@ function bindEvents() {
 
     on(event_types.CHAT_CHANGED, () => {
         injectionEpoch++;
-        try { if (getCurrentChatId()) foldCheckpoints(getStore()); } catch { /* 옛 복구 지점은 다음에 접는다 */ }
+        try {
+            if (getCurrentChatId()) {
+                foldCheckpoints(getStore());
+                if (getSettings().embedApi?.mode === 'api' && slimStoredVecs(getStore())) { saveMetadataDebounced(); logActivity('update', '차원이 큰 임베딩을 앞 1024차원만 남겨 채팅 파일을 줄였어요 (회상은 그대로)'); }
+            }
+        } catch { /* 다음에 연다 */ }
         setChatGenerating(false);
         for (const t of updateTimers.values()) clearTimeout(t);
         updateTimers.clear();

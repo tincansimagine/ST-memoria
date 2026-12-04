@@ -204,7 +204,8 @@ export function sumChecks(store, chat, { strays = [], known = [], mentions = nul
         if (!x.s.saga && ((text.length < 40 && notes.length >= 2) || (size >= 600 && text.length < size * 0.06))) out.push({ key: `short:${x.s.id}:${text.length}`, type: 'short', fix: '', sum: x.s.id, from: x.from, to: x.to, n: text.length });
         // 상한에서 잘린 글: 상한 길이에 딱 걸려 문장이 끊겼거나(라틴 글은 상한이 1.8배), 줄거리만 길게 있고 맺는 줄(SHIFTS · OPEN)이 없이 문장 중간에서 끝난 것
         const openEnd = !/[.!?。！？…)\]"'”’]$/.test(text);
-        const atCap = [2000, 2400, 2800, 3600, 4320, 5040].some(cap => text.length <= cap && text.length >= cap - 3);
+        // 띄어 쓰는 글은 낱말 경계까지 물러나 잘려 상한보다 몇 자 더 짧다
+        const atCap = [2000, 2400, 2800].some(cap => text.length <= cap && text.length >= cap - 3) || [3600, 4320, 5040].some(cap => text.length <= cap && text.length >= cap - 16);
         const noClose = text.length >= 1400 && /^\s*PLOT\s*[:：]/im.test(text) && !/^\s*(?:SHIFTS|OPEN)\s*[:：]/im.test(text);
         if (openEnd && (atCap || noClose)) out.push({ key: `cut:${x.s.id}`, type: 'cut', fix: '', sum: x.s.id, from: x.from, to: x.to });
         const when = parseRecord(text).when;
