@@ -2117,7 +2117,9 @@ export function mergeTraits(base, add = [], max = 10) {
 
 /* 사서가 인물 칸을 밀려 적을 때가 있다 (다른 이름 칸에 "특성: …", 나이 칸에 "직업: …", 달라진 점에 "남긴 말: …") — 그런 값은 받지 않는다 */
 export const startsWithFieldLabel = (v) => /^\s*[^\s:：]{1,6}(?:\s[^\s:：]{1,4})?\s*[:：]/.test(String(v ?? ''));
-export const looksLikeAlias = (v) => { const t = String(v ?? '').trim(); return !!t && t.length <= 30 && !/[:：]/.test(t); };
+/** 별칭 칸에 "없다"는 뜻으로 적힌 것 — 줄표 · 없음 · none · n/a · unknown */
+const NO_ALIAS_RX = /^(?:[-–—―ー~.·?/\\\s]+|없음|없다|無し?|なし|无|無|none|n\/?a|null|nil|unknown|미상|불명)$/i;
+export const looksLikeAlias = (v) => { const t = String(v ?? '').trim(); return !!t && t.length <= 30 && !/[:：]/.test(t) && !NO_ALIAS_RX.test(t); };
 export const looksLikeAge = (v) => { const t = String(v ?? '').trim(); return !!t && t.length <= 24 && !/[:：]/.test(t); };
 
 /* ------------------------------------------------------------

@@ -304,8 +304,13 @@ const VECTOR_FIELDS = ['vec', 'cvec', 'avec', 'acvec'];
 
 export function checkpointSnapshot(store) {
     // 스와이프 재사용용 사서 답 · 답마다 실린 기억은 되돌릴 거리가 아니다 — 복구 지점을 키우지 않게 뺀다
-    const { checkpoints, recCache, shownLog, ...data } = store;
-    return JSON.stringify(data, (key, value) => (VECTOR_FIELDS.includes(key) ? undefined : value));
+    // 고정해 둔 장부(frozenLedger)는 다음 턴에 다시 짓는 것이고, 합치기 전 글이 하나뿐인 연대기의 sourceChunks 는 본문과 같은 글이다
+    const { checkpoints, recCache, shownLog, frozenLedger, ...data } = store;
+    return JSON.stringify(data, function (key, value) {
+        if (VECTOR_FIELDS.includes(key)) return undefined;
+        if (key === 'sourceChunks' && Array.isArray(value) && value.length === 1 && value[0]?.text === this?.text) return undefined;
+        return value;
+    });
 }
 
 /**
@@ -317,11 +322,57 @@ export function addCheckpoint(store, label, id, now = Date.now()) {
     const data = checkpointSnapshot(store);
     const bytes = new TextEncoder().encode(data).length;
     if (bytes > 3 * 1024 * 1024) return null;
-    const point = { id, label: String(label).slice(0, 100), at: now, turn: store.turnCounter, bytes, data };
-    const points = [point, ...(store.checkpoints || [])].slice(0, 3);
+    const point = { id, label: String(label).slice(0, 100), at: now, turn: store.turnCounter, bytes, mark: textMark(data), data };
+    // 바로 앞 지점과 서고가 똑같으면(작업을 연달아 눌렀을 때) 같은 것을 두 벌 두지 않는다 — 새 이름표로 갈아 끼운다
+    const earlier = (store.checkpoints || []).filter((p, i) => !(i === 0 && (p.data === data || (p.mark && p.mark === point.mark))));
+    const points = [point, ...earlier].slice(0, 3);
     let total = bytes;
-    store.checkpoints = points.filter((p, i) => i === 0 || (total += p.bytes || new TextEncoder().encode(p.data).length) <= 6 * 1024 * 1024);
+    store.checkpoints = points.filter((p, i) => i === 0 || (total += p.bytes || new TextEncoder().encode(p.data || p.gz || '').length) <= 4 * 1024 * 1024);
     return point;
+}
+
+/** 글의 지문 (길이 + 해시 둘) — 접어 둔 복구 지점과 새 지점이 같은 서고인지 견줄 때 */
+function textMark(text) {
+    let a = 2166136261, b = 5381;
+    for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = (Math.imul(b, 33) + c) | 0; }
+    return `${text.length}.${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
+}
+
+const toB64 = (bytes) => { let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(bin); };
+const fromB64 = (b64) => { const bin = atob(b64), bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); return bytes; };
+async function pipeBytes(bytes, stream) {
+    return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+}
+
+/**
+ * 복구 지점의 글을 접어(gzip) 둔다 — 복구 지점 셋이 채팅 파일의 절반을 넘게 차지했고, 그것이 메시지마다 통째로 저장된다.
+ * 접은 것을 다시 펴서 원래 글과 같을 때만 바꿔 넣는다. 접는 기능이 없는 환경에서는 그대로 둔다. 반환: 접은 개수
+ */
+export async function packCheckpoints(store) {
+    if (typeof CompressionStream !== 'function' || typeof DecompressionStream !== 'function') return 0;
+    let n = 0;
+    for (const p of store?.checkpoints || []) {
+        if (typeof p?.data !== 'string' || !p.data || p.gz) continue;
+        try {
+            const raw = p.data;
+            const gz = toB64(await pipeBytes(new TextEncoder().encode(raw), new CompressionStream('gzip')));
+            const back = new TextDecoder().decode(await pipeBytes(fromB64(gz), new DecompressionStream('gzip')));
+            if (back !== raw || p.data !== raw || gz.length >= raw.length) continue;
+            p.mark = p.mark || textMark(raw);
+            p.gz = gz;
+            p.bytes = gz.length;
+            delete p.data;
+            n++;
+        } catch { /* 이 지점은 그대로 둔다 */ }
+    }
+    return n;
+}
+
+/** 복구 지점의 서고 글 (접어 둔 것은 펴서) */
+export async function checkpointText(point) {
+    if (typeof point?.data === 'string' && point.data) return point.data;
+    if (!point?.gz) throw new Error('복구 지점의 기록을 읽을 수 없습니다.');
+    return new TextDecoder().decode(await pipeBytes(fromB64(point.gz), new DecompressionStream('gzip')));
 }
 
 export function archiveChanges(before, after) {

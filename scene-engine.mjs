@@ -17,6 +17,25 @@
 const EMOJI_RX = /[\p{Extended_Pictographic}️‍]/gu;
 const CLOCK_RX = /(?:\d{1,2}\s*[:：]\s*\d{2})|(?:오전|오후|새벽|아침|낮|점심|저녁|밤|자정|정오)\s*\d{0,2}\s*시?|\b\d{1,2}\s*(?:am|pm)\b|\d{1,2}\s*시(?:\s*\d{1,2}\s*분)?/i;
 const DATE_RX = /\d{1,4}\s*년|\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,3}\s*일\s*(?:째|차)|\b(?:day|d)\s*[-#]?\s*\d+\b|\d{4}[-./]\d{1,2}[-./]\d{1,2}|\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+\d{1,2}\b|\(\s*[월화수목금토일]\s*\)|[월화수목금토일]요일/i;
+/**
+ * 날짜 칸 · 시간 칸을 한 줄로 잇는다 — 두 칸이 같은 말을 품으면 한 번만 적는다
+ * ("10월 24일 정오 직후" + "정오 직후 (점심 휴게 시간)" → "10월 24일 정오 직후 (점심 휴게 시간)")
+ */
+export function joinWhen(parts) {
+    let out = '';
+    for (const raw of parts || []) {
+        const p = String(raw ?? '').replace(/\s+/g, ' ').trim();
+        if (!p || out.includes(p)) continue;
+        if (!out || p.includes(out)) { out = p; continue; }
+        // 앞 칸의 끝말이 뒤 칸의 첫말과 겹치는 만큼 덜어 낸다 (낱말 경계에서만)
+        let lap = 0;
+        for (let n = Math.min(out.length, p.length) - 1; n >= 2; n--) {
+            if (out.endsWith(p.slice(0, n)) && (n === out.length || /\s/.test(out[out.length - n - 1])) && /\s/.test(p[n])) { lap = n; break; }
+        }
+        out = `${out} ${p.slice(lap).trim()}`.trim();
+    }
+    return out;
+}
 const WEATHER_RX = /-?\d{1,2}\s*(?:°|℃|도(?![가-힣]))|맑음|흐림|(?<![가-힣])(?:비|눈)\s*(?:옴|내림|내리|오는|와요|온다|조금|많이|예보)|(?<![가-힣])(?:비|눈)(?![가-힣]|\s+[가-힣]{2,})|가랑비|이슬비|보슬비|장대비|함박눈|진눈깨비|싸락눈|첫눈|장마|눈발|안개|소나기|폭우|폭설|바람|구름|쌀쌀|무더|\b(?:sunny|cloudy|rain(?:y|ing)?|snow(?:y|ing)?|fog(?:gy)?|storm(?:y)?|clear|overcast)\b/i;
 const PLACE_RX = /→|->|⇒|➡|📍|🏠|🏰|🗺/;
 const LABEL_RX = /^[>*_\-•·|\s]*(?:[\p{Extended_Pictographic}️‍]\s*)*([^:：\n]{1,14})\s*[:：]\s*(.+)$/u;
@@ -74,7 +93,8 @@ function fieldsFrom(parts) {
         if (at >= 0) place = rest.splice(at, 1)[0];
     }
     return {
-        when: when.join(' ').slice(0, 80),
+        // 날짜 칸과 시간 칸이 같은 말을 품으면 한 번만 적는다 ("정오 직후" + "10월 24일 정오 직후")
+        when: joinWhen(when).slice(0, 80),
         place: place.replace(/\s*(?:->|⇒|➡)\s*/g, ' → ').slice(0, 80),
         weather: weather.join(', ').slice(0, 60),
     };

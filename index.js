@@ -41,7 +41,7 @@ import { SlashCommandParser } from "../../../slash-commands/SlashCommandParser.j
 import { SlashCommand } from "../../../slash-commands/SlashCommand.js";
 import { ARGUMENT_TYPE, SlashCommandArgument } from "../../../slash-commands/SlashCommandArgument.js";
 import { MacrosParser } from "../../../../scripts/macros.js";
-import { NARRATOR_PERSPECTIVE, isSharedPerspective, hasChatPerspective, resolvePerspective, findAssociations, sameKnowledgeScope, archiveSnapshot, pastStateFilter, alignNowDay, validateArchive, addCheckpoint, archiveChanges, packetSections, buildStoryBibleMarkdown } from './archive-engine.mjs';
+import { NARRATOR_PERSPECTIVE, isSharedPerspective, hasChatPerspective, resolvePerspective, findAssociations, sameKnowledgeScope, archiveSnapshot, pastStateFilter, alignNowDay, validateArchive, packCheckpoints, checkpointText, addCheckpoint, archiveChanges, packetSections, buildStoryBibleMarkdown } from './archive-engine.mjs';
 import { showArchiveLibrary } from './library-ui.mjs';
 import * as Ties from './ties-engine.mjs';
 import { yeonHtml, yeonView, tiePickerHtml, typeChipsHtml, typeName, clampZoom } from './yeon-view.mjs';
@@ -54,7 +54,7 @@ import { checkModeOf, checkEveryOf, gradeEveryOf, NOTE_REPLIES, auditHash, sumSe
 import { PASSAGE_MAX_MESSAGES, passageRange, passageScript, liftedLines, echoedLines, dropLifted, readPassage } from './passage-engine.mjs';
 import { FORGOT_CAUSE, FACT_KINDS, pickScenes, readFacts, readReplies, readJudgments, saidBlank, forgotCause } from './forgot-engine.mjs';
 import { PLACE_DIRECTIVE, KNOW_DIRECTIVE, LEARN_DIRECTIVE, BEATS_DIRECTIVE, FEELING_DIRECTIVE, WHEN_DIRECTIVE, EVIDENCE_DIRECTIVE, MISBELIEF_DIRECTIVE, PACE_LINES, THREAD_KIND_NOTE, VOICE_LINES, PLAN_HEAD, VEIL_PROMPT } from './directives.mjs';
-import { readStatusBars, statusInline, isPauseDirective, isPauseMessage, buildTimelineRows, filterTimelineRows, timelineMarkdown, timelineCsv, layoutTimelineGraph, verifyIssues, applyVerdicts } from './scene-engine.mjs';
+import { joinWhen, readStatusBars, statusInline, isPauseDirective, isPauseMessage, buildTimelineRows, filterTimelineRows, timelineMarkdown, timelineCsv, layoutTimelineGraph, verifyIssues, applyVerdicts } from './scene-engine.mjs';
 import { heroHtml, pulseSvg, flowHtml, railHtml, tableHtml, bondMapSvg, bondCardsHtml, statusListHtml, bondLegendHtml, bondPeopleHtml, buildChanges, changesHtml } from './story-view.mjs';
 
 const MODULE_NAME = 'memoria';
@@ -655,6 +655,16 @@ function getStore() {
     if ((s.bondRev || 0) < 1) { for (const b of s.bonds) compactBondLog(b); s.bondRev = 1; }
     // v2.31.50: 옛 턴을 나중에 기록해 뒤집힌 관계선 · 턴 차례를 한 번 바로잡는다
     if (s.bondRev < 3) { for (const b of s.bonds) untangleBondLog(b); if (Array.isArray(s.turns)) s.turns.sort((a, b) => (a.turnIndex || 0) - (b.turnIndex || 0)); s.bondRev = 3; }
+    // v2.31.53: 연대기 사이에 끼어 묶음 칸에 눌러앉은 요약을 연대기 칸으로 (호출 없음 · 한 번)
+    if ((s.sumRev || 0) < 1 && Array.isArray(s.chunkSummaries) && Array.isArray(s.arcSummaries) && Array.isArray(s.turns)) {
+        try {
+            settleStrandedChunks(s);
+            // 별칭 칸의 "-" · "없음", 같은 말이 두 번 붙은 시각("정오 직후 정오 직후")도 같이 걷는다
+            for (const c of s.characters) if (Array.isArray(c.aliases) && c.aliases.some(a => !looksLikeAlias(a))) c.aliases = c.aliases.filter(looksLikeAlias);
+            for (const t of s.turns) if (t.when && / /.test(t.when)) t.when = String(t.when).replace(/(?<![^\s])((?=\S*[^\d\s])\S{2,}(?: \S+){0,3}) \1(?![^\s])/g, '$1');
+        } catch (e) { console.warn(`[${MODULE_NAME}] 요약 칸 정리 실패`, e); }
+        s.sumRev = 1;
+    }
     // v2.16: 사이 이름 · 종류 · 변화 기록 → 인연 읽기(갈래 · 한마디) · 전환점
     if ((s.tieRev || 0) < 1 || s.shifts != null) liftStoreTies(s);
     // 구버전(v0.3 이전) 명칭을 새 명칭으로 정규화
@@ -1320,8 +1330,8 @@ function repairSummaries() {
         };
         const ask = async (list, extra = () => '') => {
             const reply = await callAuxLLM(`${REPAIR_PROMPT}\n\n${languageDirective()}`, list.map(p => block(p, extra(p))).join('\n\n────────\n\n') + languageTail(), { task: 'summary', maxTokens: auxTokens(4000) });
-            const got = readRepair(reply, (text, tag) => cleanMultiline(sanitizeRecordOutput(text), capOf(byTag.get(tag)?.x || tagged[0].x)));
-            if (!got.size && list.length === 1) { const whole = cleanMultiline(sanitizeRecordOutput(reply), capOf(list[0].x)); if (whole) got.set(list[0].tag, whole); } // 하나만 보냈는데 표시 줄 없이 글만 돌아온 경우
+            const got = readRepair(reply, (text, tag) => fitSummary(sanitizeRecordOutput(text), capOf(byTag.get(tag)?.x || tagged[0].x)));
+            if (!got.size && list.length === 1) { const whole = fitSummary(sanitizeRecordOutput(reply), capOf(list[0].x)); if (whole) got.set(list[0].tag, whole); } // 하나만 보냈는데 표시 줄 없이 글만 돌아온 경우
             return got;
         };
         const good = new Map(), bad = new Map();
@@ -1985,8 +1995,14 @@ function persistStore({ ride = false } = {}) {
  * 반환: 복구 지점을 남겼는지 여부.
  */
 let checkpointWarnedChat = '';
+/** 복구 지점을 접어 둔다 (뒤에서) */
+function foldCheckpoints(store) {
+    // 지점 객체를 제자리에서 바꾼다 — 따로 저장을 부르지 않아도 다음 저장에 접힌 채로 실린다
+    packCheckpoints(store).catch(e => console.debug(`[${MODULE_NAME}] 복구 지점 접기 실패`, e));
+}
+
 function checkpointBeforeChange(store, label) {
-    if (addCheckpoint(store, label, uuidv4())) return true;
+    if (addCheckpoint(store, label, uuidv4())) { foldCheckpoints(store); return true; }
     console.warn(`[${MODULE_NAME}] 복구 지점 생성 실패 (서고가 한도를 넘음): ${label}`);
     logActivity('error', `서고가 커서 "${label}" 복구 지점을 만들지 못했어요 — 작업은 계속했어요`);
     // 큰 서고는 큰 작업마다 이 경고를 보게 된다 — 채팅당 한 번만 띄운다 (작업은 원래부터 막지 않는다)
@@ -2132,12 +2148,41 @@ function encodeVec(v) {
 
 const vecCache = new Map();
 
+/**
+ * 차원이 아주 큰 임베딩(3072 · 4096)은 앞 1024차원만 쓴다 — 앞쪽 차원에 뜻을 몰아 담도록 학습된 모델에 한해서.
+ * 기억 하나에 벡터가 둘(요약 · 단서)이라 3072차원이면 기억 500개에 4MB가 채팅 파일에 실리고, 그것이 메시지마다 통째로 저장된다.
+ * 실제 서고 셋(3072차원 · 기억 135~499개)에서 1024차원으로 줄였을 때 닮은 정도의 상관 0.998, 가까운 기억 다섯의 95%가 그대로였다.
+ * 그렇게 학습되지 않은 모델은 앞부분만 쓰면 뜻이 깨지니 건드리지 않는다
+ */
+const SLIM_DIMS = 1024;
+const FRONT_LOADED_EMBED_RX = /text-embedding-3|gemini-embedding|embeddinggemma|qwen3-embedding|voyage-(?:3|4|code-3)|jina-embeddings-v[34]|nomic-embed-text-v(?:1\.5|2)/i;
+function slimDims(n) {
+    return n > 1536 && FRONT_LOADED_EMBED_RX.test(String(getSettings().embedApi?.model || 'text-embedding-3-small')) ? SLIM_DIMS : n;
+}
+/** 이미 저장된 큰 벡터를 줄여 다시 적는다 (호출 없음). 반환: 줄인 개수 */
+function slimStoredVecs(store) {
+    let n = 0;
+    const slim = (row, field) => {
+        const b64 = row?.[field];
+        if (typeof b64 !== 'string' || b64.length <= 2048) return;
+        try {
+            const bin = atob(b64), keep = slimDims(bin.length);
+            if (keep >= bin.length) return;
+            row[field] = btoa(bin.slice(0, keep));
+            n++;
+        } catch { /* 깨진 값은 다음 임베딩 때 새로 잡힌다 */ }
+    };
+    for (const m of store.memories || []) { slim(m, 'avec'); slim(m, 'acvec'); }
+    for (const c of [...(store.chunkSummaries || []), ...(store.arcSummaries || [])]) slim(c, 'avec');
+    return n;
+}
+
 function decodeVec(b64) {
     if (!b64) return null;
     if (vecCache.has(b64)) return vecCache.get(b64);
     try {
         const bin = atob(b64);
-        const n = bin.length;
+        const n = slimDims(bin.length);
         const v = new Float32Array(n);
         let norm = 0;
         for (let i = 0; i < n; i++) {
@@ -2310,7 +2355,8 @@ async function callEmbedApi(texts, { retries = 3, timeoutMs = 30000, query = fal
             return rows
                 .sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
                 .map(r => {
-                    const arr = Float32Array.from(r.embedding || []);
+                    const full = Float32Array.from(r.embedding || []);
+                    const arr = full.subarray(0, slimDims(full.length));
                     let norm = 0;
                     for (let i = 0; i < arr.length; i++) norm += arr[i] * arr[i];
                     norm = Math.sqrt(norm) || 1;
@@ -2336,7 +2382,9 @@ async function callEmbedApi(texts, { retries = 3, timeoutMs = 30000, query = fal
 /** 새로 저장된 기억들에 API 임베딩을 붙인다 — 요약 축(avec)과 큐 축(acvec) 모두.
  * 설정된 임베딩이 있으면 회상의 모든 축이 그 임베딩을 따라간다. 꺼져 있거나 실패하면 조용히 건너뜀 */
 async function attachApiEmbeddings(memories) {
-    if (getSettings().embedApi.mode !== 'api' || !memories.length) return;
+    if (getSettings().embedApi.mode !== 'api') return;
+    if (slimStoredVecs(getStore())) logActivity('update', '차원이 큰 임베딩을 앞 1024차원만 남겨 채팅 파일을 줄였어요 (회상은 그대로)');
+    if (!memories.length) return;
     const texts = [];
     const slots = []; // { m, field }
     for (const m of memories) {
@@ -3562,7 +3610,7 @@ const MANUAL_TEXT_MAX = 2000;
  */
 function roomFor(t, max) {
     if (!(max >= 100) || max === Infinity) return max;
-    const head = t.slice(0, 400);
+    const head = t.slice(0, 1200);
     const wide = (head.match(/[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]/g) || []).length;
     const thin = (head.match(/[A-Za-z\u00C0-\u024F\u0400-\u04FF]/g) || []).length;
     return thin > wide * 2 && thin > head.length * 0.4 ? Math.round(max * 1.8) : max;
@@ -3888,6 +3936,52 @@ function visibleProseV2(s) {
 function cleanMultiline(s, max = 2000) {
     const t = String(s ?? '').replace(/\r/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
     return cutWhole(t, roomFor(t, max));
+}
+
+/**
+ * 요약 글을 상한에 맞춘다 — 넘치면 꼬리부터 자르지 않고 PLOT 줄을 덜어 낸다.
+ * 꼬리의 SHIFTS(지금도 이어지는 변화) · OPEN(안 풀린 일)이 다음 요약과 장부가 기대는 줄이라, 통째로 잘려 나가면 그 구간의 결과가 사라진다.
+ * 구조 줄이 없는 글(옛 글 · 자유 글)은 전처럼 앞부분을 남긴다
+ */
+function fitSummary(s, max = 2000) {
+    const t = String(s ?? '').replace(/\r/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+    const cap = roomFor(t, max);
+    if (t.length <= cap) return t;
+    const blocks = [];
+    for (const line of t.split('\n')) {
+        const m = line.match(/^\s*(WHEN|PLOT|SHIFTS|OPEN)\s*[:：]/i);
+        if (m) blocks.push({ label: m[1].toUpperCase(), lines: [line] });
+        else if (blocks.length) blocks[blocks.length - 1].lines.push(line);
+        else blocks.push({ label: '', lines: [line] });
+    }
+    const tails = blocks.filter(b => b.label === 'SHIFTS' || b.label === 'OPEN');
+    if (!tails.length || !blocks.some(b => b.label === 'PLOT' || b.label === '')) return cutWhole(t, cap);
+    const body = b => b.lines.join('\n').trim();
+    // 꼬리 줄은 상한의 4할까지 — 넘치면 항목( · ) 경계에서 줄인다
+    const tailRoom = Math.floor(cap * 0.4 / tails.length);
+    const itemCut = (text, room) => {
+        if (text.length <= room) return text;
+        const head = text.slice(0, room);
+        const at = Math.max(head.lastIndexOf(' · '), head.lastIndexOf('\n'));
+        return at > room * 0.5 ? head.slice(0, at).trimEnd() : cutWhole(text, room);
+    };
+    const kept = new Map();
+    for (const b of tails) kept.set(b, itemCut(body(b), tailRoom));
+    for (const b of blocks) if (b.label === 'WHEN') kept.set(b, cutWhole(body(b), Math.floor(cap * 0.15)));
+    let room = cap - [...kept.values()].reduce((n, x) => n + x.length + 1, 0);
+    // 나머지 자리는 줄거리 — 줄 단위로 앞에서부터 채운다
+    for (const b of blocks) {
+        if (kept.has(b)) continue;
+        const lines = [];
+        for (const line of b.lines) {
+            if (line.length + 1 <= room) { lines.push(line); room -= line.length + 1; continue; }
+            if (room > 200 && lines.filter(l => l.trim()).length <= 1) { const part = cutWhole(line, room - 1); lines.push(part); room -= part.length + 1; }
+            room = 0;
+            break;
+        }
+        kept.set(b, lines.join('\n').trim());
+    }
+    return blocks.map(b => kept.get(b)).filter(Boolean).join('\n');
 }
 
 /** 원문의 첫 문장만 뽑는다 (사서 실패 시 사건 요약 대체용 — 통째 복사 방지) */
@@ -6161,7 +6255,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     }
     // 묶음이 끝난 시점의 작중 시간·장소를 마지막 턴에 찍어 둔다 — 요약이 "언제·어디서"를 지어내지 않고 받아 적게
     const sceneAt = getSceneSnapshot(store);
-    turn.when = turn.when || [sceneAt.date, sceneAt.time].filter(Boolean).join(' ') || null;
+    turn.when = turn.when || joinWhen([sceneAt.date, sceneAt.time]) || null;
     turn.where = turn.where || sceneAt.location || null;
     // 달력 날짜가 적혀 있으면 턴에 찍어 둔다 — 날 세기·D-day 가 실제 날짜로 센다 (연도 없는 날짜는 앞 턴의 해를 잇는다)
     if (settings.storyDates !== false) {
@@ -6556,7 +6650,7 @@ async function weaveSpan(store, fromTurn, toTurn) {
     const refBlock = await buildReferenceBlock({ lean: true });
     const userPrompt = [refBlock, previousSummariesForContext(store, fromTurn), `Turn digests to weave:\n${parts.join('\n')}`].filter(Boolean).join('\n');
     const reply = await callAuxLLM(`${getSettings().prompts.chunk}\n\n${languageDirective()}`, userPrompt + languageTail(), { task: 'summary', maxTokens: auxTokens(4000) });
-    const text = cleanMultiline(sanitizeRecordOutput(splitClosedLine(reply).text), 2000);
+    const text = fitSummary(sanitizeRecordOutput(splitClosedLine(reply).text), 2000);
     if (!text || refusedReply(text)) return null;
     return { text, unverified: ungroundedFigures(text, userPrompt).slice(0, 12), fallback: cleanStr(parts.join(' / '), 2000) };
 }
@@ -6644,7 +6738,7 @@ async function maybeFoldEras(store) {
     const prior = folding.find(a => a.saga);
     const sys = `${getSettings().prompts.arc}${directive}${ARC_ANCHOR}\n\n${languageDirective()}`;
     const material = folding.map(a => `[t${a.fromTurn}–t${a.toTurn}${a === prior ? ' · the story so far' : ''}]\n${a.text}`).join('\n\n');
-    const fold = async (note = '') => cleanMultiline(sanitizeRecordOutput(await callAuxLLM(sys, material + note + languageTail(), { task: 'summary', maxTokens: auxTokens(4000) })), 2800);
+    const fold = async (note = '') => fitSummary(sanitizeRecordOutput(await callAuxLLM(sys, material + note + languageTail(), { task: 'summary', maxTokens: auxTokens(4000) })), 2800);
     // 접을 때마다 '옛 이야기'가 조금씩 깎이면 몇 번 뒤에는 이야기의 처음이 남지 않는다.
     // 새 글이 지금의 옛 이야기 절반에도 못 미치면(답이 잘렸거나 최근 것만 적은 것) 한 번 더 쓰게 하고, 그래도 그러면 지금 것을 그대로 둔다.
     const thin = (t) => !!prior && prior.text.length > 400 && t.length < prior.text.length * 0.45;
@@ -7328,7 +7422,7 @@ async function summarizeChunks(store, { flushAll = false, onProgress = null, sho
                 .filter(Boolean).join('\n') + pinned.tail;
             const sysPrompt = `${pinned.chunk}${threadDirective}${staleDirective}\n\n${pinned.dir}`;
             let reply = splitClosedLine(await callAuxLLM(sysPrompt, userPrompt, { task: 'summary', maxTokens: auxTokens(4000) }));
-            text = cleanMultiline(sanitizeRecordOutput(reply.text), 2000);
+            text = fitSummary(sanitizeRecordOutput(reply.text), 2000);
             // 기록 대신 거절·사과문이 돌아왔으면 요약으로 받지 않는다 — 받으면 그 글이 "지금까지의 이야기"로 매 턴 실린다
             if (refusedReply(text)) { logActivity('error', `t${fromTurn}–t${toTurn} 요약 대신 거절문이 와서 받지 않았어요`); text = ''; }
             // 검수(모델을 따로 부르지 않는다):
@@ -7360,7 +7454,7 @@ async function summarizeChunks(store, { flushAll = false, onProgress = null, sho
                     callsMissed.length ? `it left out how people now address each other — keep it in SHIFTS: ${callsMissed.map(c => `${c.from} now calls ${c.to} "${c.term}"`).join(' / ')}` : '',
                 ].filter(Boolean).join('; and ');
                 const again = splitClosedLine(await callAuxLLM(sysPrompt, `${userPrompt}\n\n(Your previous record had problems: ${notes}. Write the record again in the same structure.)`, { task: 'summary', maxTokens: auxTokens(4000) }));
-                const retext = cleanMultiline(sanitizeRecordOutput(again.text), 2000);
+                const retext = fitSummary(sanitizeRecordOutput(again.text), 2000);
                 if (retext) {
                     const reloose = ungroundedFigures(retext, userPrompt);
                     const remissed = missedIn(retext), recalls = callsMissedIn(retext);
@@ -7570,7 +7664,7 @@ async function arcMergeText(parts, { max = 2400, store = getStore() } = {}) {
     const sys = `${getSettings().prompts.arc}${ARC_ANCHOR}\n\n${languageDirective()}`;
     const material = parts.map(c => `[t${c.fromTurn}–t${c.toTurn}]\n${c.text}`).join('\n\n');
     const span = `t${parts[0]?.fromTurn ?? '?'}–t${parts[parts.length - 1]?.toTurn ?? '?'}`;
-    const ask = async (note = '') => cleanMultiline(sanitizeRecordOutput(await callAuxLLM(sys, material + note + languageTail(), { task: 'summary', maxTokens: auxTokens(4000) })), max);
+    const ask = async (note = '') => fitSummary(sanitizeRecordOutput(await callAuxLLM(sys, material + note + languageTail(), { task: 'summary', maxTokens: auxTokens(4000) })), max);
     let text = '';
     try { text = await ask(); } catch (e) { console.debug(`[${MODULE_NAME}] 연대기 병합 LLM 실패`, e); return ''; }
     // 거절·사과문은 연대기로 받지 않는다 (부른 쪽이 묶음을 이어 붙이거나 그대로 둔다)
@@ -7593,6 +7687,24 @@ async function arcMergeText(parts, { max = 2400, store = getStore() } = {}) {
     if (again && !refusedReply(again) && !mergeLoss(src, again, max)) { logActivity('summary', `${span} 요약을 합친 글이 앞부분을 잃어 한 번 다시 쓰게 했어요`); return again; }
     logActivity('error', `${span} 요약을 합친 글이 ${loss === 'short' ? '너무 짧아' : '앞부분을 잃어'} 받지 않았어요 — 옛 글을 그대로 둬요`);
     return '';
+}
+
+/**
+ * 연대기보다 앞 구간에 묶음 요약으로 남은 것을 연대기 칸으로 옮긴다 (모델을 부르지 않는다 · 글은 그대로).
+ * 뒤 구간이 먼저 연대기가 되면 그 앞의 묶음은 묶음 칸에 눌러앉아 개수 상한만 채우고, 정리 때마다 다시 물어보게 된다.
+ * 옮긴 것끼리 같은 사건이면 연대기 정리 · 옛 이야기 접기가 나중에 합친다
+ */
+function settleStrandedChunks(store) {
+    const chunks = store.chunkSummaries || [];
+    const arcEnd = (store.arcSummaries || []).filter(a => !a.carried).reduce((mx, a) => Math.max(mx, a.toTurn || 0), 0);
+    if (!chunks.length || !arcEnd) return 0;
+    const moving = chunks.filter(c => (c.toTurn || 0) < arcEnd && String(c.text || '').trim());
+    if (!moving.length) return 0;
+    for (const c of moving) store.arcSummaries.push({ id: c.id || uuidv4(), fromTurn: c.fromTurn, toTurn: c.toTurn, text: c.text, ...(c.avec ? { avec: c.avec } : {}), sourceChunks: [{ fromTurn: c.fromTurn, toTurn: c.toTurn, text: c.text }] });
+    store.chunkSummaries = chunks.filter(c => !moving.includes(c));
+    // 이어받은 이야기는 맨 앞 그대로, 나머지는 턴 차례로
+    store.arcSummaries.sort((a, b) => (b.carried ? 1 : 0) - (a.carried ? 1 : 0) || (a.carried ? 0 : (a.fromTurn || 0) - (b.fromTurn || 0)));
+    return moving.length;
 }
 
 /** 청크 여러 개를 하나의 아크 요약으로 압축해 밀어넣는 공통 로직.
@@ -7675,6 +7787,8 @@ async function regroupChunksIntoArcs(store) {
         else remaining.push(...group);
     }
     store.chunkSummaries = remaining;
+    // 뒤 구간이 연대기가 되면서 그 앞에 처진 묶음은 그대로 연대기 칸으로 옮긴다
+    settleStrandedChunks(store);
     return mergedGroups;
 }
 
@@ -8179,6 +8293,7 @@ async function runSweep() {
         if (!(ok === true || ok === ctx.POPUP_RESULT.AFFIRMATIVE)) return null;
         if (!same() || pendingCommits || llmBusy) throw new Error('그사이 채팅이 바뀌었거나 기록 중이에요. 다시 눌러 주세요.');
     }
+    foldCheckpoints(store);
     const stats = applySweep(store, chosen.picks, chosen.asked);
     persistStore();
     if (getSettings().embedApi.mode === 'api') { try { await attachApiEmbeddings(store.memories.filter(m => !m.avec && !m.disabled)); } catch (e) { console.warn(`[${MODULE_NAME}] 임베딩 갱신 실패 (다음 재계산 때 채워요):`, e); } }
@@ -8540,6 +8655,86 @@ function knowsMemory(m, auth) {
     if ((m.knowers || []).some(k => auth.has(String(k).toLowerCase()))) return true;
     // 주인도 아는 사람도 비어 있는 비공개 기억 — 그대로 두면 누구의 시점에서도 영영 떠오르지 않는다. 그 일에 나온 사람은 그 일을 안다
     return !m.owner && !(m.knowers || []).length && (m.entities || []).some(k => auth.has(String(k).toLowerCase()));
+}
+
+/**
+ * 전환점 · 요약을 가릴 때의 시점 — 지금 시점에 사용자 쪽 인물을 더한다.
+ * 이야기의 뼈대는 사용자가 겪은 일이다: 사용자 인물이 그 자리에 있었거나 아는 일까지 빼면, 사용자가 그 일을 꺼냈을 때 답이 그 일을 모른다.
+ * (그런 일은 숨기지 않고 "누가 아는 일"인지 밝혀 싣는다 — 다른 인물이 아는 척하지 않게)
+ */
+function withUserView(store, auth) {
+    const view = new Set(auth);
+    const me = String(name1 || '').trim();
+    if (!me) return view;
+    view.add(me.toLowerCase());
+    const card = (store.characters || []).find(c => entityKey(c.name) === entityKey(me) || (c.aliases || []).some(a => entityKey(a) === entityKey(me)));
+    if (card) for (const n of [card.name, ...(card.aliases || [])]) view.add(String(n).toLowerCase());
+    return view;
+}
+
+/**
+ * 이 글(전환점 · 요약 줄)이 가려 둔 일을 적고 있는가 — 같은 턴(구간)에 적힌 비공개 · 비밀 기억과 글이 겹칠 때.
+ * 속마음(impression)은 일어난 일이 아니라 겹쳐도 새는 것이 없다.
+ * 반환: null(가린 일이 아니다) | { hide: true }(지금 시점은 모르는 일) | { knowers: [...] }(아는 시점 — 누가 아는 일인지 밝혀 싣는다).
+ * also: 그 자리에 있던 사람들. 여러 인물을 맡는 카드 · 서술자 시점은 모두의 일을 적으니 숨기지 않고 아는 사람만 밝힌다
+ */
+function veilOf(store, turn, text, auth, also = [], toTurn = turn) {
+    auth = withUserView(store, auth);
+    const body = String(text || '').trim();
+    if (!body || !(turn > 0)) return null;
+    const near = (x, y) => Math.max(textOverlap(x, y), stemOverlap(x, y));
+    const veiled = (store.memories || []).filter(m => !m.disabled && m.turnIndex >= turn && m.turnIndex <= toTurn
+        && (m.visibility || 'public') !== 'public' && m.kind !== 'impression' && !m.misbelief && near(body, m.summary || '') >= 0.45);
+    if (!veiled.length) return null;
+    const there = (also || []).map(p => String(p || '').trim()).filter(Boolean);
+    const known = there.some(p => auth.has(p.toLowerCase())) || veiled.some(m => knowsMemory(m, auth)) || !!hostCardOf(store);
+    if (!known) return { hide: true };
+    const seen = new Set(), knowers = [];
+    for (const n of [...there, ...veiled.flatMap(m => [m.owner, ...(m.knowers || [])])]) {
+        const name = canonEntityName(store, String(n || '').trim());
+        if (name && !seen.has(entityKey(name))) { seen.add(entityKey(name)); knowers.push(name); }
+    }
+    return { knowers: knowers.slice(0, 5) };
+}
+
+/**
+ * 요약 글에서 지금 시점이 모르는 가려 둔 일을 적은 줄만 덜어 낸다 (저장된 글은 그대로 — 장부에 실을 때만).
+ * 줄거리(PLOT)는 줄 단위, SHIFTS · OPEN 은 항목( · ) 단위로 본다. 요약 줄은 여러 턴을 뭉친 글이라 전환점보다 엄하게(0.6) 잡는다 —
+ * 헐겁게 잡으면 이름만 겹친 줄이 빠져 이야기에 구멍이 난다. 아는 시점 · 서술자 · 여러 인물을 맡는 카드에서는 아무것도 덜지 않는다
+ */
+const veilCache = new Map();
+function unveiledSummaryText(store, sum, auth) {
+    const text = String(sum?.text || '');
+    if (!text || sum.carried || !(sum.fromTurn > 0) || hostCardOf(store)) return text;
+    auth = withUserView(store, auth);
+    const veiled = (store.memories || []).filter(m => !m.disabled && m.turnIndex >= sum.fromTurn && m.turnIndex <= sum.toTurn
+        && (m.visibility || 'public') !== 'public' && m.kind !== 'impression' && !m.misbelief && !knowsMemory(m, auth));
+    if (!veiled.length) return text;
+    const key = `${sum.id || `${sum.fromTurn}-${sum.toTurn}`}|${text.length}|${getStringHash(text)}|${veiled.map(m => m.id).join(',')}`;
+    if (veilCache.has(key)) return veilCache.get(key);
+    // 이름은 빼고 견준다 — 두 사람 이야기는 어느 줄에나 같은 이름이 있어, 이름만 겹쳐도 닮은 글로 잡힌다 ("A는 B를 ○○라 부름")
+    const names = [name1, name2, ...(store.characters || []).flatMap(c => [c.name, ...(c.aliases || [])])].map(n => String(n || '').trim()).filter(n => [...n].length >= 2)
+        .sort((x, y) => y.length - x.length).map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const nameRx = names.length ? new RegExp(names.join('|'), 'gi') : null;
+    const bare = (t) => (nameRx ? String(t || '').replace(nameRx, ' ') : String(t || '')).replace(/\s+/g, ' ').trim();
+    const near = (x, y) => Math.max(textOverlap(x, y), stemOverlap(x, y));
+    const marks = veiled.map(m => bare(m.summary)).filter(t => t.length >= 8);
+    const sealed = (piece) => { const t = bare(piece); return t.length >= 8 && marks.some(m => near(t, m) >= 0.6); };
+    const out = [];
+    for (const line of text.split('\n')) {
+        const tail = line.match(/^(\s*(?:SHIFTS|OPEN)\s*[:：]\s*)(.*)$/i);
+        if (tail) {
+            const items = tail[2].split(' · ').filter(x => !sealed(x));
+            if (items.length || !tail[2].trim()) out.push(tail[1] + items.join(' · '));
+            continue;
+        }
+        if (/^\s*(?:WHEN|PLOT)\s*[:：]\s*$/i.test(line) || /^\s*WHEN\s*[:：]/i.test(line)) { out.push(line); continue; }
+        if (!sealed(line.replace(/^\s*(?:PLOT\s*[:：]|[-•*])\s*/i, ''))) out.push(line);
+    }
+    const res = out.join('\n');
+    if (veilCache.size > 400) veilCache.clear();
+    veilCache.set(key, res);
+    return res;
 }
 
 /**
@@ -10370,8 +10565,14 @@ async function buildPacketSections(query, supervisorPlan) {
     }).filter(Boolean) : [];
     // 전환점: 최근 8개. 직접 고정한 것은 오래돼도 밀려나지 않는다
     const byTurn = (a, b) => (a.turnIndex || 0) - (b.turnIndex || 0);
-    const rootMiles = keptMilestones(store.milestones);
-    const milestones = [...rootMiles, ...store.milestones.filter(e => !rootMiles.includes(e)).sort(byTurn).slice(-Math.max(4, 8 - rootMiles.length))].sort(byTurn);
+    // 가려 둔 일(비공개 · 비밀 기억)을 적은 전환점은 그 일을 아는 시점에만 싣는다 — 전환점 줄은 모두에게 보이는 글이라, 그대로 두면 숨긴 일이 그리로 샌다
+    const mileAuth = authorizedEntities();
+    const openMiles = store.milestones.map((e) => {
+        const veil = veilOf(store, e.turnIndex, `${e.title || ''} ${e.summary || ''}`, mileAuth, e.participants);
+        return !veil ? e : veil.hide ? null : { ...e, veil: veil.knowers };
+    }).filter(Boolean);
+    const rootMiles = keptMilestones(openMiles);
+    const milestones = [...rootMiles, ...openMiles.filter(e => !rootMiles.includes(e)).sort(byTurn).slice(-Math.max(4, 8 - rootMiles.length))].sort(byTurn);
     // 물건도 늘 싣지 않는다: 최근에 움직였거나, 지금 장면 인물이 들고 있거나, 최근 본문에 나온 것만
     const itemEnded = (it) => /lost|broken|destroyed|gone|discarded|consumed|잃|부서|파괴|버림|버려|소모|사라/i.test(String(it.status || ''));
     const items = store.items.filter(i => !i.disabled).filter((it) => {
@@ -10406,14 +10607,16 @@ async function buildPacketSections(query, supervisorPlan) {
             return [...behind, ...shown.filter(s => !behind.includes(s)).slice(-3)];
         })().map(s => ({ ...s, level: 'chunk' })),
     ].sort((a, b) => a.fromTurn - b.fromTurn);
+    // 지금 시점이 모르는 가려 둔 일을 적은 줄은 장부에 싣지 않는다 (기억 · 전환점과 같은 기준)
+    const sumAuth = authorizedEntities();
     const summaries = [
         ...store.arcSummaries.filter(s => s.carried).map(s => ({ ...s, level: 'arc' })),
-        ...localSummaries,
+        ...localSummaries.map((s) => { const text = unveiledSummaryText(store, s, sumAuth); return text === s.text ? s : { ...s, text }; }),
     ];
     // 챕터 회상: 주입 창(최근 3개)에서 밀려난 옛 챕터도 지금 질의와 강하게 맞으면 한 자리 소환 —
     // 기억 조각은 파편이지만 챕터 레코드는 그 시절의 연결된 맥락을 준다
     const recalledChapter = settings.chapterRecall === true ? await pickRecalledChapter(store, query, lastAssistantText, new Set(localSummaries.map(x => x.id))) : null;
-    if (recalledChapter) summaries.unshift({ ...recalledChapter, level: 'chunk', recalled: true });
+    if (recalledChapter) summaries.unshift({ ...recalledChapter, text: unveiledSummaryText(store, recalledChapter, sumAuth), level: 'chunk', recalled: true });
 
     // 서사 시계 지도 (기억 줄의 "얼마나 옛일" 표기용)
     const storyAges = settings.storyClock ? buildStoryAgeMap(store) : null;
@@ -10889,7 +11092,9 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
         stable.push('## Turning Points (chronological, oldest first)');
         for (const m of miles) {
             const mAgo = !stableMode && (parts.storyAges?.get(m.turnIndex) ?? 0) >= 1 ? ` (~${humanizeStoryDays(parts.storyAges.get(m.turnIndex))} ago in-story)` : '';
-            entry('Turning Points', m.id || m.title, `- ${m.title}${m.summary ? ` — ${m.summary}` : ''}${mAgo}`);
+            // 가려 둔 일은 누가 아는 일인지 밝힌다 — 그 밖의 인물은 모르는 채로 움직여야 한다
+            const veil = m.veil?.length ? ` [not common knowledge — only ${m.veil.join(', ')} know${m.veil.length === 1 ? 's' : ''} of this]` : '';
+            entry('Turning Points', m.id || m.title, `- ${m.title}${m.summary ? ` — ${m.summary}` : ''}${veil}${mAgo}`);
         }
     }
     const summaryBody = (s) => {
@@ -11742,7 +11947,7 @@ function repairSummaryRecords(store) {
     const fixText = (obj, key, cap) => {
         const before = String(obj[key] || '');
         if (!before) return;
-        const after = cleanMultiline(sanitizeRecordOutput(before), cap);
+        const after = fitSummary(sanitizeRecordOutput(before), cap);
         if (after && after !== before) {
             obj[key] = after;
             obj.avec = null; // 본문이 바뀌었으니 챕터 임베딩은 다음 회상 때 다시 잡는다
@@ -13002,7 +13207,7 @@ async function restoreCheckpoint(id) {
     const baseline = archiveSnapshot(store);
     const point = (store.checkpoints || []).find(p => p.id === id);
     if (!point) return;
-    const restored = validateArchive(JSON.parse(point.data));
+    const restored = validateArchive(JSON.parse(await checkpointText(point)));
     if (!await reviewArchiveChanges(archiveChanges(store, restored), `${point.label} 복구`, '서고를 이 시점으로 되돌립니다. 이후 기록도 교체됩니다. 대화 원문은 변경하지 않으며, 현재 대화와 맞지 않는 기록은 동기화 과정에서 제외됩니다.')) return;
     if (getCurrentChatId() !== chatId || getStore() !== store || archiveSnapshot(store) !== baseline || pendingCommits || llmBusy) {
         throw new Error('검토 중 채팅이나 기록이 바뀌었습니다. 다시 검토해 주세요.');
@@ -13867,7 +14072,7 @@ function renderSummariesPanel() {
     const openThreads = store.locks.filter(l => l.status === 'active' && THREAD_KINDS.includes(normLockKind(l.kind))).length;
     $('#memoria_story_hero').html(heroHtml({
         place: bar?.place || scene.location || '',
-        when: bar?.when || [scene.date, scene.time].filter(Boolean).join(' '),
+        when: bar?.when || joinWhen([scene.date, scene.time]),
         present: String(scene.present || '').split(/[,，、]/).map(x => x.trim()).filter(Boolean),
         tiles: [
             { value: store.turns.length, label: '턴' },
@@ -14837,6 +15042,7 @@ function bindUI() {
             if (!addCheckpoint(getStore(), '직접 저장한 서고', uuidv4())) {
                 throw new Error('서고가 복구 지점 한도(3MB)를 넘습니다. 도구 탭에서 JSON으로 내보내 보관해 주세요.');
             }
+            foldCheckpoints(getStore());
             persistStore(); renderCheckpoints();
             toastr.success('복구 지점을 저장했습니다.', 'Memoria');
         } catch (e) { toastr.error(e.message, 'Memoria'); }
@@ -17869,6 +18075,7 @@ function bindEvents() {
 
     on(event_types.CHAT_CHANGED, () => {
         injectionEpoch++;
+        try { if (getCurrentChatId()) foldCheckpoints(getStore()); } catch { /* 옛 복구 지점은 다음에 접는다 */ }
         setChatGenerating(false);
         for (const t of updateTimers.values()) clearTimeout(t);
         updateTimers.clear();
