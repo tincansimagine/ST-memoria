@@ -787,7 +787,7 @@ function tagSideMessage(id, type) {
         for (let i = id - 1; i >= Math.max(0, id - 3); i--) {
             const u = chat[i];
             if (!u || (u.is_system && !u.is_user)) continue;
-            if (u.is_user && isOocText(u.mes) && (isOocText(mes.mes) || looksOocReply(mes.mes))) {
+            if (u.is_user && isOocText(u.mes) && looksOocReply(mes.mes)) {
                 mes.extra.memoria_ooc = true;
                 getContext().saveChatDebounced?.();
                 logActivity('side', `#${id}은 이야기 밖(OOC) 대답이라 기억에 넣지 않아요`);
@@ -5728,7 +5728,8 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     let replied = false; // 모델이 답은 했는가 (연결 오류와 "읽을 수 없는 답"을 구분한다)
     let ties = null;     // 같은 답에 함께 받은 인연 읽기 · 전환점
     let fresh = null;    // 이번에 모델이 준 답 (스와이프로 돌아왔을 때 다시 쓰려고 간직한다)
-    const sysPrompt = `${settings.prompts.archivist}${clockDirective}${archivistTrackingDirective()}${askDue ? DUE_DIRECTIVE : ''}${pledgeDirective}${shelfDirective}${cueFillDirective}${extraDirective}${batchDirective}\n\n${languageDirective()}`;
+    // 턴마다 달라지는 말(며칠째 · 묶음 수)은 맨 뒤에 둔다 — 앞쪽 글이 그대로면 그만큼 프롬프트 캐시를 탄다
+    const sysPrompt = `${settings.prompts.archivist}${archivistTrackingDirective()}${askDue ? DUE_DIRECTIVE : ''}${pledgeDirective}${shelfDirective}${cueFillDirective}${extraDirective}${batchDirective}${clockDirective}\n\n${languageDirective()}`;
     // 같은 답을 다시 만났을 때(스와이프로 앞선 답으로 돌아옴) — 그 답을 읽은 사서의 답을 그대로 다시 쓴다. 모델을 부르지 않는다.
     // 열쇠는 이 답들의 자리와 사서가 읽은 글(이번 교환 · 지시문 · 사서 연결)뿐이다. 꼬리표([p1] · [m1] · [k1])는 그때 가리킨 기록으로 되살린다 — 이번에 고른 순서가 달라도 엇갈리지 않게
     const recKey = `${units.map(u => u.mesId).join(',')}:${getStringHash([recordModelSig(), sysPrompt, ...units.map(u => `${u.userLabel}\u0001${u.userText}\u0001${u.charLabel}\u0001${u.text}`), cutLast ? 'cut' : ''].join('\u0000'))}`;
@@ -6068,6 +6069,8 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     }
     if (learnedNow) logActivity('record', `옛 비밀을 새로 알게 된 사람 ${learnedNow}명을 적었어요`);
     if (replied) for (const l of openPledges) l.checkedTurn = turn.turnIndex;
+    // 살펴본 오해에도 차례를 적는다 — 적지 않으면 한 사람의 오해가 넷을 넘을 때 늘 같은 넷만 올라가고 나머지는 영영 점검받지 못한다
+    if (replied) for (const m of shelfTagMap.values()) if (m.misbelief && !m.retired) m.checkedTurn = turn.turnIndex;
     // 중요 장면으로 표시한 답변이 든 기록은 전환점 무게로 — 요약이 빠뜨리지 않게
     for (const u of units) if (u.mes?.extra?.memoria_star) { u.turn.star = true; u.turn.importance = Math.max(u.turn.importance || 0, 0.8); }
     // 기록이 읽은 내 말의 지문 — 나중에 내 말을 고치면 이 턴을 다시 기록한다
@@ -6165,15 +6168,17 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     }
     if (!recHit) for (const m of cueFillMap.values()) if (!m.cueRev) m.cueAsk = (m.cueAsk || 0) + 1;
     if (cueFilled) logActivity('update', `옛 기억 ${cueFilled}개에 회상 단서를 붙였어요 (남은 기억 ${store.memories.filter(wantsCues).length}개)`);
+    let heldBack = 0;
     for (const o of (extracted.outdated || [])) {
         const m = shelfTagMap.get(o.tag);
         if (!m || m.retired || !store.memories.includes(m)) continue;
         // 원문에서 옮긴 글귀가 없거나 말끝을 흐린 판정이면 물리지 않는다
-        if (!groundedIn(o.said, exchangeText) || soundsHedged(o.now)) continue;
+        if (!groundedIn(o.said, exchangeText) || soundsHedged(o.now)) { heldBack++; continue; }
         m.retired = { turn: turn.turnIndex, now: o.now };
         retiredNow++;
     }
     if (retiredNow) logActivity('record', `지나간 기억 ${retiredNow}개를 물렸어요 (기억 탭에서 되살릴 수 있어요)`);
+    if (heldBack && !recHit) logActivity('record', `사서가 지나갔다고 본 기억 ${heldBack}개는 그대로 뒀어요 — 원문에서 근거 글귀를 찾지 못했거나 아직 정해지기만 한 일이에요`);
     // 착각·오해 저장 (선택 기능 ON일 때만): 원문 근거가 확인되고 같은 인물·비슷한 오해가 이미 없을 때만 적는다
     if (misbeliefOn && Array.isArray(extracted.misbeliefs) && extracted.misbeliefs.length) {
         let addedMis = 0;

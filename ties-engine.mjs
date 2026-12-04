@@ -221,8 +221,11 @@ export function cleanPivot(raw) {
 }
 const grams = (s) => { const g = new Set (); for (let i = 0; i < s.length - 1; i++) g.add(s.slice(i, i + 2)); return g; };
 /** 두 글이 사실상 같은 말인가 (띄어쓰기 · 문장부호 · 조사 조금 차이는 같은 것으로) */
+const TURNED = /((?:^|\s)(?:안|못)\s|\S지\s?(?:않|못)|않|없|아니|붕괴|상실|파탄|무너[지졌짐진]|깨[지졌짐진]|잃[었음은고]|사라[지졌짐진]|끝[났남난]|식[었음은]|철회|\bnot\b|n't\b|\bnever\b|\bno longer\b|\b(?:lost|broken|gone|collapsed?|ended|shattered|faded)\b)/i;
 export function sameText(a, b) {
-  const x = norm(a), y = norm(b); if (!x || !y) return x === y; if (x === y || (x.length >= 4 && y.length >= 4 && (x.includes(y) || y.includes(x)))) return true;
+  const x = norm(a), y = norm(b); if (!x || !y) return x === y;
+  if (x !== y && TURNED.test(String(a ?? '')) !== TURNED.test(String(b ?? ''))) return false;   // "믿게 되었다" ≠ "안 믿게 되었다"
+  if (x === y || (x.length >= 4 && y.length >= 4 && (x.includes(y) || y.includes(x)))) return true;
   const ga = grams(x), gb = grams(y); if (ga.size < 3 || gb.size < 3) return false;
   let hit = 0; for (const g of ga) if (gb.has(g)) hit++;
   return hit / Math.min(ga.size, gb.size) >= 0.75;

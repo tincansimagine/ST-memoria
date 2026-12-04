@@ -113,7 +113,7 @@ export function findAssociations(memories, seeds, { limit = 2, maxHops = 1, cano
 
         // 한 번 흘릴 때마다 기억 → 고리 → 기억으로 한 다리를 간다. 두 다리까지만 — 네 번 흘리면 서너 다리 건넌 기억까지 섞여 자리를 차지했다
         for (let iter = 0; iter < Math.max(1, Math.min(2, maxHops)); iter++) {
-            const bridgeMass = new Map();
+            const flows = [];   // [기억, 고리, 그 고리로 흘린 무게]
             const bridgeOwner = new Map();
             for (const [mid, mass] of p) {
                 if (mass < 1e-4) continue;
@@ -125,7 +125,7 @@ export function findAssociations(memories, seeds, { limit = 2, maxHops = 1, cano
                 for (let i = 0; i < bridges.length; i++) {
                     const b = bridges[i];
                     const delta = mass * (ws[i] / wSum);
-                    bridgeMass.set(b, (bridgeMass.get(b) || 0) + delta);
+                    flows.push([mid, b, delta]);
                     if (!bridgeOwner.has(b) || delta > bridgeOwner.get(b).delta) {
                         bridgeOwner.set(b, { mid, delta });
                     }
@@ -133,10 +133,11 @@ export function findAssociations(memories, seeds, { limit = 2, maxHops = 1, cano
             }
             const next = new Map();
             for (const [id, pr] of prior) next.set(id, (1 - alpha) * pr);
-            for (const [b, bMass] of bridgeMass) {
-                const targets = bridgeToMems.get(b);
-                if (!targets?.length) continue;
-                const share = (alpha * bMass) / targets.length;
+            // 고리에서 기억으로 — 흘려보낸 기억 자신에게는 되돌리지 않는다. 둘만 가진 고리에서 무게의 절반이 제자리로 돌아와, 정작 건너편 기억에 닿는 몫이 반으로 줄었다
+            for (const [mid, b, delta] of flows) {
+                const targets = bridgeToMems.get(b).filter(tid => tid !== mid);
+                if (!targets.length) continue;
+                const share = (alpha * delta) / targets.length;
                 const fromMid = bridgeOwner.get(b)?.mid;
                 for (const tid of targets) {
                     next.set(tid, (next.get(tid) || 0) + share);

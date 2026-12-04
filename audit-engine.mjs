@@ -107,7 +107,9 @@ export function readFindings(raw, win, rows, shown, newId) {
     const by = new Map(win.map(w => [w.no, w])), shownSq = squashText(shown), seen = new Set(), out = [];
     for (const x of Array.isArray(raw) ? raw : []) {
         if (!x || typeof x !== 'object') continue;
-        const no = Number(String(x.n ?? x.no ?? x.number ?? '').replace(/[^\d]/g, ''));
+        const digits = String(x.n ?? x.no ?? x.number ?? '').replace(/[^\d]/g, '');
+        if (!digits) continue;   // 번호를 비운 줄은 어느 답의 것인지 모른다 — 0번 답에 붙이지 않는다
+        const no = Number(digits);
         const w = by.get(no);
         if (!w) continue;
         const text = clip(x.problem ?? x.text, 300);

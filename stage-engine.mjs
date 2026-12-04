@@ -9,10 +9,24 @@ const leadIn = (text) => String(text ?? "").replace(/^(?:\s|<[^<>]{0,200}>)+/, "
 function isOocText(text) {
   return OOC_START.test(leadIn(text));
 }
+// 이야기 밖 메모로 시작한 답에서 그 메모 뒤에 남는 글 — "(OOC: 알겠습니다!)" 한 줄 뒤에 장면이 길게 이어지면 그 답은 이야기다
+function oocTail(t) {
+  const open = t[0], close = { "(": ")", "（": "）", "[": "]", "［": "］", "【": "】" }[open];
+  if (close) {
+    let depth = 0;
+    for (let i = 0; i < t.length; i++) {
+      if (t[i] === open) depth++;
+      else if (t[i] === close && --depth === 0) return t.slice(i + 1).trim();
+    }
+    return "";
+  }
+  const cut = t.search(/\n\s*\n/);
+  return cut < 0 ? "" : t.slice(cut).trim();
+}
 function looksOocReply(text) {
   const t = leadIn(text).trim();
   if (!t) return false;
-  if (OOC_START.test(t)) return true;
+  if (OOC_START.test(t)) return oocTail(t).length < 200;
   const m = t.match(/^([(（\[［])+/);
   if (!m) return false;
   const close = { "(": ")", "（": "）", "[": "]", "［": "］" };
@@ -143,10 +157,12 @@ function speakerBefore(before, people) {
   const sent = para.slice(cut + 1).slice(-90), ls = lowc(sent);
   if (!sent.trim() || !/[,:.…]\s*$|(?:다|요|며|고|서)\s*$/u.test(sent.trimEnd())) return "";
   const found = [];
+  // "나는 민수와 눈을 마주쳤다" — 임자말이 "나"인 문장에서 "민수와"는 함께한 상대다
+  const firstPerson = /(?:^|[^\p{L}\p{N}])(?:나|내|저|제)(?:는|가|도)(?![\p{L}\p{N}])/u.test(ls);
   for (const p of people) for (const f of [p.name, ...p.forms]) {
     const lf = lowc(f);
     if (lf.length < 2) continue;
-    const subj = new RegExp(`(?:^|[^\\p{L}\\p{N}])${esc(lf)}(?:이|가|은|는|께서|와|과|랑|하고)(?![\\p{L}\\p{N}])|(?:^|[^\\p{L}\\p{N}])${esc(lf)}\\s+and\\s|(?:^|[^\\p{L}\\p{N}])${esc(lf)}\\s+${SAY_EN}\\b`, "iu");
+    const subj = new RegExp(`(?:^|[^\\p{L}\\p{N}])${esc(lf)}(?:이|가|은|는|께서${firstPerson ? "" : "|와|과|랑|하고"})(?![\\p{L}\\p{N}])|(?:^|[^\\p{L}\\p{N}])${esc(lf)}\\s+and\\s|(?:^|[^\\p{L}\\p{N}])${esc(lf)}\\s+${SAY_EN}\\b`, "iu");
     if (subj.test(ls)) {
       if (!found.includes(p.name)) found.push(p.name);
       break;
@@ -163,11 +179,13 @@ function speakerOfSpan(src, span, people, author = "", crowded = false) {
   if (before && !(after && lowc(before) === lowc(called))) return before;
   return crowded || after ? "" : author;
 }
+// 로마자 이름은 낱말로 설 때만 — "Al · Ed · An"이 "also · walked · another" 안에서 걸리면 모든 지문이 여럿이 나오는 장면이 된다
+const nameShows = (ln, lf) => lf.length >= 2 && (/^[a-z][a-z' -]*$/.test(lf) ? new RegExp(`(?:^|[^a-z])${esc(lf)}(?![a-z])`).test(ln) : ln.includes(lf));
 function crowdedNarration(src, people, mine) {
   let narration = src;
   for (const d of [...dialogueSpans(src)].reverse()) narration = narration.slice(0, d.start) + " " + narration.slice(d.end);
   const ln = lowc(narration), own = new Set(mine.map(lowc));
-  return people.some((p) => !own.has(lowc(p.name)) && [p.name, ...p.forms].some((f) => lowc(f).length >= 2 && ln.includes(lowc(f))));
+  return people.some((p) => !own.has(lowc(p.name)) && [p.name, ...p.forms].some((f) => nameShows(ln, lowc(f))));
 }
 function calledIn(bit, people, speaker = "", partner = "") {
   for (const re of [HEAD_RE, TAIL_RE]) {
@@ -234,7 +252,7 @@ function addressTermsIn(text, { speaker, people, partner = "" }) {
   let narration = src;
   for (const d of [...spans].reverse()) narration = narration.slice(0, d.start) + " " + narration.slice(d.end);
   const ln = lowc(narration), mine = /* @__PURE__ */ new Set([lowc(speaker), lowc(partner)]);
-  const crowded = people.some((p) => !mine.has(lowc(p.name)) && [p.name, ...p.forms].some((f) => lowc(f).length >= 2 && ln.includes(lowc(f))));
+  const crowded = people.some((p) => !mine.has(lowc(p.name)) && [p.name, ...p.forms].some((f) => nameShows(ln, lowc(f))));
   for (const d of spans) {
     const who = speakerOfSpan(src, d, people, speaker, crowded);
     if (!who) continue;
