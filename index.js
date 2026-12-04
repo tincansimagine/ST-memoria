@@ -8459,9 +8459,18 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
     const latestQuery = latestRaw || outcomeAsk; // 견주는 말은 지금 쪽을 묻는 것이다 ("이제 … 마셔?") — 옛 사실은 그 뒤에 온다
     const beforeQuery = !continuing && /(?:직전|하기\s*전|기\s*전|(?<![예이])전에|앞서|before|prior to|just before|直前|之前)/i.test(queryLower); // "예전에 · 이전에"의 '전에'는 직전을 묻는 말이 아니다
     const afterQuery = !continuing && /(?:직후|난\s*뒤|한\s*뒤|고\s*난\s*뒤|그\s*뒤|그\s*후|이후에|afterwards|following|直後|之后|以后)/i.test(queryLower);
-    const whyQuery = !continuing && /(?:왜|어쩌다|이유|까닭|때문|무슨\s*일|why|how come|what caused|reason|なぜ|なんで|どうして|为什么|为何)/i.test(queryLower);
+    // "때문"은 까닭을 물을 때만("뭐 때문에") — "멍 때문에 사과했던 날"은 까닭을 이미 말한 것이라, 그 앞 장면을 답 위에 올리지 않는다
+    const whyQuery = !continuing && /(?:왜|어쩌다|이유|까닭|(?:뭐|뭣|무엇|누구|무슨\s*\S+|어떤\s*\S+)\s*때문|무슨\s*일|why|how come|what caused|reason|なぜ|なんで|どうして|为什么|为何)/i.test(queryLower);
     const allNames = [...new Set([name1, name2, ...(store.characters || []).flatMap(c => [c.name, ...(c.aliases || [])])].map(n => String(n || '').toLowerCase()).filter(Boolean).flatMap(n => [n, toSimp(n)]))];
-    const isNameBit = (w) => { const st = looseStem(w); return allNames.some(n => n.includes(st) || n.includes(w)); };
+    // 이름 바로 뒤에 붙여 부른 직함("서이건 편집장님 · 김 과장님")은 그 사람을 가리킨 말이다 — 이름으로 이미 쳤으니 드문 낱말로 한 번 더 치지 않는다
+    const titleAfterName = new Set();
+    for (const n of allNames) {
+        if ([...n].length < 2) continue;
+        const at = queryLower.indexOf(n);
+        const next = at < 0 ? null : queryLower.slice(at + n.length).match(/^\s+([가-힣]{2,6})/);
+        if (next) { titleAfterName.add(next[1]); titleAfterName.add(looseStem(next[1])); }
+    }
+    const isNameBit = (w) => { const st = looseStem(w); return titleAfterName.has(w) || titleAfterName.has(st) || allNames.some(n => n.includes(st) || n.includes(w)); };
     const rareWords = rareQueryWords(queryText, [...indexLower.values()]).filter(r => (lexW.wordDf.get(r.word) || 0) <= Math.max(2, lexW.n * 0.02) && !isNameBit(r.word) && !isTemporalMeta(r.word) && !verbStems(r.word).length && !koCommon(r.word) && !ONE_SYL_VERB_FORM.test(r.word) && !BROAD_CUE.has(r.word) && !BROAD_CUE.has(looseStem(r.word))
         // 한 글자 이름씨에 조사가 붙은 말("문을 · 손이")은 글자 조각으로 세면 딴 낱말("방문을 · 양손이")에 걸린다 — 한 글자 이름씨는 아래에서 따로, 더 엄하게 센다
         && !(/^[가-힣]{2}$/.test(r.word) && [...looseStem(r.word)].length === 1)
@@ -8870,7 +8879,8 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
                 if (!sharesEntity) continue;
                 // 인접 직전/직후 기억 승격: 앵커 자체가 원인을 설명하지 않는 "왜" 질의나, 명시적 "직전/직후" 질의면 앵커 바로 앞/위로 올린다
                 // 앵커 위로 올리는 것은 둘까지 — 그 뒤는 앵커 바로 아래에 둔다
-                const promoteAbove = ((beforeQuery && dt < 0) || (afterQuery && dt > 0) || (whyQuery && dt < 0 && !anchorSelfExplains)) && lifted < 2;
+                // "왜"만 물었을 때는 바로 앞 턴 하나만 올린다 — 두 턴 앞까지 둘을 올리면 정작 짚은 장면과 뒤에 온 해명이 넷째 아래로 밀렸다
+                const promoteAbove = ((beforeQuery && dt < 0) || (afterQuery && dt > 0) || (whyQuery && dt === -1 && !anchorSelfExplains)) && lifted < (whyQuery && !beforeQuery && !afterQuery ? 1 : 2);
                 if (promoteAbove) lifted++;
                 // 뒤 턴의 답("왜"에 대한 해명)은 앵커 바로 아래에 둔다 — 건너가서 닿은 기억보다 앞서게
                 const boostScore = promoteAbove ? anchor.score + 0.025 / Math.abs(dt) : whyAfter && !wantAfter ? anchor.score - 0.004 * after : Math.max(0.24, anchor.score * 0.94);
