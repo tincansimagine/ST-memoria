@@ -5768,8 +5768,11 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
         const cursor = Math.floor(total + 1e-6) + 1, day = readStoryDay(dayRaw);
         // 날이 넘어갔다 — 며칠째가 기준. 새 날은 그날의 처음에서 시작한다: 앞날에 쌓인 몇 시간을 그대로 이고 가면,
         // 같은 날 안의 20~30분들이 더해지다 한낮에 하루가 저절로 넘어갔다 (화요일 아침에 day 9 → 10)
-        if (Number.isFinite(day) && day > cursor && day - cursor <= 36500) return Math.round(day) - 1 - total;
         const p = parsed || 0;
+        // 흐른 시간은 몇 분 · 몇 시간이라고 적어 놓고 며칠째만 한 달 넘게 뛴 것 — 답에 박힌 날짜 표시의 해가 바뀌었거나 사서가 날을 잘못 센 것이다
+        // (잠든 사이에 809일이 흐른 일이 있었다). 건너뛴 것이 맞다면 흐른 시간도 그만큼 적혀 온다
+        const wild = Number.isFinite(day) && day - cursor >= 30 && Number.isFinite(parsed) && parsed < 1;
+        if (Number.isFinite(day) && day > cursor && day - cursor <= 36500 && !wild) return Math.round(day) - 1 - total;
         // 사서가 같은 날이라고 적었으면, 흐른 시간이 쌓여도 날을 넘기지 않는다
         if (Number.isFinite(day) && day >= 1 && day <= cursor) return Math.max(0, Math.min(p, cursor - total - 0.01));
         return p; // 며칠째를 안 적었으면 사서가 적은 흐른 시간을 따른다
@@ -6165,7 +6168,9 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
         for (const u of units) {
             const t = u.turn;
             const prevDate = [...store.turns].filter(x => x.turnIndex < t.turnIndex && x.date).sort((a, b) => b.turnIndex - a.turnIndex)[0]?.date || '';
-            const d = parseStoryDate(t.when, prevDate);
+            let d = parseStoryDate(t.when, prevDate);
+            // 한 시간도 안 흘렀는데 날짜만 한 달 넘게 뛰었으면 그 날짜는 찍지 않는다 (답에 박힌 날짜 표시가 흔들린 것 — 날 세기가 그 날짜를 따라가지 않게)
+            if (d && prevDate && (t.elapsedDays || 0) < 1 && Math.abs(Date.parse(d) - Date.parse(prevDate)) >= 30 * 864e5) d = '';
             if (d) t.date = d; else delete t.date;
         }
     }
@@ -8532,7 +8537,9 @@ function authorizedEntities() {
 /** 이 시점(auth)이 비공개 기억을 아는가 — 소유자이거나, 아는 사람 목록에 있거나 */
 function knowsMemory(m, auth) {
     if (m.owner && auth.has(String(m.owner).toLowerCase())) return true;
-    return (m.knowers || []).some(k => auth.has(String(k).toLowerCase()));
+    if ((m.knowers || []).some(k => auth.has(String(k).toLowerCase()))) return true;
+    // 주인도 아는 사람도 비어 있는 비공개 기억 — 그대로 두면 누구의 시점에서도 영영 떠오르지 않는다. 그 일에 나온 사람은 그 일을 안다
+    return !m.owner && !(m.knowers || []).length && (m.entities || []).some(k => auth.has(String(k).toLowerCase()));
 }
 
 /**
