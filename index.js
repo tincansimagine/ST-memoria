@@ -654,7 +654,7 @@ function getStore() {
     // v2.0.3: 같은 단계를 말만 바꿔 여러 칸으로 쌓아 둔 관계선을 한 번 접는다
     if ((s.bondRev || 0) < 1) { for (const b of s.bonds) compactBondLog(b); s.bondRev = 1; }
     // v2.31.50: 옛 턴을 나중에 기록해 뒤집힌 관계선 · 턴 차례를 한 번 바로잡는다
-    if (s.bondRev < 2) { for (const b of s.bonds) untangleBondLog(b); if (Array.isArray(s.turns)) s.turns.sort((a, b) => (a.turnIndex || 0) - (b.turnIndex || 0)); s.bondRev = 2; }
+    if (s.bondRev < 3) { for (const b of s.bonds) untangleBondLog(b); if (Array.isArray(s.turns)) s.turns.sort((a, b) => (a.turnIndex || 0) - (b.turnIndex || 0)); s.bondRev = 3; }
     // v2.16: 사이 이름 · 종류 · 변화 기록 → 인연 읽기(갈래 · 한마디) · 전환점
     if ((s.tieRev || 0) < 1 || s.shifts != null) liftStoreTies(s);
     // 구버전(v0.3 이전) 명칭을 새 명칭으로 정규화
