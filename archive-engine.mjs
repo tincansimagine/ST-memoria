@@ -379,6 +379,18 @@ export function packetSections(text) {
  * 지난 상태를 가리는 잣대 — 장부에 실을 때와 같은 생각으로: 요약 때 물린 것, 장면(곳 · 날 · 때)이 바뀌기 전의 휘발성 칸, 날이 바뀐 옷.
  * 스토리 바이블과 세계 탭의 상태 목록이 함께 쓴다 (가리지 않으면 며칠 전 기분 · 하던 일이 지금 것처럼 섞여 보인다). 반환: (상태) => 지난 것인가
  */
+/**
+ * 사서가 쓴 "지금이 언제" 한 줄 속 날짜를 서고가 센 날짜에 맞춘다 ("late night of day 1" → "late night of day 8").
+ * 사서가 날을 잘못 세거나, 빠진 앞 턴을 나중에 기록해 날이 밀리면 장부에 두 날짜가 함께 실린다. 날짜 말이 없으면 그대로 둔다.
+ */
+export function alignNowDay(note, day) {
+    if (!note || !(day >= 1)) return note || '';
+    return String(note)
+        .replace(/\b(day\s*)(\d{1,5})\b/gi, (m, w, n) => (Number(n) === day ? m : `${w}${day}`))
+        .replace(/(\d{1,5})(\s*(?:일째|일차|日目))/g, (m, n, w) => (Number(n) === day ? m : `${day}${w}`))
+        .replace(/(第)(\d{1,5})(\s*[天日])/g, (m, a, n, w) => (Number(n) === day ? m : `${a}${day}${w}`));
+}
+
 export function pastStateFilter(states, turns) {
     const low = (v) => String(v || '').toLowerCase();
     const VOLATILE = new Set(['mood', 'outfit', 'holding', 'activity', 'expression', 'condition']);
@@ -419,7 +431,7 @@ export function buildStoryBibleMarkdown(store, { title = '', exportedAt = '', sp
     const totalDays = (s.turns || []).reduce((a, t) => a + (Number(t?.elapsedDays) || 0), 0);
     if (totalDays >= 1) meta.push(`작중 경과: 약 ${Math.round(totalDays)}일`);
     const latestNow = [...(s.turns || [])].sort((a, b) => (b.turnIndex || 0) - (a.turnIndex || 0)).find(t => t?.nowNote)?.nowNote;
-    if (latestNow) meta.push(`현재 시점: ${latestNow}`);
+    if (latestNow) meta.push(`현재 시점: ${alignNowDay(latestNow, Math.floor(totalDays + 1e-6) + 1)}`);
     if (meta.length) lines.push(`> ${meta.join(' · ')}`);
     lines.push('');
 
