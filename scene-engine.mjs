@@ -18,6 +18,15 @@ const EMOJI_RX = /[\p{Extended_Pictographic}️‍]/gu;
 const CLOCK_RX = /(?:\d{1,2}\s*[:：]\s*\d{2})|(?:오전|오후|새벽|아침|낮|점심|저녁|밤|자정|정오)\s*\d{0,2}\s*시?|\b\d{1,2}\s*(?:am|pm)\b|\d{1,2}\s*시(?:\s*\d{1,2}\s*분)?/i;
 const DATE_RX = /\d{1,4}\s*년|\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,3}\s*일\s*(?:째|차)|\b(?:day|d)\s*[-#]?\s*\d+\b|\d{4}[-./]\d{1,2}[-./]\d{1,2}|\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+\d{1,2}\b|\(\s*[월화수목금토일]\s*\)|[월화수목금토일]요일/i;
 /**
+ * "장면에 있는 사람" 줄을 이름 목록으로 — 괄호 속 설명("A (asleep nearby, in the corridor)")을 먼저 걷고 쉼표로 가른다.
+ * 괄호째 가르면 "A (asleep nearby" · "in the corridor)" 같은 조각이 사람 이름으로 남는다
+ */
+export function splitPresent(value) {
+    const bare = String(value ?? '').replace(/[(（\[][^()（）\[\]]*[)）\]]/g, ' ').replace(/[(（\[][^,，、]*$/g, ' ').replace(/[)）\]]/g, ' ');
+    return [...new Set(bare.split(/[,，、·;]+|\s+(?:and|&)\s+/i).map(x => x.replace(/\s+/g, ' ').trim()).filter(x => x && [...x].length <= 40))];
+}
+
+/**
  * 날짜 칸 · 시간 칸을 한 줄로 잇는다 — 두 칸이 같은 말을 품으면 한 번만 적는다
  * ("10월 24일 정오 직후" + "정오 직후 (점심 휴게 시간)" → "10월 24일 정오 직후 (점심 휴게 시간)")
  */

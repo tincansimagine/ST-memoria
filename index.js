@@ -54,7 +54,7 @@ import { checkModeOf, checkEveryOf, gradeEveryOf, NOTE_REPLIES, auditHash, sumSe
 import { PASSAGE_MAX_MESSAGES, passageRange, passageScript, liftedLines, echoedLines, dropLifted, readPassage } from './passage-engine.mjs';
 import { FORGOT_CAUSE, FACT_KINDS, pickScenes, readFacts, readReplies, readJudgments, saidBlank, forgotCause } from './forgot-engine.mjs';
 import { PLACE_DIRECTIVE, KNOW_DIRECTIVE, LEARN_DIRECTIVE, BEATS_DIRECTIVE, FEELING_DIRECTIVE, WHEN_DIRECTIVE, EVIDENCE_DIRECTIVE, MISBELIEF_DIRECTIVE, PACE_LINES, THREAD_KIND_NOTE, VOICE_LINES, PLAN_HEAD, VEIL_PROMPT } from './directives.mjs';
-import { joinWhen, readStatusBars, statusInline, isPauseDirective, isPauseMessage, buildTimelineRows, filterTimelineRows, timelineMarkdown, timelineCsv, layoutTimelineGraph, verifyIssues, applyVerdicts } from './scene-engine.mjs';
+import { joinWhen, splitPresent, readStatusBars, statusInline, isPauseDirective, isPauseMessage, buildTimelineRows, filterTimelineRows, timelineMarkdown, timelineCsv, layoutTimelineGraph, verifyIssues, applyVerdicts } from './scene-engine.mjs';
 import { heroHtml, pulseSvg, flowHtml, railHtml, tableHtml, bondMapSvg, bondCardsHtml, statusListHtml, bondLegendHtml, bondPeopleHtml, buildChanges, changesHtml } from './story-view.mjs';
 
 const MODULE_NAME = 'memoria';
@@ -664,6 +664,20 @@ function getStore() {
             for (const t of s.turns) if (t.when && / /.test(t.when)) t.when = String(t.when).replace(/(?<![^\s])((?=\S*[^\d\s])\S{2,}(?: \S+){0,3}) \1(?![^\s])/g, '$1');
         } catch (e) { console.warn(`[${MODULE_NAME}] 요약 칸 정리 실패`, e); }
         s.sumRev = 1;
+    }
+    // v2.31.56: 함께 있던 사람 칸의 괄호 설명 · 쉼표로 쪼개진 조각, 한 칸에 여럿 적힌 기억 주인을 한 번 바로잡는다
+    if ((s.sumRev || 0) < 2 && Array.isArray(s.turns) && Array.isArray(s.memories)) {
+        try {
+            for (const t of s.turns) if (Array.isArray(t.present) && t.present.some(x => /[()（）\[\]&]|\sand\s/i.test(String(x)))) t.present = splitPresent(t.present.join(', ')).slice(0, 12);
+            for (const m of s.memories) {
+                if (!m.owner || m.manual || knownName(s, m.owner)) continue;
+                const who = ownersIn(s, m.owner);
+                if (who[0] === m.owner && who.length === 1) continue;
+                m.owner = who[0];
+                if ((m.visibility || 'public') !== 'public' && who.length > 1) m.knowers = [...new Set([...(m.knowers || []), ...who.slice(1)])].slice(0, 6);
+            }
+        } catch (e) { console.warn(`[${MODULE_NAME}] 이름 칸 정리 실패`, e); }
+        s.sumRev = 2;
     }
     // v2.16: 사이 이름 · 종류 · 변화 기록 → 인연 읽기(갈래 · 한마디) · 전환점
     if ((s.tieRev || 0) < 1 || s.shifts != null) liftStoreTies(s);
@@ -4667,9 +4681,37 @@ function fillMacros(text) {
 
 /** 일본어 · 중국어 경칭 — 떼어 낸 이름이 이미 카드에 있을 때만 그 사람으로 본다 ("美奈さん" → 美奈, "李明哥" → 李明) */
 const CJK_HONORIFIC_TAIL = /(?:さん|くん|ちゃん|さま|様|殿|どの|氏|せんぱい|先輩|せんせい|先生|哥哥|姐姐|老师|前辈|师兄|师姐|大人|小姐|哥|姐)$/;
+/** 도감에 그 이름(또는 별칭)이 있는가 */
+function knownName(store, name) {
+    const k = entityKey(name);
+    return !!k && (store?.characters || []).some(c => entityKey(c.name) === k || (c.aliases || []).some(a => entityKey(a) === k));
+}
+
+/**
+ * 이름 칸 끝에 딸려 온 괄호 설명을 뗀다 — "Suiren (unconscious)" → "Suiren".
+ * 그 표기 그대로 도감에 있으면 두고, 괄호 앞이 아는 이름이거나 괄호 안이 풀어 쓴 말(띄어쓰기)일 때만 뗀다 ("X (clone)" 같은 딴 개체는 그대로)
+ */
+function withoutNote(store, name) {
+    const m = /^(.*?\S)\s*[(（\[]([^()（）\[\]]*)[)）\]]?\s*$/.exec(name);
+    if (!m || !/[(（\[]/.test(name) || knownName(store, name)) return name;
+    return knownName(store, m[1]) || /\s/.test(m[2].trim()) ? m[1] : name;
+}
+
+/**
+ * 한 사람 칸에 여럿을 적은 것("Varian and Koios")을 나눈다 — 나눈 이름 가운데 아는 이름이 있을 때만.
+ * 반환: [첫 사람, ...나머지] (나눌 것이 없으면 한 칸)
+ */
+function ownersIn(store, name) {
+    const whole = canonEntityName(store, name);
+    if (!whole || knownName(store, whole)) return whole ? [whole] : [];
+    const parts = splitPresent(name).map(x => canonEntityName(store, x)).filter(Boolean);
+    return parts.length > 1 && parts.some(x => knownName(store, x)) ? [...new Set(parts)] : [whole];
+}
+
 function canonEntityName(store, name) {
-    const raw0 = fillMacros(String(name || '').trim());
-    if (!raw0) return raw0;
+    const typed = fillMacros(String(name || '').trim());
+    if (!typed) return typed;
+    const raw0 = withoutNote(store, typed);
     const plain = raw0.replace(CJK_HONORIFIC_TAIL, '');
     const raw = plain && plain !== raw0 && !store?.characters?.some(c => entityKey(c.name) === entityKey(raw0) || (c.aliases || []).some(a => entityKey(a) === entityKey(raw0)))
         && store?.characters?.some(c => entityKey(c.name) === entityKey(plain) || (c.aliases || []).some(a => entityKey(a) === entityKey(plain))) ? plain : raw0;
@@ -6094,7 +6136,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     const runLower = runText.toLowerCase();
     const presentKeys = new Set([getSceneSnapshot(store).present, ...extracted.entityStates
         .filter(st => String(st.entity).toLowerCase() === 'scene' && canonSlot(st.slot) === 'present').map(st => st.value)]
-        .flatMap(v => String(v || '').split(/[,，、·]+/)).map(n => entityKey(canonEntityName(store, n.trim()))).filter(Boolean));
+        .flatMap(v => splitPresent(v)).map(n => entityKey(canonEntityName(store, n))).filter(Boolean));
     const namesOf = (name) => {
         const card = store.characters.find(c => entityKey(c.name) === entityKey(name) || (c.aliases || []).some(x => entityKey(x) === entityKey(name)));
         return [name, ...(card ? [card.name, ...(card.aliases || [])] : [])].map(n => String(n).toLowerCase()).filter(n => n.length >= 2);
@@ -6117,7 +6159,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     // 여러 인물을 맡는 카드의 이름은 그 자리에 있던 사람이 아니다
     const speakersNow = [...new Set(units.flatMap(u => [u.userLabel, u.charLabel]))].filter(n => n && !(hostCard && entityKey(n) === entityKey(hostCard))).map(n => canonEntityName(store, n));
     const presentNames = [...new Set([
-        ...(presentFresh ? (presentNew.length ? presentNew : [sceneRow?.value || '']) : []).flatMap(v => String(v || '').split(/[,，、·]+/)).map(n => canonEntityName(store, n.trim())).filter(Boolean),
+        ...(presentFresh ? (presentNew.length ? presentNew : [sceneRow?.value || '']) : []).flatMap(v => splitPresent(v)).map(n => canonEntityName(store, n)).filter(Boolean),
         ...speakersNow,
     ])];
     const hereKeys = new Set(presentNames.map(entityKey));
@@ -6182,8 +6224,8 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
             ...((m.follows || []).map(tag => shelfTagMap.get(tag)?.id).filter(Boolean).length ? { links: [...new Set(m.follows.map(tag => shelfTagMap.get(tag)?.id).filter(Boolean))] } : {}),
             ...(m.cues?.length ? { cues: m.cues } : {}), // 요약 언어 ≠ 채팅 언어일 때만 — 채팅 말로 된 찾기 낱말
             visibility: m.visibility || 'public',
-            owner: m.owner || null,
-            knowers: (m.visibility || 'public') === 'public' ? [] : (m.knowers || []).map(e => canonEntityName(store, e)),
+            owner: (m.owner && ownersIn(store, m.owner)[0]) || m.owner || null,
+            knowers: (m.visibility || 'public') === 'public' ? [] : [...new Set([...(m.owner ? ownersIn(store, m.owner).slice(1) : []), ...(m.knowers || []).map(e => canonEntityName(store, e))])].slice(0, 6),
             pinned: false,
             disabled: false,
             manual: false,
@@ -8339,7 +8381,22 @@ async function maybeConsolidate(store) {
             const past = pastStateFilter(store.entityStates, store.turns), ids = new Set(sweepQuick(store).filter(f => f.type === 'state').map(f => f.id));
             let n = 0;
             for (const x of store.entityStates) if (ids.has(x.id) && x.expired == null && past(x)) { x.expired = x.turnIndex ?? 0; n++; }
-            if (n) logActivity('update', `지난 장면의 상태 ${n}줄을 지나간 것으로 뒀어요`);
+            // 정해 둔 칸 밖의 이름으로 적힌 줄(기록 모델이 칸 이름을 지어내면 한 사람에게 수백 줄이 쌓인다)은 사람마다 새 것 여덟 줄만 살려 둔다
+            const made = new Map();
+            for (const x of store.entityStates) {
+                if (x.expired != null || x.locked || x.manual || x.pinned || entityKey(x.entity) === 'scene' || STANDARD_SLOTS.has(canonSlot(x.slot))) continue;
+                const k = entityKey(x.entity);
+                if (!made.has(k)) made.set(k, []);
+                made.get(k).push(x);
+            }
+            let old = 0;
+            for (const rows of made.values()) {
+                if (rows.length <= LOOSE_SLOT_KEEP) continue;
+                rows.sort((a, b) => (b.turnIndex || 0) - (a.turnIndex || 0));
+                for (const x of rows.slice(LOOSE_SLOT_KEEP)) if (store.turnCounter - (x.turnIndex || 0) > AWAY_TURNS) { x.expired = x.turnIndex ?? 0; old++; }
+            }
+            if (old) { stableFreeze = null; delete store.frozenLedger; }
+            if (n || old) logActivity('update', `지난 장면의 상태 ${n + old}줄을 지나간 것으로 뒀어요`);
         } catch (e) { console.warn(`[${MODULE_NAME}] 지난 상태 정리 실패`, e); }
     }
     const every = getSettings().consolidateEvery;
@@ -10098,16 +10155,24 @@ const SLOT_ALIASES = {
     // 다른 슬롯에 공존하는 모순이 생긴다. 전부 activity 한 줄로 병합.
     posture: 'activity', position: 'activity', pose: 'activity', stance: 'activity', body_position: 'activity',
     // holding 계열
-    held_items: 'holding', held_item: 'holding', carrying: 'holding', in_hand: 'holding',
+    held_items: 'holding', held_item: 'holding', carrying: 'holding', in_hand: 'holding', has_item: 'holding', possession: 'holding', possessions: 'holding', items_held: 'holding',
     // location 계열
     place: 'location', current_location: 'location', whereabouts_now: 'location',
     // activity 계열
-    action: 'activity', current_action: 'activity', ongoing_action: 'activity', doing: 'activity',
+    action: 'activity', current_action: 'activity', ongoing_action: 'activity', doing: 'activity', task: 'activity',
 };
 function canonSlot(slot) {
-    const s = String(slot || '').toLowerCase();
-    return SLOT_ALIASES[s] || s;
+    const s = String(slot || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+    if (SLOT_ALIASES[s]) return SLOT_ALIASES[s];
+    // "current_outfit" · "present_mood" — 앞에 붙인 "지금"을 떼면 정해 둔 칸 이름이다
+    const bare = s.replace(/^(?:current|present|now)_/, '');
+    return SLOT_ALIASES[bare] || (STANDARD_SLOTS.has(bare) ? bare : s);
 }
+/** 사서에게 쓰라고 일러 둔 칸 (과 장면 칸). 이 밖의 이름은 사서가 그때그때 지어낸 칸이다 */
+/** 기록에 이만큼 안 나온 것은 한참 전 일로 본다 · 지어낸 칸은 사람마다 이만큼만 살려 둔다 */
+const AWAY_TURNS = 40, LOOSE_SLOT_KEEP = 8;
+const STANDARD_SLOTS = new Set(['location', 'whereabouts', 'outfit', 'condition', 'injury', 'mood', 'holding', 'activity', 'goal', 'expression',
+    'present', 'date', 'time', 'time_of_day', 'weather', 'relationship', 'appearance']);
 
 /* 장면이 바뀌면 무효가 되는 휘발성 슬롯 — 주입 시 낡은 값은 걸러낸다 */
 const VOLATILE_SLOTS = new Set(['mood', 'outfit', 'holding', 'activity', 'expression', 'condition']);
@@ -10598,7 +10663,6 @@ async function buildPacketSections(query, supervisorPlan) {
     for (const st of store.entityStates) seeAt(canonEntityName(store, st.entity), st.turnIndex);
     for (const b of (store.bonds || [])) if (!b.disabled && bondNow(b)) { seeAt(b.from, bondNow(b).turn); seeAt(b.to, bondNow(b).turn); }
     const lastTurnOf = (c) => Math.max(c.updatedTurn || 0, lastSeen.get(entityKey(c.name)) || 0);
-    const AWAY_TURNS = 40;
     const leads = new Set([name1, name2].map(entityKey).filter(Boolean));
     const longAway = (c) => !c.locked && !c.pinned && !leads.has(entityKey(c.name)) && !(c.aliases || []).some(a => leads.has(entityKey(a))) && (store.turnCounter || 0) - lastTurnOf(c) > AWAY_TURNS;
     const characters = store.characters
@@ -14147,7 +14211,7 @@ function renderSummariesPanel() {
     $('#memoria_story_hero').html(heroHtml({
         place: bar?.place || scene.location || '',
         when: bar?.when || joinWhen([scene.date, scene.time]),
-        present: String(scene.present || '').split(/[,，、]/).map(x => x.trim()).filter(Boolean),
+        present: splitPresent(scene.present),
         tiles: [
             { value: store.turns.length, label: '턴' },
             { value: days >= 1 ? `${Math.floor(days + 1e-6) + 1}일째` : days >= 1 / 24 ? koDuration(days) : '—', label: '이야기 속' },
