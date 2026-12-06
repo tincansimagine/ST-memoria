@@ -638,17 +638,48 @@ function buildProfileReference(lean = false, full = false) {
     return parts.join('\n\n');
 }
 
-/** 현재 활성 월드인포(로어북) 요지 — 개수·길이 제한 */
-async function buildWorldInfoReference(lean = false) {
+/** 로어북 항목의 열쇠가 이 글에 나오는가 — "/…/i" 꼴은 정규식으로, 나머지는 대소문자 없이 그대로 찾는다 */
+function wiKeyHits(keys, hay) {
+    let hits = 0;
+    for (const raw of keys) {
+        const k = String(raw ?? '').trim();
+        if (k.length < 2) continue; // 한 글자 열쇠는 아무 글에나 걸린다
+        const rx = /^\/(.+)\/([a-z]*)$/i.exec(k);
+        // 로마자 열쇠는 낱말 단위로 (Ann ≠ announce)
+        try { if (rx ? new RegExp(rx[1], rx[2].replace(/[gy]/g, '')).test(hay) : (/^[a-z0-9][a-z0-9 '\-]*$/i.test(k) ? new RegExp(`(?<![a-z0-9])${k.toLowerCase().replace(/[-]/g, '\\-')}(?![a-z0-9])`).test(hay) : hay.includes(k.toLowerCase()))) hits++; } catch { /* 깨진 정규식 */ }
+    }
+    return hits;
+}
+
+/**
+ * 로어북 참고 — 앞에서부터 몇 개를 잘라 보내지 않고, 이번 글에 열쇠가 나온 항목 · 상시 항목을 골라 싣는다.
+ * 수백 개짜리 로어북에서 앞 스무 개만 가던 탓에 지금 장면의 인물 · 장소 항목이 빠지곤 했다.
+ * full: 바탕을 처음 적을 때 (넉넉히) / lean: 요약 · 바탕이 선 뒤 (짧게)
+ */
+const WI_ROOM = { full: { each: 3000, total: 24000 }, mid: { each: 1500, total: 10000 }, lean: { each: 800, total: 4000 } };
+async function buildWorldInfoReference(lean = false, { full = false, hay = '' } = {}) {
     try {
-        const entries = await getSortedEntries();
-        const usable = (entries || []).filter(e => e?.content && !e.disable).slice(0, lean ? 10 : 20); // 인물의 바탕이 선 뒤(lean)에는 절반만 — 매 기록 호출에 6천 자씩 붙지 않게
-        if (!usable.length) return '';
-        const lines = usable.map(e => {
-            const keys = Array.isArray(e.key) ? e.key.join(', ') : (e.key || '');
-            return `- ${keys ? `(${cleanStr(fillMacros(keys), 80)}) ` : ''}${cleanStr(fillMacros(e.content), lean ? 200 : 300)}`;
-        });
-        return `[World Info / Lorebook]\n${lines.join('\n')}`;
+        const entries = (await getSortedEntries() || []).filter(e => e?.content && !e.disable);
+        if (!entries.length) return '';
+        const room = WI_ROOM[full ? 'full' : lean ? 'lean' : 'mid'];
+        const text = String(hay || '').toLowerCase();
+        const keysOf = (e) => [...(Array.isArray(e.key) ? e.key : [e.key]), ...(Array.isArray(e.keysecondary) ? e.keysecondary : [])].filter(Boolean);
+        const scored = entries.map((e, i) => ({ e, i, hits: text ? wiKeyHits(keysOf(e).map(k => fillMacros(String(k))), text) : 0 }));
+        const constant = scored.filter(x => x.e.constant);
+        const matched = scored.filter(x => !x.e.constant && x.hits).sort((a, b) => b.hits - a.hits || a.i - b.i);
+        // 열쇠가 하나도 안 걸리면(글이 없는 호출 · 열쇠 없는 로어북) 예전처럼 앞쪽 항목을 짧게
+        const rest = matched.length || constant.length ? [] : scored.slice(0, lean ? 10 : 20);
+        const lines = [];
+        let left = room.total;
+        for (const x of [...matched, ...constant, ...rest]) {
+            if (left < 150) break;
+            const keys = keysOf(x.e).join(', ');
+            const each = Math.min(left, rest.length ? (lean ? 200 : 300) : room.each);
+            const line = `- ${keys ? `(${cleanStr(fillMacros(keys), 80)}) ` : ''}${fitProfile(fillMacros(x.e.content), each)}`;
+            lines.push(line);
+            left -= line.length;
+        }
+        return lines.length ? `[World Info / Lorebook]\n${lines.join('\n')}` : '';
     } catch (e) {
         console.debug(`[${MODULE_NAME}] 월드인포 로드 실패`, e);
         return '';
@@ -656,7 +687,7 @@ async function buildWorldInfoReference(lean = false) {
 }
 
 /** 사서·요약 호출에 붙일 배경 참고 블록 (설정에 따라) */
-async function buildReferenceBlock({ lean = false, full = false } = {}) {
+async function buildReferenceBlock({ lean = false, full = false, hay = '' } = {}) {
     const settings = getSettings();
     const parts = [];
     if (settings.refProfile) {
@@ -665,7 +696,7 @@ async function buildReferenceBlock({ lean = false, full = false } = {}) {
         if (p) parts.push(p);
     }
     if (settings.refWorldInfo) {
-        const w = await buildWorldInfoReference(lean);
+        const w = await buildWorldInfoReference(lean, { full, hay });
         if (w) parts.push(w);
     }
     return parts.length
@@ -5952,7 +5983,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
         && leadReady(name1) && (hostCardOf(store) || leadReady(name2)) && !store.characters.some(c => c.reread && !c.disabled && !c.locked);
     // 카드 전문은 처음 열 턴 · 「다시 쓰기」 중에만 — 바탕이 끝내 안 서는 채팅에서 매 호출 수만 자를 계속 붙이지 않게 (그 뒤로는 줄인 본문)
     const fullCard = !coreSettled && ((store.turnCounter || 0) < 10 || store.characters.some(c => c.reread && !c.disabled && !c.locked));
-    const refBlock = await buildReferenceBlock({ lean: coreSettled, full: fullCard });
+    const refBlock = await buildReferenceBlock({ lean: coreSettled, full: fullCard, hay: hayLower });
     const userPrompt = [
         refBlock,
         pledgeLines.length ? `Open pledges on file:\n${pledgeLines.join('\n')}\n` : '',
@@ -6779,7 +6810,7 @@ async function weaveSpan(store, fromTurn, toTurn) {
         .sort((a, b) => a.turnIndex - b.turnIndex)
         .map(t => `[${digestTag(t)}] ${t.summary}`);
     if (!parts.length) return null;
-    const refBlock = await buildReferenceBlock({ lean: true });
+    const refBlock = await buildReferenceBlock({ lean: true, hay: parts.join('\n') });
     const userPrompt = [refBlock, previousSummariesForContext(store, fromTurn), `Turn digests to weave:\n${parts.join('\n')}`].filter(Boolean).join('\n');
     const reply = await callAuxLLM(`${getSettings().prompts.chunk}\n\n${languageDirective()}`, userPrompt + languageTail(), { task: 'summary', maxTokens: auxTokens(4000) });
     const text = fitSummary(sanitizeRecordOutput(splitClosedLine(reply).text), 2000);
@@ -7548,7 +7579,7 @@ async function summarizeChunks(store, { flushAll = false, onProgress = null, sho
             : '';
         try {
             if (!pinned) pinned = away() ? { ref: '', tail: languageTail(), dir: languageDirective(), chunk: settings.prompts.chunk }
-                : { ref: await buildReferenceBlock({ lean: true }), tail: languageTail(), dir: languageDirective(), chunk: settings.prompts.chunk };
+                : { ref: await buildReferenceBlock({ lean: true, hay: parts.join('\n') }), tail: languageTail(), dir: languageDirective(), chunk: settings.prompts.chunk };
             const refBlock = pinned.ref;
             const userPrompt = [refBlock, previousSummariesForContext(store), threadBlock, staleBlock, keyFactsBlock(store, fromTurn, toTurn, parts.join(' ')), `Turn digests to weave:\n${parts.join('\n')}`]
                 .filter(Boolean).join('\n') + pinned.tail;
