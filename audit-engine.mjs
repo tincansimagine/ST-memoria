@@ -165,6 +165,7 @@ function dayAtTurns(store) {
     let total = 0, ever = false;
     for (const t of [...(store.turns || [])].sort((a, b) => a.turnIndex - b.turnIndex)) {
         if (t.elapsedDays) ever = true;
+        if (t.rewind) total = 0; // 이야기가 과거로 되돌아간 턴 — 날을 다시 센다
         out.set(t.turnIndex, ever ? Math.floor(total + 1e-6) + 1 : 0);
         total += t.elapsedDays || 0;
     }

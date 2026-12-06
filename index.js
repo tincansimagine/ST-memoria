@@ -11449,7 +11449,8 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
     if (miles.length) {
         stable.push('## Turning Points (chronological, oldest first)');
         for (const m of miles) {
-            const mAgo = !stableMode && parts.storyAges?.prior?.has(m.turnIndex) ? ' (earlier timeline)' : !stableMode && (parts.storyAges?.get(m.turnIndex) ?? 0) >= 1 ? ` (~${humanizeStoryDays(parts.storyAges.get(m.turnIndex))} ago in-story)` : '';
+            // 「지난 시간선」은 턴이 지나도 안 바뀐다 — 고정 장부에도 싣는다 (되돌아간 턴이 바뀌면 고정 장부 열쇠가 바뀌어 새로 뜬다)
+            const mAgo = parts.storyAges?.prior?.has(m.turnIndex) ? ' (earlier timeline)' : !stableMode && (parts.storyAges?.get(m.turnIndex) ?? 0) >= 1 ? ` (~${humanizeStoryDays(parts.storyAges.get(m.turnIndex))} ago in-story)` : '';
             // 가려 둔 일은 누가 아는 일인지 밝힌다 — 그 밖의 인물은 모르는 채로 움직여야 한다
             const veil = m.veil?.length ? ` [not common knowledge — only ${m.veil.join(', ')} know${m.veil.length === 1 ? 's' : ''} of this]` : '';
             entry('Turning Points', m.id || m.title, `- ${m.title}${m.summary ? ` — ${m.summary}` : ''}${veil}${mAgo}`);
@@ -11479,7 +11480,9 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
             const body = si === sums.length - 1 && !s.recalled ? base : { ...base, text: stripOpenLines(base.text) }; // 떠올린 옛 챕터의 "안 풀린 것"은 그때 일이다
             // 그 대목이 이야기 며칠째의 일인지 — 절대값이라 턴이 지나도 바뀌지 않는다 (고정 장부의 캐시를 깨지 않는다)
             const dA = s.carried ? null : parts.storyAges?.dayOf?.get(s.fromTurn), dB = s.carried ? null : parts.storyAges?.dayOf?.get(s.toTurn);
-            const span = !s.carried && parts.storyAges?.prior?.has(s.toTurn) ? ' · earlier timeline' : (parts.storyTotalDays || 0) >= 1 && dA && dB ? ` · story day${dA === dB ? ` ${dA}` : `s ${dA}–${dB}`}` : '';
+            const span = !s.carried && parts.storyAges?.prior?.has(s.toTurn) ? ' · earlier timeline'
+                : !s.carried && parts.storyAges?.prior?.has(s.fromTurn) ? ` · crosses the time rewind${dB ? ` (to story day ${dB})` : ''}`
+                : (parts.storyTotalDays || 0) >= 1 && dA && dB ? ` · story day${dA === dB ? ` ${dA}` : `s ${dA}–${dB}`}` : '';
             // 앞 요약의 범위 안에 든 구간 (풀지 못한 겹침) — 차례로 읽으면 뒤의 일처럼 보이니 그 안쪽 일임을 밝힌다
             const inside = !s.carried && !s.recalled && sums.some(o => o !== s && !o.carried && !o.recalled && o.fromTurn < s.fromTurn && o.toTurn > s.toTurn)
                 ? ' · happened within the span of an entry above, not after it' : '';
@@ -11898,7 +11901,7 @@ async function composeSplitPacket(parts, opts, level) {
     // 머리말 문구가 달라지는 조건이 바뀌면 얼려 둔 장부도 낡은 것이다
     // 꺼 둔 갈래 · 카드에 있는 인물 빼기 · 예산 · 날이 바뀌었는지 · 아는 사람이 갈리는지도 — 바꾼 설정이 얼린 장부에 스물네 턴 묻히지 않게
     const key = [effectivePerspective(), settings.styleGuard !== false, settings.authorizeCharPrivate, getStringHash(String(settings.bannedPhrases || '')), settings.recallVoice || '', settings.storyPace || '',
-        getStringHash(JSON.stringify(settings.ledgerOff || null)), !!settings.skipCardPeople, settings.addressTerms !== false, settings.tokenBudget || 0, settings.storyClock !== false, (parts.storyTotalDays || 0) >= 1, (parts.storyAges?.prior?.size || 0) > 0, storeHasAsymmetry(getStore())].join('|');
+        getStringHash(JSON.stringify(settings.ledgerOff || null)), !!settings.skipCardPeople, settings.addressTerms !== false, settings.tokenBudget || 0, settings.storyClock !== false, (parts.storyTotalDays || 0) >= 1, timelineStart(getStore()), storeHasAsymmetry(getStore())].join('|');
     if (!stableFreeze && freezeRestorable) {
         const kept = getStore().frozenLedger;
         if (kept?.text && kept.key === key && Array.isArray(kept.entries)) stableFreeze = { chatId, key: kept.key, level: kept.level || 0, opts: kept.opts || {}, turn: kept.turn || 0, entries: kept.entries, text: kept.text, tokens: await getTokenCountAsync(kept.text) };

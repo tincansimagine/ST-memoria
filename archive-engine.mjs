@@ -458,8 +458,8 @@ export function pastStateFilter(states, turns) {
     const low = (v) => String(v || '').toLowerCase();
     const VOLATILE = new Set(['mood', 'outfit', 'holding', 'activity', 'expression', 'condition']);
     const byIndex = [...(turns || [])].sort((a, b) => (a.turnIndex || 0) - (b.turnIndex || 0));
-    let acc = 0; const dayOf = new Map();
-    for (const t of byIndex) { acc += Number(t.elapsedDays) || 0; dayOf.set(t.turnIndex, Math.floor(acc + 1e-6) + 1); }
+    let acc = 0, lineFrom = 0; const dayOf = new Map();
+    for (const t of byIndex) { if (t.rewind) { acc = 0; lineFrom = t.turnIndex || 0; } acc += Number(t.elapsedDays) || 0; dayOf.set(t.turnIndex, Math.floor(acc + 1e-6) + 1); }
     const today = Math.floor(acc + 1e-6) + 1;
     // 장부와 같은 기준: 사람의 상태는 장소·날짜가 바뀔 때만 지난 것이 되고, 장면 분위기는 시간대만 바뀌어도 내려간다
     let moved = 0, clock = 0;
@@ -472,7 +472,7 @@ export function pastStateFilter(states, turns) {
     return (st) => {
         if (st.claim === 'belief') return false;
         if (st.expired != null) return true;
-        const slot = low(st.slot), at = st.turnIndex || 0, earlierDay = (dayOf.get(at) ?? today) < today;
+        const slot = low(st.slot), at = st.turnIndex || 0, earlierDay = at < lineFrom || (dayOf.get(at) ?? today) < today; // 되돌아가기 전 시간선의 것은 지난 날의 것
         if (low(st.entity) === 'scene') return slot === 'mood' && at < Math.max(moved, clock);
         if (!VOLATILE.has(slot)) return false;
         return slot === 'outfit' ? earlierDay : (at < moved || earlierDay);
@@ -491,7 +491,9 @@ export function buildStoryBibleMarkdown(store, { title = '', exportedAt = '', sp
     const meta = [];
     if (exportedAt) meta.push(`내보낸 시각: ${exportedAt}`);
     if (Number.isFinite(s.turnCounter)) meta.push(`기록된 턴: ${s.turnCounter}`);
-    const totalDays = (s.turns || []).reduce((a, t) => a + (Number(t?.elapsedDays) || 0), 0);
+    // 과거로 되돌아간 이야기(회귀 · 시간 되감기)는 마지막으로 되돌아간 턴부터 센다
+    const lineFrom = (s.turns || []).reduce((m, t) => (t?.rewind && t.turnIndex > m ? t.turnIndex : m), 0);
+    const totalDays = (s.turns || []).reduce((a, t) => a + ((t?.turnIndex ?? 0) >= lineFrom ? (Number(t?.elapsedDays) || 0) : 0), 0);
     if (totalDays >= 1) meta.push(`작중 경과: 약 ${Math.round(totalDays)}일`);
     const latestNow = [...(s.turns || [])].sort((a, b) => (b.turnIndex || 0) - (a.turnIndex || 0)).find(t => t?.nowNote)?.nowNote;
     if (latestNow) meta.push(`현재 시점: ${alignNowDay(latestNow, Math.floor(totalDays + 1e-6) + 1)}`);
