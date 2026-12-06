@@ -1105,7 +1105,7 @@ async function checkReply(mesId) {
     const archive = renderPacket({ ...parts, voices: [], banned: [], banTell: false, driftNotes: [] }, { excerptLimit: 4 })
         .split('\n').filter(l => l !== PACKET_HEADER && l !== PACKET_FOOTER).slice(packetGuidance(parts).length).join('\n');
     const context = `${hostNoteOf(store)}<archive>\n${archive}\n</archive>\n\n<recent_messages>\n${recent.join('\n\n')}\n</recent_messages>`;
-    const userPrompt = `${context}\n\n<new_reply number="#${mesId}" by="${mes.name || name2 || 'Character'}">\n${reply.slice(0, 8000)}\n</new_reply>`;
+    const userPrompt = `${context}\n\n<new_reply number="#${mesId}" by="${mes.name || name2 || 'Character'}">\n${reply.slice(0, roomFor(reply, REC_ROOM.reply))}\n</new_reply>`;
     updateStatusUI('연속성 검사 중…');
     let result = null;
     try {
@@ -3719,6 +3719,8 @@ const MANUAL_TEXT_MAX = 2000;
  * 글자 수 상한을 글의 문자에 맞춘다 — 라틴 · 키릴 문자 글은 같은 뜻에 글자가 두 배쯤 든다 (토큰은 오히려 적다).
  * 한글 기준 상한을 그대로 대면 영어 기록이 죄다 단어 중간에서 잘린다 (묶음 요약이 2000자에서 끊겨 끝의 OPEN 줄까지 잃었다). 이름 · 꼬리표 같은 짧은 칸(100자 미만)은 그대로
  */
+/** 사서가 읽는 원문 상한 (글자 · 한글 기준, 영어는 roomFor가 1.8배) — 한 번에 9천 토큰씩 쓰는 장문 답도 끝까지 읽게. 이 글이 기록의 대상이라 잘리면 장면 끝의 일이 빠진다 */
+const REC_ROOM = { user: 12000, reply: 30000, batchUser: 8000, batchReply: 20000 };
 function roomFor(t, max) {
     if (!(max >= 100) || max === Infinity) return max;
     const head = t.slice(0, 1200);
@@ -5997,10 +5999,10 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
         cutLast ? 'One reply in this exchange stops abruptly at the mark "[the reply was cut off here]" — it was interrupted before it finished. File only what the text fully shows up to that point: never complete the broken last sentence, never guess how the moment ended, and never file as done something the cut-off ending only began.\n' : '',
         ...(batch
             ? [`The run of ${units.length} consecutive exchanges to shelve, oldest first:`,
-                ...units.map((u, i) => `<exchange n="${i + 1}">\n<user name="${u.userLabel}">\n${u.userText.slice(0, roomFor(u.userText, 3000))}\n</user>\n<assistant name="${u.charLabel}">\n${u.text.slice(0, roomFor(u.text, 6000))}${cutLast && u === lastUnit ? CUT_MARK : ''}\n</assistant>\n</exchange>`)]
+                ...units.map((u, i) => `<exchange n="${i + 1}">\n<user name="${u.userLabel}">\n${u.userText.slice(0, roomFor(u.userText, REC_ROOM.batchUser))}\n</user>\n<assistant name="${u.charLabel}">\n${u.text.slice(0, roomFor(u.text, REC_ROOM.batchReply))}${cutLast && u === lastUnit ? CUT_MARK : ''}\n</assistant>\n</exchange>`)]
             : ['The exchange to shelve:',
-                `<user name="${userLabel}">\n${userText.slice(0, roomFor(userText, 4000))}\n</user>`,
-                `<assistant name="${charLabel}">\n${assistantText.slice(0, roomFor(assistantText, 6000))}${cutLast ? CUT_MARK : ''}\n</assistant>`]),
+                `<user name="${userLabel}">\n${userText.slice(0, roomFor(userText, REC_ROOM.user))}\n</user>`,
+                `<assistant name="${charLabel}">\n${assistantText.slice(0, roomFor(assistantText, REC_ROOM.reply))}${cutLast ? CUT_MARK : ''}\n</assistant>`]),
         // 긴 원문을 읽고 나면 출력 언어 지시가 흐려진다 — 맨 끝에서 한 번 더 짚는다 (자동일 때는 생략)
         languageTail().trimStart(),
     ].filter(Boolean).join('\n');
@@ -12636,7 +12638,7 @@ async function bulkIndexChat({ from = 0, to = Infinity, includeHidden = false } 
         const size = recordBatchSize();
         const calls = Math.ceil(targets.length / size);
         const fixed = roughTokens(settings.prompts.archivist) + 600; // 지시문 + 참고 자료(어림)
-        const body = targets.reduce((a, i) => a + roughTokens(visibleProse(chat[i]?.mes).slice(0, 6000)) + roughTokens(visibleProse(findPrecedingUserMessage(i)?.mes).slice(0, 3000)), 0);
+        const body = targets.reduce((a, i) => a + roughTokens(visibleProse(chat[i]?.mes).slice(0, REC_ROOM.batchReply)) + roughTokens(visibleProse(findPrecedingUserMessage(i)?.mes).slice(0, REC_ROOM.batchUser)), 0);
         const sums = Math.floor(targets.length / Math.max(3, settings.chunkTurns));
         const note = `색인 ${targets.length}턴 — 사서 호출 약 ${calls}회${sums ? ` + 요약 약 ${sums}회` : ''}, 읽을 양 약 ${koCount(calls * fixed + body)}토큰 (어림)`;
         logActivity('record', note);
