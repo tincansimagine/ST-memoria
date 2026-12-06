@@ -135,10 +135,10 @@ THE SIX SHELVES
 4. pledges — promises the story must keep: a thread that must stay open (keep_unresolved, loose_end), a secret that must not leak (keep_secret — say in the summary exactly who knows it), knowledge a character must not have yet (knowledge_gap), a consent line (consent), a hard limit of the world (world_limit), or a setup waiting for its payoff (foreshadow). A foreshadow is something the story has planted and may pay off later: an omen or hint, a detail left pointedly unexplained, an object or skill placed in someone's hands, a threat made and not yet carried out. An ordinary plan or errand is not a foreshadow, and neither is anything this same exchange already resolves. Most exchanges plant nothing.
 5. cast — the people of this story. The two leads — the player's character and the story's main character — belong here first: the archive starts empty, so nobody is "already known". Open a lead's card at their first clear characterization and keep it current as their role or voice evolves. Every other named character gets a card at their first real characterization, or when their role or occupation meaningfully changes. Only throwaway NPCs never get a card. Unknown fields stay null. Identity is precise: two people who share a name, title, or trade are still two people — and one person spelled two ways (nickname, romanization, translation) is still one. Reuse the exact name already on file. A pivotal character the story deliberately leaves unnamed may still get a card: use a short stable handle as the name (the SAME words every time, e.g. "the scarred courier") and set "provisional":true. When the story finally names them, file the card under the real name with "aka":["the scarred courier"] so the old records fold in. The fields that say who someone IS:
    - "appearance" — only what is ALWAYS true of how they look: build, face, hair, eyes, lasting marks, a fixed way of dressing. One short line. Leave out a prop or accessory the scene happened to mention (glasses, a hat, a ring), what they are wearing today, and anything that holds only sometimes ("wears glasses at home", "ties her hair up when working"). Clothes of the moment go in the "outfit" status; a passing detail goes nowhere.
-   - "core" — the person underneath, written ONCE: three to six short clauses on temperament, what they value, their flaw, how they treat the other lead, and what they would never do. When the story or the reference makes their gender plain, open with it in one word ("woman; …") so later scenes never flip how they are referred to. Draw it from the reference material about the character when it is given, plus what the story has plainly shown. No plot. Supply it only for a new card or one the cast list marks [no core yet]; for everyone else use null — a core already on file is never rewritten.
+   - "core" — the person underneath, written ONCE: three to six short clauses on temperament, what they value, their flaw, how they treat the other lead, and what they would never do. When the story or the reference makes their gender plain, open with it in one word ("woman; …") so later scenes never flip how they are referred to. Draw it from the reference material about the character when it is given, plus what the story has plainly shown. For the player's character the [Player persona] reference outranks the story: build their core from it, and never from lines or actions the storyteller wrote for them. No plot. Supply it only for a new card or one the cast list marks [no core yet]; for everyone else use null — a core already on file is never rewritten.
    - "voice" — HOW they usually speak, whatever the scene, as a compact pattern: politeness level and typical sentence endings, first-person word, how plain or formal their wording runs. Leave out pet phrases and verbal tics — a storyteller shown one puts it in every line — and leave out how they sounded in one scene (breathless, shouting, whispering, begging). A pattern only, never sample lines.
    - "line" — ONE line this character actually spoke in THIS exchange, copied character for character in its original language, under about 120 characters. Pick the line that sounds most like them — manner, not plot exposition. Null when they did not speak or nothing was characteristic. Never for the player's character.
-   - "traits" — standing temperament in three to five plain words, given ONCE: for a card you are opening now, or one the cast list marks [no traits yet]. For everyone else use [] — a person is not described again each exchange, and a mood, one outburst, or a reaction to this particular scene is not a trait. How someone changes, or a side of them the story newly brings out, goes in "growth".
+   - "traits" — standing temperament in three to five plain words, given ONCE: for a card you are opening now, or one the cast list marks [no traits yet]. For the player's character take them from the [Player persona] reference first. For everyone else use [] — a person is not described again each exchange, and a mood, one outburst, or a reaction to this particular scene is not a trait. How someone changes, or a side of them the story newly brings out, goes in "growth".
    - "growth" — only when this exchange shows a LASTING change in how they act toward someone or how they speak, or brings out a side of them that is clearly more than this scene's mood: one clause stating the concrete change and its cause ("since the rooftop confession, no longer deflects Mina's questions with jokes"). A change may come slowly, over many scenes, without one turning point. A gesture or phrase they merely repeat is not growth. When the cast list shows [last change: …] for them and this is that same change gone further, begin the clause with "=" — it then takes that line's place instead of standing beside it. Null otherwise; most exchanges change no one.
    - "relationships" — fixed ties to other named characters that do not move with the mood of a scene: kinship, rank, history ([{"target":"Aria","relation":"childhood friend"}]). How they currently FEEL about each other belongs on shelf 6.
 6. bonds — where one person stands toward another, one direction per entry ("from" → "to"). File a bond ONLY when this exchange first establishes it or actually moves it; warmth, teasing, or bickering that sits inside the stage already on file moves nothing and files nothing. "stage" names where it stands in a few plain words, sized to what was shown and no larger ("wary allies", "reluctant trust", "openly courting", "estranged, still protective"). "basis" is the concrete on-screen act or line that shows it. "calls" is what "from" calls "to" and at what speech level, when the text shows it (name, nickname, title, honorific; formal or casual), else null. "unsaid" is something "from" is visibly holding back from "to" — only when the text shows the holding back — else null. A bond moves one step at a time: never leap from strangers to devotion because one scene was tender. The two directions are separate people's hearts; file each side only when that side was shown.
@@ -562,6 +562,46 @@ function archivistTrackingDirective() {
  * ============================================================ */
 
 /** 캐릭터 카드·페르소나 요지 */
+/** 성격 · 말투를 적은 칸의 머리 — 카드가 길어 다 못 실을 때 먼저 싣는다 */
+const PROFILE_FIRST_RX = /personality|character(?:istic)?s?\b|traits?|temperament|speech|speaking|voice|tone|manner|habits?|quirks?|mannerism|dialogue|성격|성향|말투|말버릇|어투|화법|말씨|특징|특성|태도|버릇|습관|性格|口調|口癖|話し方|語氣|语气|说话|說話|个性|個性/i;
+/** 머리 줄로 보이는 줄 — "## 성격", "[Personality]", "【말투】", "Speech:", "■ 성격" */
+const PROFILE_HEAD_RX = /^\s*(?:#{1,6}\s+\S|[\[【<《〈「『■□◆◇●○▶►※•★☆]|[^\s:：]{1,24}(?:\s[^\s:：]{1,24}){0,2}\s*[:：])/;
+
+/**
+ * 카드 · 페르소나 글을 상한에 맞춘다. 넘치면 앞에서 자르지 않고 칸(머리 줄로 나뉜 덩어리)을 골라 싣는다 —
+ * 성격 · 말투 칸을 먼저, 남는 자리에 나머지를 원래 차례대로. 바탕(core) · 말투(voice) · 특성을 쓰는 근거가 뒤쪽 칸에 있는 시트가 많다
+ */
+function fitProfile(text, max) {
+    const flat = String(text ?? '').replace(/\s+/g, ' ').trim();
+    const room = roomFor(flat, max);
+    if (flat.length <= room) return flat;
+    const blocks = [];
+    // 줄바꿈 없이 한 줄로 이어 쓴 시트는 [칸] · 【칸】 · "## 칸" 앞에서 끊어 본다
+    const lines = String(text).split(/\r?\n/);
+    const rows = lines.filter(l => l.trim()).length > 1 ? lines : String(text).split(/(?=\[[^\]\n]{1,30}\])|(?=【)|(?=#{1,6}\s)/);
+    for (const line of rows) {
+        if (!line.trim()) continue;
+        if (!blocks.length || PROFILE_HEAD_RX.test(line)) blocks.push({ head: line.trim(), text: line.trim() });
+        else blocks[blocks.length - 1].text += ' ' + line.trim();
+    }
+    if (blocks.length < 2) return cutWhole(flat, room);
+    blocks.forEach((b, i) => { b.i = i; b.text = b.text.replace(/\s+/g, ' '); b.first = PROFILE_FIRST_RX.test(b.head.slice(0, 40)); });
+    const order = [...blocks.filter(b => b.first), ...blocks.filter(b => !b.first)];
+    const picked = [];
+    let left = room;
+    let rest = order.filter(b => !b.first).length;
+    for (const b of order) {
+        if (left < 80) break;
+        // 나머지 칸은 남은 자리를 고루 나눠 갖는다 (긴 배경 한 칸이 다른 칸을 다 밀어내지 않게)
+        const cap = b.first ? left : Math.min(left, Math.max(200, Math.round(left / rest--)));
+        const t = b.text.length <= cap ? b.text : cutWhole(b.text, cap) + '…';
+        picked.push({ i: b.i, t });
+        left -= t.length + 3;
+    }
+    picked.sort((a, b) => a.i - b.i);
+    return picked.map((x, k) => (k && x.i !== picked[k - 1].i + 1 ? '… ' : '') + x.t).join(' / ');
+}
+
 function buildProfileReference(lean = false) {
     const parts = [];
     try {
@@ -570,8 +610,8 @@ function buildProfileReference(lean = false) {
         if (ch) {
             const bits = [];
             if (ch.name) bits.push(`Name: ${ch.name}`);
-            if (ch.description && !lean) bits.push(`About: ${cleanStr(fillMacros(ch.description), 800)}`);
-            if (ch.personality && !lean) bits.push(`Personality: ${cleanStr(fillMacros(ch.personality), 400)}`);
+            if (ch.description && !lean) bits.push(`About: ${fitProfile(fillMacros(ch.description), 2400)}`);
+            if (ch.personality && !lean) bits.push(`Personality: ${fitProfile(fillMacros(ch.personality), 1000)}`);
             if (bits.length) parts.push(`[Main character card]\n${bits.join('\n')}`);
         }
     } catch { /* ignore */ }
@@ -580,7 +620,7 @@ function buildProfileReference(lean = false) {
         if (name1 || persona) {
             const bits = [];
             if (name1) bits.push(`Name: ${name1}`);
-            if (persona && !lean) bits.push(`About: ${cleanStr(fillMacros(persona), 600)}`);
+            if (persona && !lean) bits.push(`About: ${fitProfile(fillMacros(persona), 1600)}`);
             parts.push(`[Player persona]\n${bits.join('\n')}`);
         }
     } catch { /* ignore */ }
@@ -618,7 +658,7 @@ async function buildReferenceBlock({ lean = false } = {}) {
         if (w) parts.push(w);
     }
     return parts.length
-        ? `Background reference (context only — never archive or summarize from this):\n${parts.join('\n\n')}\n`
+        ? `Background reference (context only — never file events, memories or summaries from it; it IS the first source for who these people are when writing a card's core, voice and traits):\n${parts.join('\n\n')}\n`
         : '';
 }
 
@@ -655,6 +695,8 @@ function getStore() {
     if ((s.bondRev || 0) < 1) { for (const b of s.bonds) compactBondLog(b); s.bondRev = 1; }
     // v2.31.50: 옛 턴을 나중에 기록해 뒤집힌 관계선 · 턴 차례를 한 번 바로잡는다
     if (s.bondRev < 3) { for (const b of s.bonds) untangleBondLog(b); if (Array.isArray(s.turns)) s.turns.sort((a, b) => (a.turnIndex || 0) - (b.turnIndex || 0)); s.bondRev = 3; }
+    // v2.31.57: 무리를 옮긴 갈래(경계 → 그 밖)를 적어 둔 관계선에도 한 번 맞춘다
+    if (s.bondRev < 4) { for (const b of s.bonds) if (Array.isArray(b.types)) b.types = b.types.map(t => (t && !t.custom && Ties.GROUP_OF[t.type] && t.group !== Ties.GROUP_OF[t.type] ? { ...t, group: Ties.GROUP_OF[t.type] } : t)); s.bondRev = 4; }
     // v2.31.53: 연대기 사이에 끼어 묶음 칸에 눌러앉은 요약을 연대기 칸으로 (호출 없음 · 한 번)
     if ((s.sumRev || 0) < 1 && Array.isArray(s.chunkSummaries) && Array.isArray(s.arcSummaries) && Array.isArray(s.turns)) {
         try {
@@ -4580,7 +4622,7 @@ function removeDerivedForTurn(store, turnIndex) {
         for (const c of store.characters) {
             if (Array.isArray(c.lines)) c.lines = c.lines.filter(l => l.pinned || l.turn !== turnIndex);
             if (Array.isArray(c.growth)) c.growth = c.growth.map(g => g.turn !== turnIndex ? g : (g.was || null)).filter(Boolean);
-            if (c.core && c.coreTurn === turnIndex && !c.locked) { c.core = null; c.coreTurn = null; }
+            if (c.core && c.coreTurn === turnIndex && !c.locked) { c.core = null; c.coreTurn = null; if (c.redo) c.reread = true; }
         }
     }
     // 관계선: 이 턴에 적힌 단계만 걷어낸다 — 그 앞 단계가 다시 현재가 되고, 남는 단계가 없으면 줄 자체가 사라진다
@@ -4973,7 +5015,7 @@ function upsertCharacter(store, c, turnIndex) {
     if (!existing.locked) {
         // 바탕은 한 번 적히면 사서가 다시 쓰지 못한다 — 장면 하나가 사람을 새로 규정하지 못하게.
         // 바꾸는 길은 사용자의 직접 수정뿐이고, 달라진 점은 growth에 원인과 함께 따로 쌓인다.
-        if (c.core && !existing.core) { existing.core = c.core; existing.coreTurn = turnIndex; }
+        if (c.core && !existing.core) { existing.core = c.core; existing.coreTurn = turnIndex; delete existing.reread; }
         if (c.growth) {
             const notes = Array.isArray(existing.growth) ? existing.growth : (existing.growth = []);
             // "=" 로 시작하면 마지막 줄과 같은 변화가 더 나아간 것 — 옆에 쌓지 않고 그 줄을 갈아 끼운다 (되감으면 옛 줄로 돌아간다)
@@ -5203,7 +5245,7 @@ function formatBondLine(b, { path = true } = {}) {
     const earlier = [];
     for (const e of b.log.slice(0, -1)) if (e.stage !== now.stage && earlier[earlier.length - 1] !== e.stage) earlier.push(e.stage);
     const trail = path && earlier.length ? ` | path: ${earlier.slice(-2).join(' → ')} → now` : '';
-    const r = Ties.tieOf(b), read = [tieTypesText(r.types), r.word ? `"${r.word}"` : ''].filter(Boolean).join(', '); // 인연 읽기 (갈래 · 한마디)
+    const r = Ties.tieOf(b), read = [tieNamesText(r.types), r.word ? `"${r.word}"` : ''].filter(Boolean).join(', '); // 인연 읽기 (갈래 · 한마디)
     return `- ${b.from} → ${b.to}${read ? ` [${read}]` : ''}: ${bits.join(' | ')}${trail}`;
 }
 
@@ -5267,6 +5309,8 @@ const FORMAT_MISTAKES = '\nThe parser cannot read: prose or a ``` fence around t
 
 /** 갈래 목록을 모델에게 보일 글로 ("friendship:childhood_friend + debt:\"제 말\"") */
 const tieTypesText = (types) => (types || []).map(x => (x.type ? (x.custom ? `${x.group}:"${x.type}"` : `${x.group}:${x.type}`) : x.group)).join(' + ');
+/** 장부에 싣는 갈래 — 무리 이름(선 색깔용)은 빼고 갈래만. "conflict:wary"처럼 무리가 붙으면 첫 만남의 조심스러움도 대립으로 읽힌다 */
+const tieNamesText = (types) => (types || []).map(x => (x.type ? (x.custom ? `"${x.type}"` : x.type.replace(/_/g, ' ')) : x.group)).join(' + ');
 /** 관계선 한 줄 뒤에 붙이는 지금 읽기 (기록 호출의 관계선 줄) — 읽기가 없으면 "unread" */
 function tieReadTag(r) {
     const bits = [r.types?.length ? `types ${tieTypesText(r.types)}` : '', r.word ? `word "${r.word}"` : ''].filter(Boolean);
@@ -5808,7 +5852,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     const castHay = `${userText}\n${assistantText}`.toLowerCase();
     const castNamed = (c) => [c.name, ...(c.aliases || [])].some(n => n && (String(n).length >= 2 || /[가-힣]/.test(n)) && castHay.includes(String(n).toLowerCase()));
     const castPick = store.characters.length <= 40 ? store.characters : (() => {
-        const rank = (c) => (castNamed(c) ? 3e6 : 0) + (c.locked && !c.disabled ? 2e6 : 0) + (c.disabled ? 0 : 1e6) + (c.updatedTurn ?? c.firstTurn ?? 0);
+        const rank = (c) => (c.reread ? 4e6 : 0) + (castNamed(c) ? 3e6 : 0) + (c.locked && !c.disabled ? 2e6 : 0) + (c.disabled ? 0 : 1e6) + (c.updatedTurn ?? c.firstTurn ?? 0);
         const keep = new Set(store.characters.slice().sort((x, y) => rank(y) - rank(x)).slice(0, 40));
         return store.characters.filter(c => keep.has(c));
     })();
@@ -5876,7 +5920,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
         : '';
 
     // 카드 본문은 바탕을 적을 때 필요하다 — 주요 인물의 바탕이 다 적혔으면 이름만 보낸다 (턴마다 수백 토큰 절약)
-    const coreSettled = store.characters.length >= 2 && store.characters.filter(c => !c.disabled).slice(0, 4).every(c => c.core || c.locked);
+    const coreSettled = store.characters.length >= 2 && store.characters.filter(c => !c.disabled).slice(0, 4).every(c => c.core || c.locked) && !store.characters.some(c => c.reread && !c.disabled && !c.locked);
     const refBlock = await buildReferenceBlock({ lean: coreSettled });
     const userPrompt = [
         refBlock,
@@ -11398,7 +11442,7 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
         // 지금 사이 — 장면에 함께 있는 사람들의 인연 읽기와 가장 늦은 전환점. 고정 장부의 관계선보다 새것이다
         lines.push('## Between Them Now (people sharing this scene: how each tie reads and its latest pivot, newer than Bonds where they differ — shown in manner and choices, not statements)');
         for (const f of parts.feelings) {
-            const r = f.read || {}, reads = [r.word ? `"${r.word}"` : '', tieTypesText(r.types)].filter(Boolean).join(', ');
+            const r = f.read || {}, reads = [r.word ? `"${r.word}"` : '', tieNamesText(r.types)].filter(Boolean).join(', ');
             const turned = f.now ? `latest pivot (${f.way}): ${f.was ? `${f.was} → ` : ''}${f.now}${f.why ? `, because ${f.why}` : ''}` : '';
             const speech = stableMode && f.speech ? `speaks to them: ${f.speech} speech` : '';
             lines.push(clean(`- ${f.from} → ${f.to}: ${[reads, turned, speech].filter(Boolean).join('; ')}`));
@@ -13830,6 +13874,7 @@ function renderCharactersPanel() {
                 ${(c.aliases || []).length ? `<p class="mm-meta">별칭: ${c.aliases.map(escapeHtml).join(', ')}</p>` : ''}
                 ${c.appearance ? `<p class="mm-plain">${escapeHtml(c.appearance)}</p>` : ''}
                 ${c.core ? `<p class="mm-pline" title="바탕 — 한 번 적히면 사서가 다시 쓰지 못합니다. 연필로만 고칠 수 있어요"><i class="fa-solid fa-anchor"></i><span>${escapeHtml(c.core)}</span></p>` : ''}
+                ${c.reread ? `<p class="mm-meta">바탕 · 특성은 다음 기록 때 카드 · 페르소나 자료를 다시 읽고 새로 씁니다${c.redo ? ' · <a href="#" class="memoria-char-unredo">되돌리기</a>' : ''}</p>` : c.redo ? `<p class="mm-meta">바탕 · 특성을 다시 썼어요 · <a href="#" class="memoria-char-unredo">이전 것으로</a></p>` : ''}
                 ${c.voice ? `<p class="mm-voice" title="말투"><i class="fa-solid fa-comment-dots"></i><span>${escapeHtml(c.voice)}</span></p>` : ''}
                 ${(c.growth || []).length ? `<p class="mm-pline" title="이야기 속에서 생긴 변화 — 바탕 위에 천천히 얹힙니다"><i class="fa-solid fa-seedling"></i><span>${c.growth.map(g => escapeHtml(g.text)).join(' · ')}</span></p>` : ''}
                 ${(c.lines || []).length ? `<div class="mm-pline mm-said" title="실제로 한 대사 — 장면에 있을 때 말투 견본으로 실립니다"><i class="fa-solid fa-quote-left"></i><span>${c.lines.map(l => `<span class="mm-line"><q>${escapeHtml(l.text)}</q></span>`).join('')}</span></div>` : ''}
@@ -13839,6 +13884,7 @@ function renderCharactersPanel() {
                 <footer class="mm-person-foot memoria__mem-actions">
                     <i class="fa-solid ${c.locked ? 'fa-lock' : 'fa-lock-open'} memoria-char-lock${c.locked ? ' is-on' : ''}" title="${c.locked ? '프로필 고정 해제 — 사서가 다시 갱신합니다' : '프로필 고정 — 사서가 이 카드의 프로필을 바꾸지 못하게 잠급니다 (관계는 계속 갱신)'}"></i>
                     <i class="fa-solid ${c.disabled ? 'fa-eye-slash' : 'fa-eye'} memoria-char-toggle" title="${c.disabled ? '주입에 포함' : '주입·기록에서 제외 (사서가 이 인물을 다시 등록하지 않음)'}"></i>
+                    ${c.locked ? '' : '<i class="fa-solid fa-arrows-rotate memoria-char-reread" title="바탕 · 특성 다시 쓰기 — 다음 기록 때 카드 · 페르소나 자료를 다시 읽고 새로 씁니다"></i>'}
                     <i class="fa-solid fa-code-merge memoria-char-merge" title="다른 카드를 이 카드로 병합"></i>
                     <i class="fa-solid fa-pen memoria-char-edit" title="편집"></i>
                     <i class="fa-solid fa-trash memoria-char-delete" title="삭제"></i>
@@ -15558,6 +15604,28 @@ function bindUI() {
         toastr.info(c.locked
             ? `"${c.name}" 프로필을 고정했습니다. 사서가 더는 바꾸지 않습니다. (관계는 계속 갱신)`
             : `"${c.name}" 프로필 고정을 해제했습니다.`, 'Memoria');
+    });
+    // 바탕 · 특성 다시 쓰기 — 첫 묘사 몇 줄로 굳은 카드를 비우고, 다음 기록 호출이 카드 · 페르소나 자료를 다시 받아 새로 쓰게 한다 (호출이 따로 늘지 않는다)
+    $('#memoria_settings').on('click', '.memoria-char-reread', async function () {
+        const store = getStore();
+        const c = store.characters.find(x => x.id === $(this).closest('.memoria__char-card').data('id'));
+        if (!c || c.locked) return;
+        const ctx = getContext();
+        const ok = await scrollingPopup(ctx, `"${c.name}"의 바탕 · 특성을 비우고 다음 기록 때 새로 쓸까요?\n\n카드 · 페르소나 자료와 지금까지의 이야기를 다시 읽고 씁니다. 지금 것은 카드에서 되돌릴 수 있게 남겨 둡니다.`, ctx.POPUP_TYPE.CONFIRM, '', { okButton: '다시 쓰기', cancelButton: '취소' });
+        if (!ok) return;
+        if (!c.reread) c.redo = { core: c.core || null, coreTurn: c.coreTurn ?? null, traits: [...(c.traits || [])] };
+        c.core = null; c.coreTurn = null; c.traits = []; c.reread = true;
+        persistStore(); renderCharactersPanel(); updateInjection({ quiet: true });
+        toastr.info(`"${c.name}" — 다음 기록 때 바탕 · 특성을 새로 씁니다.`, 'Memoria');
+    });
+    $('#memoria_settings').on('click', '.memoria-char-unredo', function (e) {
+        e.preventDefault();
+        const store = getStore();
+        const c = store.characters.find(x => x.id === $(this).closest('.memoria__char-card').data('id'));
+        if (!c?.redo) return;
+        c.core = c.redo.core; c.coreTurn = c.redo.coreTurn; c.traits = c.redo.traits || [];
+        delete c.redo; delete c.reread;
+        persistStore(); renderCharactersPanel(); updateInjection({ quiet: true });
     });
     $('#memoria_settings').on('click', '.memoria-char-toggle', function () {
         const store = getStore();

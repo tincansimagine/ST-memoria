@@ -28,11 +28,12 @@ export const TIE_GROUPS = {
   family: ['parent_child', 'siblings', 'twins', 'relatives', 'adoptive', 'step_family', 'sworn_siblings'],
   friendship: ['friend', 'best_friend', 'childhood_friend', 'alumni', 'comrade', 'neighbor'],
   work: ['colleague', 'boss', 'senior_junior', 'mentor', 'classmate', 'employer', 'deal', 'commission'],
-  conflict: ['rival', 'nemesis', 'enemy', 'wary', 'revenge', 'betrayal'],
+  conflict: ['rival', 'nemesis', 'enemy', 'revenge', 'betrayal'],
   fealty: ['master_servant', 'lord_knight', 'guardian', 'contract', 'loyalty'],
   debt: ['benefactor', 'saved_life', 'indebted'],
   secret: ['accomplice', 'shared_secret', 'using', 'alliance'],
-  other: ['companion', 'first_meeting', 'tangled'],
+  // 경계(wary)는 아직 믿지 못해 조심하는 사이 — 맞서는 사이(conflict)가 아니다. 첫 만남의 낯가림까지 대립 구도로 읽히지 않게 여기 둔다
+  other: ['companion', 'first_meeting', 'wary', 'tangled'],
 };
 export const GROUPS = Object.keys(TIE_GROUPS);
 /** 갈래 → 그 무리 */
