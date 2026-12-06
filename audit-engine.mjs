@@ -86,7 +86,7 @@ export function evidenceRows(store, chat) {
     for (const p of store.locks || []) add('pledge', '', [p.summary, p.latest?.text, p.resolution], at(p.turnIndex));
     for (const m of store.memories || []) if (!m.disabled) add('memory', '', [m.summary, m.excerpt], at(m.turnIndex));
     for (const it of store.items || []) if (!it.disabled) add('item', it.name, [it.name, it.holder, it.meaning, it.status], at(it.updatedTurn ?? it.firstTurn));
-    for (const e of store.milestones || []) add('item', e.title, [e.title, e.summary], at(e.turnIndex));
+    for (const e of store.milestones || []) add('milestone', e.title, [e.title, e.summary], at(e.turnIndex));
     return out;
 }
 /** 근거 문장이 든 줄 (없으면 null). 네 글자가 안 되는 근거는 확인한 것으로 치지 않는다 */

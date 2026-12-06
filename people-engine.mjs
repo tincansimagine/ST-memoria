@@ -3,9 +3,11 @@
 /**
  * 인물 보기 · 이름 정리 · 골라서 지우기의 집계 — 화면이 읽는 순수 함수.
  */
+import { splitPresent } from './scene-engine.mjs';
 const nameKey = (s) => String(s || "").toLowerCase().replace(/[\s._\-'"`]+/g, "").trim();
 const isScene = (n) => nameKey(n) === "scene";
-const splitNames = (v) => String(v || "").split(/[,，、·]+/).map((s) => s.trim()).filter(Boolean);
+// 괄호 설명("Suiren (unconscious)") · "A and B"도 사람마다 나눈다
+const splitNames = (v) => splitPresent(v);
 function canonOf(mem, name) {
   const raw = String(name || "").trim(), k = nameKey(raw);
   if (!k) return raw;

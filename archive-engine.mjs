@@ -288,7 +288,7 @@ export function validateArchive(value) {
     if (copy.packetPin != null && typeof copy.packetPin.text !== 'string') throw new Error('고정 장부의 형식이 올바르지 않습니다.');
     // 변화 기록 · 검사 상태 · 채팅별 카드 설정 — 모양이 어긋난 것만 걷어 낸다
     if (copy.shifts != null) {
-        if (Array.isArray(copy.shifts)) copy.shifts = copy.shifts.filter(s => s && typeof s === 'object' && typeof s.who === 'string' && typeof s.to === 'string' && Number.isFinite(s.turnIndex));
+        if (Array.isArray(copy.shifts)) copy.shifts = copy.shifts.filter(s => s && typeof s === 'object' && typeof s.who === 'string' && typeof s.to === 'string' && Number.isFinite(s.turn ?? s.turnIndex)); // 옛 백업(turnIndex) · 새 백업(turn) 둘 다
         else delete copy.shifts;
     }
     if (copy.audit != null && (typeof copy.audit !== 'object' || Array.isArray(copy.audit))) delete copy.audit;

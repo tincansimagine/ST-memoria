@@ -1155,7 +1155,7 @@ Output every record in full, each under its own marker line, and nothing else �
 (the full rewritten record)`;
 
 const DRIFT_KIND_LABEL = { fact: '사실 다름', knows: '모르는 걸 앎', address: '호칭·말투', time: '시간·순서' };
-const DRIFT_SRC_LABEL = { summary: '요약', arc: '연대기', scene: '장면 기록', canon: '캐논', cast: '인물', bond: '관계선', status: '상태', pledge: '서약', memory: '기억', item: '물건·전환점', ledger: '장부' };
+const DRIFT_SRC_LABEL = { summary: '요약', arc: '연대기', scene: '장면 기록', canon: '캐논', cast: '인물', bond: '관계선', status: '상태', pledge: '서약', memory: '기억', item: '물건', milestone: '전환점', ledger: '장부' };
 let auditBusy = '';
 
 function auditState(store = getStore()) {
@@ -1377,9 +1377,11 @@ function repairPlan(store = getStore(), only = null) {
  * 고쳐 달라고 보내기 (호출 1회) — 걸린 요약만, 그 구간의 턴 기록과 원문 발췌를 함께 보내 다시 쓰게 한다.
  * 받은 글이 훨씬 짧아졌거나 있던 칸이 빠졌으면 그 요약만 한 번 더 시키고, 그래도 그러면 옛 글을 그대로 둔다. 바꾼 요약은 직전 글을 was 에 남긴다 (되돌릴 수 있다)
  */
-function repairSummaries(only = null) {
+function repairSummaries(only = null, { markTried = false } = {}) {
     return queueAuditJob('요약 고치는 중…', async () => {
         const store = getStore(), plan = repairPlan(store, only);
+        // 저절로 고치는 요약은 실제로 고치러 들어갈 때 "해 봤음"으로 적는다 — 기다리는 사이 채팅을 옮기거나 새로고침하면 손도 안 댄 채 영영 건너뛰지 않게
+        if (markTried && only) { const st = auditState(store); st.mendTried = [...(st.mendTried || []), ...only].slice(-200); persistStore(); }
         if (!plan.length) return null;
         const clean = (m) => visibleProse(m.mes || ''), budget = Math.max(2000, Math.floor(9000 / plan.length));
         const capOf = (x) => (x.s.saga ? 2800 : x.level === 'arc' ? 2400 : 2000);
@@ -1440,6 +1442,7 @@ function restoreRepairedSummary(id) {
     updateInjection({ quiet: true });
     return true;
 }
+const mendQueued = new Set();
 /** 새 요약이 생긴 뒤: 범위·날짜·이름을 점검하고(호출 없음), 설정에 따라 채점한다 */
 async function afterSummariesAudit(store = getStore()) {
     const settings = getSettings();
@@ -1448,11 +1451,10 @@ async function afterSummariesAudit(store = getStore()) {
     if (fresh) { st.gradeSeen = seen; persistStore(); if (keys.length) logActivity('summary', `요약 점검에 걸린 곳 ${keys.length}개 — 대조 탭에서 볼 수 있어요`); }
     // 글자 수 상한에서 잘렸거나 비어 있는 요약은 묻지 않고 다시 쓰게 한다 (한 번에 넷까지 · 호출 1회 · 요약마다 한 번만 — 고치기 전 글은 남아 되돌릴 수 있다).
     // 잘린 요약은 그 구간의 끝과 맺는 줄(SHIFTS · OPEN)이 없는 채로 장부에 실린다
-    const broken = summaryIssues(store).list.filter(i => i.type === 'cut' || i.type === 'empty').map(i => i.sum).filter(id => !(st.mendTried || []).includes(id)).slice(-4);
+    const broken = summaryIssues(store).list.filter(i => i.type === 'cut' || i.type === 'empty').map(i => i.sum).filter(id => !(st.mendTried || []).includes(id) && !mendQueued.has(id)).slice(-4);
     if (broken.length) {
-        st.mendTried = [...(st.mendTried || []), ...broken].slice(-200);
-        persistStore();
-        repairSummaries(new Set(broken)).catch(e => logActivity('error', `잘린 요약 고치기 실패: ${e?.message || e}`));
+        for (const id of broken) mendQueued.add(id);   // 줄을 서 있는 사이 같은 요약을 또 줄 세우지 않게 (적는 것은 고치러 들어갈 때)
+        repairSummaries(new Set(broken), { markTried: true }).finally(() => { for (const id of broken) mendQueued.delete(id); }).catch(e => logActivity('error', `잘린 요약 고치기 실패: ${e?.message || e}`));
     }
     const auto = () => gradeSummaries({ auto: true }).catch(e => logActivity('error', `요약 확인 실패: ${e?.message || e}`));
     if (settings.gradeMode === 'every') {
@@ -4049,11 +4051,13 @@ function fitSummary(s, max = 2000) {
         const lines = [];
         for (const line of b.lines) {
             if (line.length + 1 <= room) { lines.push(line); room -= line.length + 1; continue; }
-            if (room > 200 && lines.filter(l => l.trim()).length <= 1) { const part = cutWhole(line, room - 1); lines.push(part); room -= part.length + 1; }
+            // 다 안 들어가는 줄은 남은 자리가 넉넉하면 (몇 번째 줄이든) 낱말 경계까지 싣는다 — 짧은 첫 줄 뒤의 긴 줄 때문에 자리를 통째로 버리지 않게
+            if (room > 200) { const part = cutWhole(line, room - 1); lines.push(part); room -= part.length + 1; }
             room = 0;
             break;
         }
-        kept.set(b, lines.join('\n').trim());
+        const text = lines.join('\n').trim();
+        kept.set(b, /^(?:PLOT\s*[:：])?\s*$/i.test(text) ? '' : text);   // 머리만 남은 "PLOT:"은 싣지 않는다
     }
     return blocks.map(b => kept.get(b)).filter(Boolean).join('\n');
 }
@@ -5874,9 +5878,13 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     const lockedNote = settings.characterTracking && store.characters.some(c => c.locked)
         ? ' Cards marked [LOCKED] are fixed by the user: never restate or revise their name, age, role, occupation, looks, core, voice, or traits — for them file relationship changes and a spoken "line" only.'
         : '';
+    // 소설 · 풀사칭 — 이야기꾼이 플레이어 캐릭터도 쓴다. 그 사람의 대사도 남기고, 바탕은 페르소나를 먼저 두되 이야기가 보여 준 것도 근거로 쓴다
+    const narratorNote = settings.characterTracking && effectivePerspective() === NARRATOR_PERSPECTIVE && name1
+        ? ` In this chat the storyteller writes ${name1} too: file a "line" for ${name1} like anyone else, and their core may also draw on what the story plainly shows of them (the [Player persona] reference still comes first).`
+        : '';
     const castLine = !settings.characterTracking ? ''
         : filedCast.length
-            ? `Cast already on file: ${filedCast.join(', ')}. Anyone present in this exchange who is NOT on this list — the leads included — gets a card now, and so does anyone absent but spoken of in a way that sets who they are to the cast (a missing sister, an old master, the rival everyone fears) — a name merely dropped in passing does not; for those already listed, file only meaningful changes. Spell every one of these names EXACTLY as written here (same script, same characters) everywhere you use them this turn: cast names, status "entity" and "owner", and memories "entities". A name respelled (romanized, translated, or abbreviated) opens a second record for the same person, and the two then hold different versions of where they are and how they feel.${lockedNote}\n`
+            ? `Cast already on file: ${filedCast.join(', ')}. Anyone present in this exchange who is NOT on this list — the leads included — gets a card now, and so does anyone absent but spoken of in a way that sets who they are to the cast (a missing sister, an old master, the rival everyone fears) — a name merely dropped in passing does not; for those already listed, file only meaningful changes. Spell every one of these names EXACTLY as written here (same script, same characters) everywhere you use them this turn: cast names, status "entity" and "owner", and memories "entities". A name respelled (romanized, translated, or abbreviated) opens a second record for the same person, and the two then hold different versions of where they are and how they feel.${lockedNote}${narratorNote}\n`
             : 'The cast shelf is empty — no one has a card yet, not even the leads. Anyone characterized in this exchange gets a card now.\n';
 
     // 옛 비밀·속사정 가운데 이번 교환에 얽힌 것 — 누가 새로 알게 됐는지 함께 묻는다 (아는 사람을 손으로 고친 기억은 올리지 않는다)
@@ -5952,10 +5960,10 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
         cutLast ? 'One reply in this exchange stops abruptly at the mark "[the reply was cut off here]" — it was interrupted before it finished. File only what the text fully shows up to that point: never complete the broken last sentence, never guess how the moment ended, and never file as done something the cut-off ending only began.\n' : '',
         ...(batch
             ? [`The run of ${units.length} consecutive exchanges to shelve, oldest first:`,
-                ...units.map((u, i) => `<exchange n="${i + 1}">\n<user name="${u.userLabel}">\n${u.userText.slice(0, 3000)}\n</user>\n<assistant name="${u.charLabel}">\n${u.text.slice(0, 6000)}${cutLast && u === lastUnit ? CUT_MARK : ''}\n</assistant>\n</exchange>`)]
+                ...units.map((u, i) => `<exchange n="${i + 1}">\n<user name="${u.userLabel}">\n${u.userText.slice(0, roomFor(u.userText, 3000))}\n</user>\n<assistant name="${u.charLabel}">\n${u.text.slice(0, roomFor(u.text, 6000))}${cutLast && u === lastUnit ? CUT_MARK : ''}\n</assistant>\n</exchange>`)]
             : ['The exchange to shelve:',
-                `<user name="${userLabel}">\n${userText.slice(0, 4000)}\n</user>`,
-                `<assistant name="${charLabel}">\n${assistantText.slice(0, 6000)}${cutLast ? CUT_MARK : ''}\n</assistant>`]),
+                `<user name="${userLabel}">\n${userText.slice(0, roomFor(userText, 4000))}\n</user>`,
+                `<assistant name="${charLabel}">\n${assistantText.slice(0, roomFor(assistantText, 6000))}${cutLast ? CUT_MARK : ''}\n</assistant>`]),
         // 긴 원문을 읽고 나면 출력 언어 지시가 흐려진다 — 맨 끝에서 한 번 더 짚는다 (자동일 때는 생략)
         languageTail().trimStart(),
     ].filter(Boolean).join('\n');
@@ -7691,7 +7699,11 @@ async function fillOldCues(onProgress = null) {
             if (cueFillStop || getCurrentChatId() !== chatId || getStore() !== store) break;
             const batch = rows.slice(i, i + CUE_FILL_BATCH);
             const list = batch.map((m, k) => `[${k + 1}] (${m.kind || 'event'}) ${m.summary}`).join('\n');
-            const reply = await callAuxLLM(CUE_FILL_PROMPT, list, { task: 'record', maxTokens: auxTokens(3000) });
+            // 요약은 영어인데 채팅은 한국어 · 일본어 · 중국어면 — 다음 말은 채팅 말로 오니 단서도 채팅 말로 (말하지 않으면 요약 말로 단다)
+            const talk = mainScript(chat.slice(-30).filter(x => !x?.is_system).map(x => x.mes || '').join('\n').slice(-6000));
+            const sumScript = mainScript(batch.map(m => m.summary).join('\n'));
+            const tell = talk && sumScript && talk !== sumScript ? `\n\n(The chat itself is written in ${{ hangul: 'Korean', latin: 'English', cjk: 'Japanese or Chinese, the same as the chat' }[talk]}; write every cue in that language.)` : '';
+            const reply = await callAuxLLM(CUE_FILL_PROMPT, list + tell, { task: 'record', maxTokens: auxTokens(3000) });
             const got = parseJsonLoose(reply);
             if (!got || typeof got !== 'object') throw new Error('사서의 답을 읽지 못했어요');
             if (getStore() !== store) break;
@@ -8913,7 +8925,17 @@ function unveiledSummaryText(store, sum, auth) {
         }
         if (/^\s*(?:WHEN|PLOT)\s*[:：]\s*$/i.test(line) || /^\s*WHEN\s*[:：]/i.test(line)) { out.push(line); continue; }
         const v = verdict(line.replace(/^\s*(?:PLOT\s*[:：]|[-•*])\s*/i, ''));
-        if (v == null) out.push(line); else if (v !== '') out.push(`${line.trimEnd()}${v}`);
+        if (v == null) out.push(line);
+        else if (v !== '') out.push(`${line.trimEnd()}${v}`);
+        else {
+            // 한 줄에 드러난 일과 가린 일이 같이 적혔으면 — 문장마다 다시 보고, 가린 문장만 덜어 낸다
+            const lead = line.match(/^\s*(?:PLOT\s*[:：]|[-•*])?\s*/)[0];
+            const sents = line.slice(lead.length).split(/(?<=[.!?。！？])\s+|\s*;\s*/).filter(x => x.trim());
+            if (sents.length > 1) {
+                const kept = sents.map(x => { const w = verdict(x); return w === '' ? null : w ? `${x}${w}` : x; }).filter(Boolean);
+                if (kept.length && kept.length < sents.length) out.push(lead + kept.join(' '));
+            }
+        }
     }
     const res = out.join('\n');
     if (veilCache.size > 400) veilCache.clear();
@@ -10863,8 +10885,9 @@ async function buildPacketSections(query, supervisorPlan) {
     const stateAge = new Map(states.filter(s => String(s.entity || '').toLowerCase() !== 'scene').map(s => [s.id, repliesSince(s.turnIndex || 0)]));
 
     // ── 지금 무대 위의 사정 (모두 모델 호출 없음) ──
-    const meName = name1 ? canonEntityName(store, name1) : '';
-    const inSceneCast = characters.filter(c => c.sceneNow && entityKey(c.name) !== entityKey(meName));
+    // 소설 · 풀사칭에서는 플레이어 캐릭터도 이야기꾼이 쓰는 인물이다 — 장면 인물 · 오해 · 돌아온 인물에서 빼지 않는다
+    const meName = name1 ? canonEntityName(store, name1) : '', meSkip = narratorMode ? '' : meName;
+    const inSceneCast = characters.filter(c => c.sceneNow && entityKey(c.name) !== entityKey(meSkip));
     absentNotes.clear();
     // 장면 인물의 지금 모습 — 상태 보드의 칸들을 사람마다 한 줄로 묶어 앞에 싣는다
     const nowIds = new Set(settings.presentNow !== false ? states.filter(s => String(s.entity || '').toLowerCase() !== 'scene' && s.claim !== 'belief' && stateInScene(s)).map(s => s.id) : []);
@@ -10910,7 +10933,7 @@ async function buildPacketSections(query, supervisorPlan) {
     const misbeliefs = [];
     if (settings.misbeliefTracking === true) {
         const userLow = String(query || '').toLowerCase();
-        const misCast = characters.filter(c => entityKey(c.name) !== entityKey(meName) && (c.sceneNow || cardNamedIn(userLow, c))).slice(0, 4);
+        const misCast = characters.filter(c => entityKey(c.name) !== entityKey(meSkip) && (c.sceneNow || cardNamedIn(userLow, c))).slice(0, 4);
         if (misCast.length) {
             const sceneTokens = contentWords(`${query || ''}\n${sceneHay || ''}`);
             const userTokens = contentWords(String(query || ''));
@@ -10991,7 +11014,7 @@ async function buildPacketSections(query, supervisorPlan) {
         };
         const sceneKeys = new Set([...characters.filter(c => c.sceneNow).map(c => entityKey(c.name)), entityKey(meName), entityKey(name2 ? canonEntityName(store, name2) : '')].filter(Boolean));
         for (const c of store.characters) {
-            if (c.disabled || returning.length >= 3 || entityKey(c.name) === entityKey(meName) || !named(c)) continue;
+            if (c.disabled || returning.length >= 3 || (meSkip && entityKey(c.name) === entityKey(meSkip)) || !named(c)) continue;
             const gap = store.turnCounter - lastSeen(c);
             if (gap < 12) continue;
             const keys = new Set([c.name, ...(c.aliases || [])].map(entityKey));
@@ -11338,7 +11361,7 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
             // 예산이 빠듯하면 가운데 연대기를 빼기 전에 먼저 줄인다 — 언제 · 어디(WHEN)와 지금도 이어지는 변화(SHIFTS)만 남겨, 어느 구간도 통째로 비지 않게
             const squeeze = compactArcs && s.level === 'arc' && !s.saga && !s.carried && !s.recalled && si < sums.length - 1;
             const base = squeeze ? { ...s, text: compactChronicle(s.text) } : s;
-            const body = si === sums.length - 1 || s.recalled ? base : { ...base, text: stripOpenLines(base.text) };
+            const body = si === sums.length - 1 && !s.recalled ? base : { ...base, text: stripOpenLines(base.text) }; // 떠올린 옛 챕터의 "안 풀린 것"은 그때 일이다
             // 그 대목이 이야기 며칠째의 일인지 — 절대값이라 턴이 지나도 바뀌지 않는다 (고정 장부의 캐시를 깨지 않는다)
             const dA = s.carried ? null : parts.storyAges?.dayOf?.get(s.fromTurn), dB = s.carried ? null : parts.storyAges?.dayOf?.get(s.toTurn);
             const span = (parts.storyTotalDays || 0) >= 1 && dA && dB ? ` · story day${dA === dB ? ` ${dA}` : `s ${dA}–${dB}`}` : '';
@@ -11411,7 +11434,7 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
             : '## Hidden Knowledge (known only to the people each line names — they may speak of it with each other when no one else is present; to anyone else it stays unsaid, unconfirmed and unhinted, coloring subtext only)');
         prot.forEach((m, i) => lines.push(formatMemoryLine(m, quotesOn && i < excerptLimit, parts.storyAges, parts.turnNow, banned)));
     }
-    if (parts.hiddenProtected > 0) {
+    if (parts.hiddenProtected > 0 && protectedLimit > 0) {
         lines.push(`(The archive holds ${parts.hiddenProtected} more entries sealed from this scene. Do not guess what they contain.)`);
     }
     const sources = (parts.sources || []).slice(0, sourceLimit === Infinity ? (parts.sources || []).length : sourceLimit);
@@ -11522,7 +11545,7 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
             for (const s of volatile) lines.push(fmtState(s));
         }
     }
-    if (parts.returning?.length) {
+    if (parts.returning?.length && charLimit > 0 && recallLimit > 0) {   // 예산이 바닥난 단계에서는 싣지 않는다
         lines.push('## Back in the Scene (people this story already knows, back after a long absence — nobody is meeting them for the first time: the ties below still stand and everyone addresses them as before. What happened around them then is over unless the visible chat reopens it)');
         for (const r of parts.returning) {
             lines.push(`- ${r.name}${r.who ? ` (${r.who})` : ''} — last on the page ${r.gap} exchanges back${r.core ? `. ${r.core}` : ''}`);
