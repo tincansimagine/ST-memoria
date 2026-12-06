@@ -639,14 +639,14 @@ function buildProfileReference(lean = false, full = false) {
 }
 
 /** 로어북 항목의 열쇠가 이 글에 나오는가 — "/…/i" 꼴은 정규식으로, 나머지는 대소문자 없이 그대로 찾는다 */
-function wiKeyHits(keys, hay) {
+function wiKeyHits(keys, hay, src = hay) {
     let hits = 0;
     for (const raw of keys) {
         const k = String(raw ?? '').trim();
         if (k.length < 2) continue; // 한 글자 열쇠는 아무 글에나 걸린다
         const rx = /^\/(.+)\/([a-z]*)$/i.exec(k);
         // 로마자 열쇠는 낱말 단위로 (Ann ≠ announce)
-        try { if (rx ? new RegExp(rx[1], rx[2].replace(/[gy]/g, '')).test(hay) : (/^[a-z0-9][a-z0-9 '\-]*$/i.test(k) ? new RegExp(`(?<![a-z0-9])${k.toLowerCase().replace(/[-]/g, '\\-')}(?![a-z0-9])`).test(hay) : hay.includes(k.toLowerCase()))) hits++; } catch { /* 깨진 정규식 */ }
+        try { if (rx ? new RegExp(rx[1], rx[2].replace(/[gy]/g, '')).test(src) : (/^[a-z0-9][a-z0-9 '\-]*$/i.test(k) ? new RegExp(`(?<![a-z0-9])${k.toLowerCase().replace(/[-]/g, '\\-')}(?![a-z0-9])`).test(hay) : hay.includes(k.toLowerCase()))) hits++; } catch { /* 깨진 정규식 */ }
     }
     return hits;
 }
@@ -662,9 +662,9 @@ async function buildWorldInfoReference(lean = false, { full = false, hay = '' } 
         const entries = (await getSortedEntries() || []).filter(e => e?.content && !e.disable);
         if (!entries.length) return '';
         const room = WI_ROOM[full ? 'full' : lean ? 'lean' : 'mid'];
-        const text = String(hay || '').toLowerCase();
+        const rawText = String(hay || ''), text = rawText.toLowerCase();
         const keysOf = (e) => [...(Array.isArray(e.key) ? e.key : [e.key]), ...(Array.isArray(e.keysecondary) ? e.keysecondary : [])].filter(Boolean);
-        const scored = entries.map((e, i) => ({ e, i, hits: text ? wiKeyHits(keysOf(e).map(k => fillMacros(String(k))), text) : 0 }));
+        const scored = entries.map((e, i) => ({ e, i, hits: text ? wiKeyHits(keysOf(e).map(k => fillMacros(String(k))), text, rawText) : 0 }));
         const constant = scored.filter(x => x.e.constant);
         const matched = scored.filter(x => !x.e.constant && x.hits).sort((a, b) => b.hits - a.hits || a.i - b.i);
         // 열쇠가 하나도 안 걸리면(글이 없는 호출 · 열쇠 없는 로어북) 예전처럼 앞쪽 항목을 짧게
@@ -781,6 +781,24 @@ function getStore() {
             if (off) console.info(`[${MODULE_NAME}] 가려 둔 일이 든 턴 기록 ${off}개를 껐어요`);
         } catch (e) { console.warn(`[${MODULE_NAME}] 턴 기록 정리 실패`, e); }
         s.sumRev = 3;
+    }
+    // v2.31.64: 옛 편집창이 「특성:」 줄을 삼켜 별칭 칸에 남은 특성(「laid-back, sharp …」)을 걷는다 — 본문에 "sharp"만 나와도 그 인물이 장면에 있는 것으로 읽혔다.
+    // 같이, 다른 요약을 사이에 품은 채 합쳐진 연대기를 열 때 바로 푼다 (예전엔 다음 기록 뒤에야 풀려, 그때까지 장부의 차례가 뒤집혀 있었다)
+    if ((s.sumRev || 0) < 4) {
+        try {
+            for (const c of s.characters) {
+                if (!Array.isArray(c.aliases) || !Array.isArray(c.traits) || !c.aliases.length) continue;
+                const tr = new Set(c.traits.map(t => String(t).trim().toLowerCase()));
+                const hit = c.aliases.filter(a => tr.has(String(a).trim().toLowerCase()));
+                const drop = hit.length >= 2 ? hit : hit.filter(a => /^[a-z][a-z \-]*$/.test(String(a).trim()));
+                if (drop.length) c.aliases = c.aliases.filter(a => !drop.includes(a));
+            }
+            if (Array.isArray(s.arcSummaries)) for (const { arc, pieces } of nestedArcSplits(s.arcSummaries, s.chunkSummaries || [])) {
+                s.arcSummaries = [...s.arcSummaries.filter(a => a !== arc), ...pieces.map(x => ({ id: uuidv4(), ...x, sourceChunks: [{ ...x }] }))];
+                if ((s.arcReviewCursor || 0) >= arc.fromTurn) s.arcReviewCursor = Math.max(0, arc.fromTurn - 1);
+            }
+        } catch (e) { console.warn(`[${MODULE_NAME}] 별칭 · 연대기 정리 실패`, e); }
+        s.sumRev = 4;
     }
     // v2.16: 사이 이름 · 종류 · 변화 기록 → 인연 읽기(갈래 · 한마디) · 전환점
     if ((s.tieRev || 0) < 1 || s.shifts != null) liftStoreTies(s);
@@ -6021,12 +6039,14 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     // 「다시 쓰기」는 열두 턴 안에 그 인물이 다시 기록되지 않으면 접는다 (매 호출 카드 전문을 계속 보내지 않게 · 지금 바탕은 그대로 남아 있다)
     for (const c of store.characters) if (c.reread && (store.turnCounter || 0) - (c.rereadAt ?? store.turnCounter ?? 0) > 12) { delete c.reread; delete c.rereadAt; delete c.redo; }
     // 두 주연(카드 · 페르소나)의 바탕이 선 뒤에야 카드 전문을 줄인다 — 첫 턴에 조연 둘이 먼저 열려도 플레이어 카드가 페르소나를 못 받고 굳지 않게 (서른 턴 넘게 카드가 안 열리는 주연은 기다리지 않는다)
-    const leadReady = (n) => { if (!n) return true; const c = store.characters.find(x => entityKey(x.name) === entityKey(n) || (x.aliases || []).some(a => entityKey(a) === entityKey(n))); return c ? !!(c.core || c.locked || c.disabled) : (store.turnCounter || 0) > 30; };
-    const coreSettled = store.characters.length >= 2 && store.characters.filter(c => !c.disabled).slice(0, 4).every(c => c.core || c.locked)
-        && leadReady(name1) && (hostCardOf(store) || leadReady(name2)) && !store.characters.some(c => c.reread && !c.disabled && !c.locked);
+    // 서른 턴 넘게 바탕이 안 적힌 카드는 더 기다리지 않는다 — 바탕을 안 적던 옛 버전부터 이어 온 긴 채팅에서 매 호출 카드 본문 · 로어북이 계속 붙던 것 (🔄 다시 쓰기로 다시 부를 수 있다)
+    const stale = (c) => (store.turnCounter || 0) - (c.firstTurn || 0) > 30;
+    const leadReady = (n) => { if (!n) return true; const c = store.characters.find(x => entityKey(x.name) === entityKey(n) || (x.aliases || []).some(a => entityKey(a) === entityKey(n))); return c ? !!(c.core || c.locked || c.disabled) || stale(c) : (store.turnCounter || 0) > 30; };
+    const coreSettled = !store.characters.some(c => c.reread && !c.disabled && !c.locked) && (!settings.characterTracking || (store.characters.length >= 2 && store.characters.filter(c => !c.disabled).slice(0, 4).every(c => c.core || c.locked || stale(c))
+        && leadReady(name1) && (hostCardOf(store) || leadReady(name2))));
     // 카드 전문은 처음 열 턴 · 「다시 쓰기」 중에만 — 바탕이 끝내 안 서는 채팅에서 매 호출 수만 자를 계속 붙이지 않게 (그 뒤로는 줄인 본문)
     const fullCard = !coreSettled && ((store.turnCounter || 0) < 10 || store.characters.some(c => c.reread && !c.disabled && !c.locked));
-    const refBlock = await buildReferenceBlock({ lean: coreSettled, full: fullCard, hay: hayLower });
+    const refBlock = await buildReferenceBlock({ lean: coreSettled, full: fullCard, hay: `${userText}\n${assistantText}` });
     const userPrompt = [
         refBlock,
         pledgeLines.length ? `Open pledges on file:\n${pledgeLines.join('\n')}\n` : '',

@@ -352,6 +352,18 @@ export async function packCheckpoints(store) {
     if (typeof CompressionStream !== 'function' || typeof DecompressionStream !== 'function') return 0;
     let n = 0;
     for (const p of store?.checkpoints || []) {
+        // 옛 버전에서 임베딩 벡터째 접어 둔 지점 — 벡터는 거의 안 줄어(무작위 글) 지점 하나가 2~3MB로 굳었다. 한 번 펴서 벡터 · 고정 장부를 걷고 다시 접는다
+        if (p?.gz && !p.data && !p.slim && (p.bytes || p.gz.length) > 400 * 1024) {
+            try {
+                const old = new TextDecoder().decode(await pipeBytes(fromB64(p.gz), new DecompressionStream('gzip')));
+                const slim = checkpointSnapshot(JSON.parse(old));
+                const gz = toB64(await pipeBytes(new TextEncoder().encode(slim), new CompressionStream('gzip')));
+                const back = new TextDecoder().decode(await pipeBytes(fromB64(gz), new DecompressionStream('gzip')));
+                if (back === slim && gz.length < p.gz.length) { p.gz = gz; p.bytes = gz.length; p.mark = textMark(slim); n++; }
+                p.slim = true;
+            } catch { /* 이 지점은 그대로 둔다 */ }
+            continue;
+        }
         if (typeof p?.data !== 'string' || !p.data || p.gz) continue;
         try {
             const raw = p.data;
