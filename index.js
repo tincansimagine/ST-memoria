@@ -606,8 +606,12 @@ function fitProfile(text, max) {
     return picked.map((x, k) => (k && x.i !== picked[k - 1].i + 1 ? '… ' : '') + x.t).join(' / ');
 }
 
-function buildProfileReference(lean = false) {
+/** 카드 본문 상한 (글자) — full: 바탕을 처음 적거나 다시 쓸 때는 1~2만 토큰짜리 카드도 거의 통째로 / 그 밖엔 성격 · 말투 칸 위주로 줄여서 */
+const PROFILE_ROOM = { full: { about: 40000, personality: 8000, persona: 12000 }, trim: { about: 2400, personality: 1000, persona: 1600 } };
+
+function buildProfileReference(lean = false, full = false) {
     const parts = [];
+    const room = PROFILE_ROOM[full ? 'full' : 'trim'];
     try {
         const ctx = getContext();
         // 그룹 채팅은 지금 캐릭터가 따로 없다 — 멤버 카드를 넷까지 (한 사람 몫은 나눠서 줄인다)
@@ -617,8 +621,8 @@ function buildProfileReference(lean = false) {
         for (const ch of cards) {
             const bits = [];
             if (ch.name) bits.push(`Name: ${ch.name}`);
-            if (ch.description && !lean) bits.push(`About: ${fitProfile(fillMacros(ch.description), Math.round(2400 * share))}`);
-            if (ch.personality && !lean) bits.push(`Personality: ${fitProfile(fillMacros(ch.personality), Math.round(1000 * share))}`);
+            if (ch.description && !lean) bits.push(`About: ${fitProfile(fillMacros(ch.description), Math.round(room.about * share))}`);
+            if (ch.personality && !lean) bits.push(`Personality: ${fitProfile(fillMacros(ch.personality), Math.round(room.personality * share))}`);
             if (bits.length) parts.push(`[${group ? 'Group member card' : 'Main character card'}]\n${bits.join('\n')}`);
         }
     } catch { /* ignore */ }
@@ -627,7 +631,7 @@ function buildProfileReference(lean = false) {
         if (name1 || persona) {
             const bits = [];
             if (name1) bits.push(`Name: ${name1}`);
-            if (persona && !lean) bits.push(`About: ${fitProfile(fillMacros(persona), 1600)}`);
+            if (persona && !lean) bits.push(`About: ${fitProfile(fillMacros(persona), room.persona)}`);
             parts.push(`[Player persona]\n${bits.join('\n')}`);
         }
     } catch { /* ignore */ }
@@ -652,12 +656,12 @@ async function buildWorldInfoReference(lean = false) {
 }
 
 /** 사서·요약 호출에 붙일 배경 참고 블록 (설정에 따라) */
-async function buildReferenceBlock({ lean = false } = {}) {
+async function buildReferenceBlock({ lean = false, full = false } = {}) {
     const settings = getSettings();
     const parts = [];
     if (settings.refProfile) {
         // lean: 이름만 — 인물의 바탕이 이미 서고에 있으면 카드 본문을 매번 다시 보낼 이유가 없다
-        const p = buildProfileReference(lean);
+        const p = buildProfileReference(lean, full);
         if (p) parts.push(p);
     }
     if (settings.refWorldInfo) {
@@ -5946,7 +5950,9 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     const leadReady = (n) => { if (!n) return true; const c = store.characters.find(x => entityKey(x.name) === entityKey(n) || (x.aliases || []).some(a => entityKey(a) === entityKey(n))); return c ? !!(c.core || c.locked || c.disabled) : (store.turnCounter || 0) > 30; };
     const coreSettled = store.characters.length >= 2 && store.characters.filter(c => !c.disabled).slice(0, 4).every(c => c.core || c.locked)
         && leadReady(name1) && (hostCardOf(store) || leadReady(name2)) && !store.characters.some(c => c.reread && !c.disabled && !c.locked);
-    const refBlock = await buildReferenceBlock({ lean: coreSettled });
+    // 카드 전문은 처음 열 턴 · 「다시 쓰기」 중에만 — 바탕이 끝내 안 서는 채팅에서 매 호출 수만 자를 계속 붙이지 않게 (그 뒤로는 줄인 본문)
+    const fullCard = !coreSettled && ((store.turnCounter || 0) < 10 || store.characters.some(c => c.reread && !c.disabled && !c.locked));
+    const refBlock = await buildReferenceBlock({ lean: coreSettled, full: fullCard });
     const userPrompt = [
         refBlock,
         pledgeLines.length ? `Open pledges on file:\n${pledgeLines.join('\n')}\n` : '',
