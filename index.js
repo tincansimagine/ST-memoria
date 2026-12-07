@@ -8623,10 +8623,9 @@ function autoHideEnd(store = getStore()) {
     // 메시지 수로 센다 — 내 말과 답을 모두 (메모·안내문과 직접 숨긴 것은 빼고, 이 확장이 숨긴 것은 넣고)
     const shown = [];
     chat.forEach((m, i) => { if (m && (!m.is_system || m.extra?.memoria_hidden)) shown.push(i); });
-    // 바로 숨기기: 묶음 없이 하나씩. 이때는 늘 보이게 둘 수를 10 밑으로 내리지 못한다 —
-    // 과거 채팅 색인으로 전부 요약된 채팅이 최근 몇 개만 남기고 통째로 숨겨져 모델이 직전 대화를 못 보던 일을 막는다
+    // 바로 숨기기: 묶음 없이 하나씩. 늘 보이게 둘 수는 적어 둔 그대로 따른다 (적게 남기려는 사람도 있다 — 최근 메시지 보존 수가 마지막 안전판)
     const atOnce = settings.hideAtOnce === true;
-    const keep = Math.max(atOnce ? 10 : 1, Math.round(Number(settings.keepTurns) || 30));
+    const keep = Math.max(1, Math.round(Number(settings.keepTurns) || 30));
     const unit = atOnce ? 1 : Math.max(1, Math.round(Number(settings.hideUnit) || 20));
     const hideCount = shown.length > keep ? Math.floor((shown.length - keep) / unit) * unit : 0;
     if (!hideCount) return -1;
