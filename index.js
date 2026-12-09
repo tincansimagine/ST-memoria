@@ -663,8 +663,26 @@ async function buildWorldInfoReference(lean = false, { full = false, hay = '' } 
         if (!entries.length) return '';
         const room = WI_ROOM[full ? 'full' : lean ? 'lean' : 'mid'];
         const rawText = String(hay || ''), text = rawText.toLowerCase();
-        const keysOf = (e) => [...(Array.isArray(e.key) ? e.key : [e.key]), ...(Array.isArray(e.keysecondary) ? e.keysecondary : [])].filter(Boolean);
-        const scored = entries.map((e, i) => ({ e, i, hits: text ? wiKeyHits(keysOf(e).map(k => fillMacros(String(k))), text, rawText) : 0 }));
+        const priOf = (e) => (Array.isArray(e.key) ? e.key : [e.key]).filter(Boolean);
+        const secOf = (e) => (Array.isArray(e.keysecondary) ? e.keysecondary : [e.keysecondary]).filter(Boolean);
+        const keysOf = (e) => [...priOf(e), ...secOf(e)];
+        const entryHits = (e) => {
+            if (!text) return 0;
+            const priKeys = priOf(e).map(k => fillMacros(String(k)));
+            const secKeys = secOf(e).map(k => fillMacros(String(k)));
+            const pri = wiKeyHits(priKeys, text, rawText);
+            if (!e.selective || !secKeys.length) return pri || (!priKeys.length ? wiKeyHits(secKeys, text, rawText) : 0);
+            if (!pri) return 0;
+            const validSec = secKeys.filter(k => String(k ?? '').trim().length >= 2);
+            if (!validSec.length) return pri;
+            const sec = wiKeyHits(validSec, text, rawText);
+            const logic = Number(e.selectiveLogic ?? 0);
+            if (logic === 1) return sec < validSec.length ? pri : 0;   // NOT_ALL
+            if (logic === 2) return sec === 0 ? pri : 0;               // NOT_ANY
+            if (logic === 3) return sec >= validSec.length ? pri + sec : 0; // AND_ALL
+            return sec > 0 ? pri + sec : 0;                            // AND_ANY (0)
+        };
+        const scored = entries.map((e, i) => ({ e, i, hits: entryHits(e) }));
         const constant = scored.filter(x => x.e.constant);
         const matched = scored.filter(x => !x.e.constant && x.hits).sort((a, b) => b.hits - a.hits || a.i - b.i);
         // 열쇠가 하나도 안 걸리면(글이 없는 호출 · 열쇠 없는 로어북) 예전처럼 앞쪽 항목을 짧게
@@ -793,9 +811,14 @@ function getStore() {
                 const drop = hit.length >= 2 ? hit : hit.filter(a => /^[a-z][a-z \-]*$/.test(String(a).trim()));
                 if (drop.length) c.aliases = c.aliases.filter(a => !drop.includes(a));
             }
-            if (Array.isArray(s.arcSummaries)) for (const { arc, pieces } of nestedArcSplits(s.arcSummaries, s.chunkSummaries || [])) {
-                s.arcSummaries = [...s.arcSummaries.filter(a => a !== arc), ...pieces.map(x => ({ id: uuidv4(), ...x, sourceChunks: [{ ...x }] }))];
-                if ((s.arcReviewCursor || 0) >= arc.fromTurn) s.arcReviewCursor = Math.max(0, arc.fromTurn - 1);
+            if (Array.isArray(s.arcSummaries)) {
+                let splitAny = false;
+                for (const { arc, pieces } of nestedArcSplits(s.arcSummaries, s.chunkSummaries || [])) {
+                    s.arcSummaries = [...s.arcSummaries.filter(a => a !== arc), ...pieces.map(x => ({ id: uuidv4(), ...x, sourceChunks: [{ ...x }] }))];
+                    if ((s.arcReviewCursor || 0) >= arc.fromTurn) s.arcReviewCursor = Math.max(0, arc.fromTurn - 1);
+                    splitAny = true;
+                }
+                if (splitAny) s.arcSummaries.sort((a, b) => (b.carried ? 1 : 0) - (a.carried ? 1 : 0) || (a.carried ? 0 : (a.fromTurn || 0) - (b.fromTurn || 0)));
             }
         } catch (e) { console.warn(`[${MODULE_NAME}] 별칭 · 연대기 정리 실패`, e); }
         s.sumRev = 4;
@@ -4761,7 +4784,13 @@ function removeDerivedForTurn(store, turnIndex) {
     }
 }
 
+const ENDED_RULE_RE = /^(?:폐기(?:됨|되었다)?|철회(?:됨|되었다)?|파기(?:됨|되었다)?|무효(?:화|됨)?|종료(?:됨)?|해지(?:됨)?|해제(?:됨)?|obsolete|revoked|abolished|repealed|voided|rescinded|cancelled|canceled|lifted)(?:\s*[-—:·.(]|$)/i;
+function isEndedRuleValue(v) {
+    const s = String(v || '').trim();
+    return Boolean(s) && (ENDED_RULE_RE.test(s) || isEndedValue(s));
+}
 function upsertWorldRule(store, rule, turnIndex) {
+    const ended = isEndedRuleValue(rule.value);
     let idx = store.worldRules.findIndex(r => r.scope === rule.scope && (r.scopeName || '') === (rule.scopeName || '') && r.key === rule.key);
     if (idx < 0) {
         // 열쇠 이름만 다르게 붙여 같은 설정을 또 적은 것 — 값이 거의 같은 살아 있는 줄이 있으면 그 줄을 다시 확인한 것으로 친다 (같은 설정이 여러 줄로 쌓여 옛 핵심 설정을 밀어내지 않게)
@@ -4773,22 +4802,24 @@ function upsertWorldRule(store, rule, turnIndex) {
         if (val.length >= 8 && store.worldRules.some(r => r.offCanon && r.expired != null && Math.max(textOverlap(r.value || '', val), stemOverlap(r.value || '', val)) >= 0.8)) return;
     }
     if (idx < 0) {
-        store.worldRules.push({ id: uuidv4(), ...rule, turnIndex, valueTurn: turnIndex, createdTurn: turnIndex, prev: null, prevTurn: null, hist: [] });
+        store.worldRules.push({ id: uuidv4(), ...rule, turnIndex, valueTurn: turnIndex, createdTurn: turnIndex, prev: null, prevTurn: null, hist: [], ...(ended ? { expired: turnIndex } : {}) });
         return;
     }
     const cur = store.worldRules[idx];
     const createdTurn = cur.createdTurn ?? cur.turnIndex; // 처음 생긴 턴 보존 — 스와이프 롤백 증발 방지
     if ((cur.turnIndex || 0) > turnIndex) return; // 최신성 보호: 옛 턴 재기록이 새 사실을 덮지 못함
-    // 다시 적혔다는 것은 아직 맞는 설정이라는 뜻 — "지나간 설정" 표시를 걷는다
+    // 다시 적혔다는 것은 아직 맞는 설정이라는 뜻 — "지나간 설정" 표시를 걷는다 (단, 폐기·철회 값은 만료로 남긴다)
     if (cur.offCanon && cur.expired != null && cur.value === rule.value) return; // 세계관이 아니라고 내린 줄 — 같은 값이 또 적혀도 되살리지 않는다
-    if (cur.value === rule.value) { cur.turnIndex = turnIndex; cur.createdTurn = createdTurn; if (cur.valueTurn == null) cur.valueTurn = createdTurn; delete cur.expired; return; } // 재확인 — 이전값 이력 유지
+    if (cur.value === rule.value) { cur.turnIndex = turnIndex; cur.createdTurn = createdTurn; if (cur.valueTurn == null) cur.valueTurn = createdTurn; if (ended) cur.expired = turnIndex; else delete cur.expired; return; } // 재확인 — 이전값 이력 유지
     if ((cur.valueTurn ?? cur.turnIndex ?? 0) === turnIndex) {
         store.worldRules[idx] = { ...cur, ...rule, id: cur.id, turnIndex, valueTurn: turnIndex, createdTurn };
-        delete store.worldRules[idx].expired;
+        if (ended) store.worldRules[idx].expired = turnIndex;
+        else delete store.worldRules[idx].expired;
         return;
     }
     const next = { ...cur, ...rule, id: cur.id, turnIndex, valueTurn: turnIndex, createdTurn, prev: cur.value, prevTurn: cur.valueTurn ?? cur.turnIndex };
-    delete next.expired;
+    if (ended) next.expired = turnIndex;
+    else delete next.expired;
     appendHistory(next, { value: cur.value, turn: cur.valueTurn ?? cur.turnIndex });
     store.worldRules[idx] = next;
 }
@@ -5808,7 +5839,8 @@ function standingMemoriesNear(store, text, beforeTurn, cap = 8) {
 /** 정리 순서 — 낮을수록 먼저 정리. 턴 원문 기억(episode_raw)은 요약 · 사서의 기억과 겹치므로, 물린 기억은 이미 지나간 일이므로 먼저 */
 function pruneKey(m) {
     const raw = (m.tags || []).includes('episode_raw') ? -0.45 : 0, old = m.retired ? -0.3 : 0;
-    return (m.importance ?? 0.5) + raw + old + (m.turnIndex || 0) / 10000;
+    const keep = (!m.retired && m.lasting ? 0.2 : 0) + (!m.retired && m.visibility && m.visibility !== 'public' ? 0.15 : 0);
+    return (m.importance ?? 0.5) + raw + old + keep + (m.turnIndex || 0) / 10000;
 }
 function pruneMemories(store) {
     const settings = getSettings();
@@ -5831,6 +5863,9 @@ function pruneMemories(store) {
     }
     const toRemove = new Set(removable.slice(0, need).map(m => m.id));
     store.memories = store.memories.filter(m => !toRemove.has(m.id));
+    for (const m of store.memories) {
+        if (Array.isArray(m.links) && m.links.length) m.links = m.links.filter(id => !toRemove.has(id));
+    }
 }
 
 /**
@@ -6889,6 +6924,7 @@ function placeSummary(store, row) {
     const arcEnd = store.arcSummaries.filter(a => !a.carried).reduce((acc, a) => Math.max(acc, a.toTurn), 0);
     if (row.toTurn < arcEnd) {
         store.arcSummaries.push({ ...row, sourceChunks: [{ fromTurn: row.fromTurn, toTurn: row.toTurn, text: row.text }] });
+        store.arcSummaries.sort((a, b) => (b.carried ? 1 : 0) - (a.carried ? 1 : 0) || (a.carried ? 0 : (a.fromTurn || 0) - (b.fromTurn || 0)));
     } else {
         store.chunkSummaries.push(row);
         store.chunkSummaries.sort((a, b) => a.fromTurn - b.fromTurn);
@@ -7644,9 +7680,8 @@ async function summarizeChunks(store, { flushAll = false, onProgress = null, sho
             ? '\n\nSTALE CHECK: the file also lists standing records tagged like [s1], [i2], [m3], [r4], [p5] — a status value, an item, a remembered fact, a canon line about the world or a person, one trait on the card of a person — all written before these turns. After the record, add ONE final line "STALE: s1, m3" naming every listed record that these turns show is no longer true or no longer matters: healed, left behind, used up, handed over, overturned, carried out. Not being mentioned is NOT a reason — name a record only when the turns show the change. A mistaken belief is stale once its holder has learned the truth or been told otherwise. A canon line [r] is meant to last: name it only when the story has plainly overturned it or the temporary situation it describes has ended — these turns or the earlier records shown above may be the evidence. A trait [p] is the same: name it only when the person plainly is no longer like that (the story reversed it), never because they merely acted otherwise once. Write "STALE: none" when nothing changed. This line is filing metadata, not part of the record.'
             : '';
         try {
-            if (!pinned) pinned = away() ? { ref: '', tail: languageTail(), dir: languageDirective(), chunk: settings.prompts.chunk }
-                : { ref: await buildReferenceBlock({ lean: true, hay: parts.join('\n') }), tail: languageTail(), dir: languageDirective(), chunk: settings.prompts.chunk };
-            const refBlock = pinned.ref;
+            if (!pinned) pinned = { tail: languageTail(), dir: languageDirective(), chunk: settings.prompts.chunk };
+            const refBlock = away() ? '' : await buildReferenceBlock({ lean: true, hay: parts.join('\n') });
             const userPrompt = [refBlock, previousSummariesForContext(store), threadBlock, staleBlock, keyFactsBlock(store, fromTurn, toTurn, parts.join(' ')), `Turn digests to weave:\n${parts.join('\n')}`]
                 .filter(Boolean).join('\n') + pinned.tail;
             const sysPrompt = `${pinned.chunk}${threadDirective}${staleDirective}\n\n${pinned.dir}`;
@@ -9115,6 +9150,12 @@ function centeredCos(C, q, m, v) {
     const den = Math.sqrt(Math.max(1e-9, q.qq - 2 * q.qm + C.mm) * Math.max(1e-9, p.vv - 2 * p.vm + C.mm));
     return (cosine(q.q, v) - q.qm - p.vm + C.mm) / den;
 }
+function centeredCosVec(C, q, v) {
+    if (!v || !C?.mu || v.length !== C.mu.length) return null;
+    const vm = cosine(v, C.mu), vv = cosine(v, v);
+    const den = Math.sqrt(Math.max(1e-9, q.qq - 2 * q.qm + C.mm) * Math.max(1e-9, vv - 2 * vm + C.mm));
+    return (cosine(q.q, v) - q.qm - vm + C.mm) / den;
+}
 /** 평균을 빼고 보면 거의 닮지 않은 짝(흔한 결로만 닮음)은 의미 유사도를 덜 믿는다: 0 이하 → 0.4배, 0.1 이상 → 그대로 */
 const genericGate = (cc) => (cc == null ? 1 : cc <= 0 ? 0.4 : cc >= 0.1 ? 1 : 0.4 + 6 * cc);
 
@@ -9358,15 +9399,19 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
     const rareWordSet = new Set(rareWords.map(r => r.word));
     // 부르는 말("형 · 님")은 내용이 아니다 — "잘 자, 형."에 「형」이라는 글자가 적힌 기억이 딸려 오던 것. 관계선에 적힌 한 글자 호칭도 같다
     const callWords = new Set(['형', '님', '씨', '쌤', '놈', ...(store.bonds || []).flatMap(b => (b.log || []).flatMap(x => String(x.calls || '').split(/[\/,，·;\s]+/))).map(x => x.replace(/["'“”‘’()（）]/g, '').trim()).filter(x => [...x].length === 1)]);
-    const oneCharQuery = [...queryTokens].filter(w => [...w].length <= 2 && !ONE_SYL_VERB_FORM.test(w)).map(looseStem).filter(w => ((/^[가-힣]$/.test(w) && !ONE_CHAR_SKIP.has(w) && !ONE_CHAR_VERB.has(w) && !callWords.has(w)) || (/^\p{Script=Han}$/u.test(w) && !cjkStop(w) && !CJK_ONE_CHAR_SKIP.has(w)))
+    const isBadOneCharVerb = (w) => {
+        const j = (w.charCodeAt(0) - 0xAC00) % 28;
+        return j === 20 || j === 6; // 받침 ㅆ(왔·댔·냈·됐·있·없) · ㄶ(않·많·끊)은 자립 한 글자 이름씨가 아니다
+    };
+    const oneCharQuery = [...queryTokens].filter(w => [...w].length <= 2 && !ONE_SYL_VERB_FORM.test(w) && !verbStems(w).length && !/^[가-힣]다$/.test(w)).map(looseStem).filter(w => ((/^[가-힣]$/.test(w) && !ONE_CHAR_SKIP.has(w) && !ONE_CHAR_VERB.has(w) && !isBadOneCharVerb(w) && !callWords.has(w)) || (/^\p{Script=Han}$/u.test(w) && !cjkStop(w) && !CJK_ONE_CHAR_SKIP.has(w)))
         && !isNameBit(w) && !rareWordSet.has(w));
     for (const ch of new Set(oneCharQuery)) {
         const han = /^\p{Script=Han}$/u.test(ch), script = han ? /^\p{Script=Han}+$/u : /^[가-힣]+$/;
         const ids = [];
         for (const m of active) {
             const d = lexW.docs.get(m.id);
-            // 조사를 뗀 꼴로 겹낱말 끝을 본다 ("돛단배를"의 끝 글자는 '를'이다)
-            if (d && ((han ? d.words.has(ch) : [...d.raw].some(rw => looseStem(rw) === ch)) || [...d.raw].some(rw => { const w = han ? rw : looseStem(rw); return w.length >= (han || !ONE_CHAR_TAILISH.has(ch) ? 2 : 3) && w.length <= 4 && w.endsWith(ch) && script.test(w) && !w.endsWith(`${ch}${ch}`); }))) ids.push(m.id);
+            // 조사를 뗀 꼴로 겹낱말 끝을 본다 ("돛단배를"의 끝 글자는 '를'이다) — 한국어 풀이말 활용형("지냈다 · 나왔다 · 느껴")은 겹낱말 이름씨로 치지 않는다
+            if (d && ((han ? d.words.has(ch) : [...d.raw].some(rw => !verbStems(rw).length && !/^[가-힣]{2,}다$/.test(rw) && looseStem(rw) === ch)) || [...d.raw].some(rw => { if (!han && (verbStems(rw).length || /^[가-힣]{2,}다$/.test(rw))) return false; const w = han ? rw : looseStem(rw); return w.length >= (han || !ONE_CHAR_TAILISH.has(ch) ? 2 : 3) && w.length <= 4 && w.endsWith(ch) && script.test(w) && !w.endsWith(`${ch}${ch}`); }))) ids.push(m.id);
         }
         if (!ids.length || ids.length > Math.max(2, Math.floor(active.length * 0.04))) continue;
         const idf = lexW.idf(ids.length);
@@ -9487,8 +9532,9 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
             apiTopic = apiQueryPart;
             for (const aq of apiAuxVecs) { if (aq) apiQueryPart = Math.max(apiQueryPart, calibrateApiCos(cosine(aq, av), apiFloor) * 0.92); }
             let apiScenePart = apiSceneVec ? calibrateApiCos(cosine(apiSceneVec, av), apiFloor) * sW : 0;
+            let acv = null;
             if (m.acvec) {
-                const acv = decodeVec(m.acvec);
+                acv = decodeVec(m.acvec);
                 if (apiQueryVec) { const qc = calibrateApiCos(cosine(apiQueryVec, acv), apiFloor) * 0.97; apiQueryPart = Math.max(apiQueryPart, qc); apiTopic = Math.max(apiTopic, qc); }
                 if (apiSceneVec) apiScenePart = Math.max(apiScenePart, calibrateApiCos(cosine(apiSceneVec, acv), apiFloor) * sW * 0.97);
             }
@@ -9498,9 +9544,10 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
             const zS = standsOutScene(m.id);
             if (zS != null) { const fS = Math.max(0, Math.min(1, zS - 0.5)); apiScenePart *= fS; }
             let apiCos = Math.max(apiQueryPart, apiScenePart);
-            // 흔한 결 거르기: 평균을 빼고 보면 거의 닮지 않은 짝은 의미 유사도를 덜 믿는다
+            // 흔한 결 거르기: 평균을 빼고 보면 거의 닮지 않은 짝은 의미 유사도를 덜 믿는다 (단서 벡터 acvec 도 함께 본다)
             if (center && apiCos > 0) {
-                const cc = [cQ && centeredCos(center, cQ, m, av), cS && centeredCos(center, cS, m, av)].filter(x => typeof x === 'number');
+                const cc = [cQ && centeredCos(center, cQ, m, av), cS && centeredCos(center, cS, m, av),
+                    cQ && acv && centeredCosVec(center, cQ, acv), cS && acv && centeredCosVec(center, cS, acv)].filter(x => typeof x === 'number');
                 gate = cc.length ? genericGate(Math.max(...cc)) : 1;
                 apiCos *= gate;
                 apiTopic *= gate;
@@ -9738,9 +9785,9 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
                 if (!matchDir) continue;
                 // 살을 맞대는 장면의 기억은 앞뒤 턴이라는 것만으로 싣지 않는다
                 if (!heatedNow && INTIMATE_RE.test(String(m.summary || '')) && !(candidates.find(c => c.m.id === m.id)?.topicHit)) continue;
-                if (whyAfter && !wantAfter) after++;
                 const sharesEntity = (m.entities || []).some(e => anchorKeys.has(keyOfEntity(e)));
                 if (!sharesEntity) continue;
+                if (whyAfter && !wantAfter) after++;
                 // 인접 직전/직후 기억 승격: 앵커 자체가 원인을 설명하지 않는 "왜" 질의나, 명시적 "직전/직후" 질의면 앵커 바로 앞/위로 올린다
                 // 앵커 위로 올리는 것은 둘까지 — 그 뒤는 앵커 바로 아래에 둔다
                 // "왜"만 물었을 때는 바로 앞 턴 하나만 올린다 — 두 턴 앞까지 둘을 올리면 정작 짚은 장면과 뒤에 온 해명이 넷째 아래로 밀렸다
@@ -10112,10 +10159,12 @@ function noteShown(store, mes, mesId, diag, tokens) {
     const inc = rows.filter(r => r.included).slice(0, SHOWN_ROWS);
     const miss = rows.filter(r => !r.included).sort((x, y) => (y.score || 0) - (x.score || 0)).slice(0, SHOWN_MISS);
     const k = `${mesId}:${Number(mes.swipe_id ?? 0)}`;
+    const secList = (diag.sections || []).slice(0, 16);
+    const secChars = secList.reduce((n, x) => n + (Number(x.chars) || 0), 0) || 1;
     const entry = {
         k, at: Date.now(), tokens: tokens || 0,
         ...(diag.intent ? { intent: diag.intent } : {}), ...(diag.shortQ ? { short: true } : {}), ...(diag.centered ? { centered: true } : {}),
-        sections: (diag.sections || []).slice(0, 16).map(x => ({ name: String(x.name), tokens: x.tokens || 0 })),
+        sections: secList.map(x => ({ name: String(x.name), tokens: x.tokens || (tokens && x.chars ? Math.round((x.chars / secChars) * tokens) : (x.chars || 0)) })),
         rows: [...inc, ...miss].map(r => ({ id: r.id, kind: r.kind || '', summary: cleanStr(r.summary, 80), inc: !!r.included,
             ...(r.reason ? { why: cleanStr(r.reason, 120) } : {}), ...(r.excluded ? { out: cleanStr(r.excluded, 60) } : {}),
             ...(r.score != null ? { score: Math.round(r.score * 100) / 100 } : {}) })),
@@ -10465,7 +10514,7 @@ function currentRecallQuery() {
 const ONE_SYL_VERB_FORM = /^(?:(?:가|오|파|사|보|주|타|쓰|크|치|내|세|매|두|누|지|되|하|서|자)(?:는|던|니|면|고|며|자|요|서|지|네|라|렴|ㄹ래|줘)|(?:먹|잡|받|찾|앉|읽|입|벗|씻|닫|묻|믿|죽|웃|놓|넣|낳|심|숨|걷|듣|싣|줍|굽|돕|눕|덮|깎|닦|볶|꺾|섞|찢|쫓|뱉|맡|짓|젓|긋|빗|뽑|씹|접|감|참|품|삼|담|남|넘)(?:은|는|던|고|며|을|니|지))$/;
 // 겹낱말 끝에 뜻 없이 흔히 붙는 글자 — "물"은 "식물 · 건물 · 선물"과, "법"은 "맞춤법"과 같은 말이 아니다. 이런 글자는 세 글자 넘는 겹낱말("수돗물")에서만 끝 글자로 견준다
 const ONE_CHAR_TAILISH = new Set(['물', '법', '일', '말', '길', '집', '방', '문', '점', '선', '장', '원', '자', '기', '도', '지', '사', '수', '실', '인', '관', '부', '비']);
-const ONE_CHAR_VERB = new Set(['법', '같', '오', '헐', '엥', '에', '해', '돼', '봐', '줘', '와', '가', '써', '서', '자', '펴', '켜', '져', '쳐']);
+const ONE_CHAR_VERB = new Set(['법', '같', '오', '헐', '엥', '에', '해', '돼', '봐', '줘', '와', '가', '써', '서', '자', '펴', '켜', '져', '쳐', '된', '껴', '쥔', '타', '치', '둔', '핀', '낀', '쓴', '큰', '딴', '싼', '짠', '낸', '댄']);
 const ONE_CHAR_SKIP = new Set(['그', '이', '저', '것', '거', '걸', '게', '건', '수', '때', '데', '줄', '중', '말', '일', '한', '두', '세', '네', '더', '다', '안', '못', '왜', '뭐', '뭘', '날', '널', '난', '넌', '내', '너', '나', '또', '좀', '잘', '곧', '늘', '참', '꽤', '막', '딱', '응', '어', '아', '야', '음', '흠', '예', '채', '척', '듯', '뿐', '쯤', '셈', '바', '곳', '등', '분', '번', '개', '명', '살', '년', '월', '시', '대', '권', '잔', '장', '벌', '층', '호', '쪽', '편', '측', '앞', '뒤', '위', '밑', '옆', '속', '밖']);
 /** 한 글자 한자로 겹낱말 끝을 맞출 때 쓰지 않는 말 (때 · 사람 · 크기 · 방향처럼 어디에나 붙는 글자) */
 const CJK_ONE_CHAR_SKIP = new Set(['日', '月', '年', '天', '夜', '时', '時', '人', '事', '手', '心', '目', '口', '家', '门', '門', '话', '話', '声', '聲', '色', '气', '氣', '力', '次', '回', '番', '点', '點', '面', '边', '邊', '方', '处', '處', '样', '樣', '种', '種', '大', '小', '老', '新', '旧', '舊', '好', '长', '長', '短', '高', '低', '多', '少', '早', '晚', '快', '慢', '冷', '热', '熱', '中', '前', '后', '後', '今', '本', '分', '物', '者', '子']);
@@ -10583,7 +10632,8 @@ function addressRows(store) {
 
 /** 기한이 있는 서약을 가까운 것부터 — 작중 날로 남은 날을 센다. 기한을 넘긴 지 오래고 그사이 언급도 없으면 뺀다 */
 function pickStoryDeadlines(store, max = 5) {
-    const turns = [...store.turns].sort((a, b) => a.turnIndex - b.turnIndex);
+    const tlStart = timelineStart(store);
+    const turns = [...store.turns].filter(t => t.turnIndex >= tlStart).sort((a, b) => a.turnIndex - b.turnIndex);
     const dayAt = new Map();
     let acc = 0;
     for (const t of turns) { acc += Number(t.elapsedDays) || 0; dayAt.set(t.turnIndex, acc); }
@@ -10591,6 +10641,7 @@ function pickStoryDeadlines(store, max = 5) {
     for (const l of store.locks) {
         const d = l.due;
         if (l.status !== 'active' || !d || !(Number(d.in) > 0)) continue;
+        if ((d.turn || 0) < tlStart) continue; // 지난 시간선의 기한은 되감기 뒤 지금 카운트다운으로 싣지 않는다
         const start = dayAt.get(d.turn) ?? 0;
         const remaining = start + Number(d.in) - acc;
         if (remaining < -0.5 && store.turnCounter - threadTouched(l) > 50) continue;
@@ -10718,7 +10769,7 @@ async function buildPacketSections(query, supervisorPlan) {
     // 요약 때 "뒤집혔다 · 끝났다"고 본 세계관 줄은 싣지 않는다 (서고에는 남고, 다시 적히면 돌아온다)
     // 세계관 줄 여덟 — 뒤에서 여덟만 자르면 나중에 붙은 잔 설정이 이야기 첫머리의 뼈대 설정을 밀어낸다. 직접 적은 줄과 가장 먼저 선 셋은 지키고, 나머지 자리를 최근에 확인된 줄로 채운다
     const rules = (() => {
-        const live = store.worldRules.filter(r => r.expired == null);
+        const live = store.worldRules.filter(r => r.expired == null && !isEndedRuleValue(r.value));
         if (live.length <= 8) return live;
         const keep = new Set(live.filter(r => r.manual).slice(-8));
         for (const r of [...live].sort((a, b) => (a.createdTurn ?? a.turnIndex ?? 0) - (b.createdTurn ?? b.turnIndex ?? 0)).slice(0, 3)) if (keep.size < 8) keep.add(r);
@@ -10831,8 +10882,8 @@ async function buildPacketSections(query, supervisorPlan) {
                 if (worn) return age <= 40;
                 return age <= 16;
             }
-            // 다친 곳은 낫는다 — 작중 사흘이 지나도록 다시 적히지 않았으면 내린다 (오래가는 흉 · 장애는 그 뒤에도 이야기에 나오면 다시 적힌다)
-            if (canonSlot(s.slot) === 'injury' && dayMap && (dayMap.get(s.turnIndex) ?? 0) >= 3) return false;
+            // 다친 곳은 낫는다 — 작중 사흘이 지나도록 다시 적히지 않았거나 되감기 전 시간선의 부상이면 내린다 (오래가는 흉 · 장애는 그 뒤에도 이야기에 나오면 다시 적힌다)
+            if (canonSlot(s.slot) === 'injury' && dayMap && (dayMap.prior.has(s.turnIndex) || (dayMap.get(s.turnIndex) ?? 0) >= 3)) return false;
             // 지금 하려는 일(goal)은 그날의 것이다 — 날이 바뀌면 내린다. 오래 품는 목표는 기억(goal)으로 따로 남아 관련 있을 때 떠오른다
             if (canonSlot(s.slot) === 'goal' && filedEarlierDay(s)) return false;
             // 인물이 "있는 자리" — 장면의 장소가 바뀌었거나, 그 뒤에 하던 일이 새로 적혔거나, 날이 바뀌었으면 지난 자리다
@@ -10932,13 +10983,14 @@ async function buildPacketSections(query, supervisorPlan) {
     const notOnScreen = (x) => x.fromTurn < preservedFromTurn;
     const localSummaries = [
         ...store.arcSummaries.filter(s => !s.carried && notOnScreen(s)).map(s => ({ ...s, level: 'arc' })),
-        // 묶음 요약은 최근 3개 — 다만 연대기보다 앞에 묶음으로 남은 것(합친 글이 검수에 걸려 그대로 둔 구간)은 개수와 상관없이 싣는다.
-        // 그 구간은 연대기가 대신해 주지 않는다: 최근 3개에서 밀려나면 이야기 한가운데가 통째로 빈다
+        // 묶음 요약은 연대기로 묶이기 전(arcMergeAt)까지 누락 없이 싣는다 — 연대기보다 앞의 묶음도 개수와 상관없이 싣는다.
+        // 예전처럼 끝 3개만 자르면 청크가 4~6개 쌓인 구간에서 중간 서사가 연대기에도, 최근 챕터에도 없어 통째로 비었다
         ...(() => {
             const arcEnd = store.arcSummaries.filter(s => !s.carried).reduce((mx, s) => Math.max(mx, s.toTurn), 0);
             const shown = store.chunkSummaries.filter(notOnScreen);
             const behind = shown.filter(s => s.fromTurn < arcEnd);
-            return [...behind, ...shown.filter(s => !behind.includes(s)).slice(-3)];
+            const tailCap = Math.max(3, Number(settings.arcMergeAt) || 6);
+            return [...behind, ...shown.filter(s => !behind.includes(s)).slice(-tailCap)];
         })().map(s => ({ ...s, level: 'chunk' })),
     ].sort((a, b) => a.fromTurn - b.fromTurn);
     // 지금 시점이 모르는 가려 둔 일을 적은 줄은 장부에 싣지 않는다 (기억 · 전환점과 같은 기준)
@@ -11926,8 +11978,11 @@ async function composeSplitPacket(parts, opts, level) {
             }
             // 장면에 따라 실리고 빠지는 줄(서약 · 물건 · 세계관 · 전환점)은 이번 목록에 없어도 기록이 살아 있으면 지워진 게 아니다 — 장면이 바뀔 때마다 장부를 새로 떠 캐시를 깨지 않는다
             if (e.sec === 'Pledges') return (store.locks || []).some(l => (l.id === id || l.summary === id) && l.status === 'active' && !l.disabled);
+            if (e.sec === 'Broken') return (store.locks || []).some(l => l.id === id && l.status === 'resolved' && l.outcome === 'broken' && !l.disabled);
+            if (e.sec === 'Plan') return (store.locks || []).some(l => l.id === id && normLockKind(l.kind) === 'author_plan' && l.status === 'active' && l.veil);
+            if (e.sec === 'Story So Far') return (store.chunkSummaries || []).some(c => (c.id || `${c.fromTurn}-${c.toTurn}`) === id) || (store.arcSummaries || []).some(a => (a.id || `${a.fromTurn}-${a.toTurn}`) === id);
             if (e.sec === 'Items') return (store.items || []).some(x => (x.id === id || x.name === id) && !x.disabled && x.dormant == null);
-            if (e.sec === 'Canon') return (store.worldRules || []).some(r => (r.id === id || r.key === id) && r.expired == null);
+            if (e.sec === 'Canon') return (store.worldRules || []).some(r => (r.id === id || r.key === id) && r.expired == null && !isEndedRuleValue(r.value));
             if (e.sec === 'Turning Points') return (store.milestones || []).some(m => (m.id === id || m.title === id) && !m.disabled);
             return false;
         };
@@ -12663,9 +12718,12 @@ function invalidateTurnByMesId(mesId) {
     const store = getStore();
     const turn = store.turns.find(t => t.mesId === mesId);
     if (!turn) return;
-    removeDerivedForTurn(store, turn.turnIndex);
+    const droppedTurn = turn.turnIndex;
+    removeDerivedForTurn(store, droppedTurn);
+    dropAffectedSummaries(store, [droppedTurn]);
     store.turns = store.turns.filter(t => t.mesId !== mesId);
     renumberTurns(store); // 되메김 — 다음 기록이 빈틈없는 번호를 받도록
+    stableFreeze = null; delete store.frozenLedger;
     persistStore();
     updateStatusUI();
 }
