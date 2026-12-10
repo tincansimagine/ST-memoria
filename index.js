@@ -11858,49 +11858,8 @@ let injectionEpoch = 0;
 
 /** 토큰 예산에 맞춰 단계적으로 주입 내용을 줄인다. 서약과 캐논은 마지막까지 유지. */
 let supervisorParts = null;
-/** 실리태번의 컨텍스트 한도와 다른 프롬프트(프리셋 · 카드 · 다른 확장 · 최근 원문 몫)를 보고 장부가 써도 안전한 최대 토큰을 구한다. 한도를 모르면 설정값 그대로 */
-function effectiveTokenBudget(settings = getSettings()) {
-    const want = Math.max(200, Number(settings.tokenBudget) || 20000);
-    const ctx = getContext();
-    const max = Number(ctx?.maxContext) || 0;
-    if (!(max > 0)) return want;
-    const maxReply = Math.min(Math.floor(max * 0.4), Math.max(0, Number(oai_settings?.openai_max_tokens) || 0));
-    let overhead = 0;
-    try {
-        const ch = ctx?.characters?.[ctx.characterId];
-        if (ch) overhead += roughTokens([ch.description, ch.personality, ch.scenario, ch.mes_example, ch.system_prompt].filter(Boolean).join('\n'));
-        if (power_user?.persona_description) overhead += roughTokens(power_user.persona_description);
-        const ext = ctx?.extensionPrompts || {};
-        for (const [k, p] of Object.entries(ext)) {
-            if (k === INJECT_KEY || k === INJECT_KEY_STABLE || !p?.value) continue;
-            overhead += roughTokens(p.value);
-        }
-        const order = oai_settings?.prompt_order?.find(x => x?.character_id === 100001 || x?.character_id === 100000)?.order;
-        const enabledIds = Array.isArray(order) ? new Set(order.filter(x => x?.enabled).map(x => x.identifier)) : null;
-        for (const p of (oai_settings?.prompts || [])) {
-            if (!p?.content || p.marker) continue;
-            if (enabledIds ? !enabledIds.has(p.identifier) : p.enabled === false) continue;
-            overhead += roughTokens(p.content);
-        }
-    } catch { /* ignore */ }
-    // 최근 대화 최소 2개는 원문으로 들어갈 자리를 반드시 남겨 둔다 (장부가 채팅 원문을 통째로 밀어내는 사고 방지)
-    let recentNeed = 0, seen = 0;
-    const end = activeChatEnd();
-    for (let i = end - 1; i >= 0 && seen < 2; i--) {
-        const m = chat[i];
-        if (!m || m.is_system) continue;
-        recentNeed += roughTokens(m.mes || '') + 16;
-        seen++;
-    }
-    const chatFloor = Math.min(Math.floor(max * 0.35), Math.max(recentNeed, seen ? 2000 : 0));
-    const room = max - maxReply - overhead - chatFloor;
-    if (room >= want) return want;
-    return Math.max(400, Math.min(want, room));
-}
-
 async function buildPacketWithinBudget(query, supervisorPlan) {
     const settings = getSettings();
-    const budget = effectiveTokenBudget(settings);
     // 연출 계획을 받느라 방금 지은 것이 있으면 다시 짓지 않는다 — 회상(외부 임베딩 호출 포함)이 한 턴에 두 번 돌던 것. 계획은 장부의 한 칸일 뿐 회상을 바꾸지 않는다
     const held = supervisorParts; supervisorParts = null;
     const parts = held && held.query === query && held.store === getStore() && Date.now() - held.at < 120000
@@ -11956,13 +11915,13 @@ async function buildPacketWithinBudget(query, supervisorPlan) {
         const text = renderPacket(parts, { ...ladder[i], stableMode: splitMode });
         if (i > 0 && i < ladder.length - 1 && text === prevText) continue; // 앞 단과 글이 같으면(줄일 가운데 연대기가 없는 채팅) 다시 세지 않는다
         prevText = text;
-        if (density > 0 && text.length * density > budget * 1.15 && i < ladder.length - 1) continue;
+        if (density > 0 && text.length * density > settings.tokenBudget * 1.15 && i < ladder.length - 1) continue;
         const tokens = await getTokenCountAsync(text);
         if (text.length) density = tokens / text.length;
-        if (tokens > budget) continue;
+        if (tokens > settings.tokenBudget) continue;
         const done = finish(text, tokens, i, ladder[i]);
         if (splitMode) {
-            const parted = await composeSplitPacket(parts, ladder[i], i, budget);
+            const parted = await composeSplitPacket(parts, ladder[i], i);
             if (parted) return { ...done, ...parted, diagnostics: { ...done.diagnostics, sections: packetSections(parted.text), split: parted.split } };
         }
         return done;
@@ -11978,9 +11937,9 @@ async function buildPacketWithinBudget(query, supervisorPlan) {
         const nextBody = `${body}- [${normLockKind(lock.kind)}] ${lock.summary}\n`;
         const candidate = `${header}${nextBody}${PACKET_FOOTER}`;
         // 어림으로도 넘치는 줄은 세지 않고 건너뛴다 (토큰 세기는 서버 왕복일 수 있다)
-        if (density > 0 && candidate.length * density > budget * 1.15) continue;
+        if (density > 0 && candidate.length * density > settings.tokenBudget * 1.15) continue;
         const count = await getTokenCountAsync(candidate);
-        if (count <= budget) { body = nextBody; text = candidate; tokens = count; }
+        if (count <= settings.tokenBudget) { body = nextBody; text = candidate; tokens = count; }
     }
     return finish(text, tokens, ladder.length, {}, true);
 }
@@ -12006,7 +11965,7 @@ function stableOptsOf(opts) {
     return out;
 }
 
-async function composeSplitPacket(parts, opts, level, budget = getSettings().tokenBudget) {
+async function composeSplitPacket(parts, opts, level) {
     const settings = getSettings();
     const chatId = getCurrentChatId();
     // 머리말 문구가 달라지는 조건이 바뀌면 얼려 둔 장부도 낡은 것이다
@@ -12074,7 +12033,7 @@ async function composeSplitPacket(parts, opts, level, budget = getSettings().tok
         const nowTokens = await getTokenCountAsync(nowText);
         const tokens = stableFreeze.tokens + nowTokens;
         // 달라진 줄이 쌓여 예산을 넘겼으면 장부를 새로 떠서 덜어낸다
-        if (!why && tokens > budget) { stableFreeze = null; continue; }
+        if (!why && tokens > settings.tokenBudget) { stableFreeze = null; continue; }
         return { text: `${stableFreeze.text}\n\n${nowText}`, stableText: stableFreeze.text, nowText, tokens,
             split: { stableTokens: stableFreeze.tokens, nowTokens, delta: delta.length, frozenAtTurn: stableFreeze.turn, refreshed: Boolean(why) } };
     }
