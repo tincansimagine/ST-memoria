@@ -8878,6 +8878,7 @@ async function unhideMemoriaHidden() {
         if (k < idx.length) start = idx[k];
     }
     for (const i of idx) if (chat[i]?.extra) delete chat[i].extra.memoria_hidden;
+    stableFreeze = null; delete getStore().frozenLedger;
     getContext().saveChatDebounced?.();
     return idx.length;
 }
@@ -10482,10 +10483,16 @@ function sceneTail(text, max = 600) {
     const at = cut.search(/(?<=[.!?。…"”」』\n])\s*\S/u);
     return (at > 0 && at < max * 0.5 ? cut.slice(at) : cut).trim();
 }
+/** 다시 쓰기 · 스와이프 중이면 지금 덮어쓸 끝 AI 답변을 제외한 채팅 길이 */
+function activeChatEnd() {
+    const rewriting = chatGenerating && ['regenerate', 'swipe'].includes(lastGenerationType);
+    return rewriting && chat.length > 0 && chat[chat.length - 1] && !chat[chat.length - 1].is_user ? chat.length - 1 : chat.length;
+}
 function currentRecallQuery() {
+    const end = activeChatEnd();
     if (effectivePerspective() === NARRATOR_PERSPECTIVE) {
         // 소설 이어쓰기에서는 오래전 사용자 답장 대신 마지막 장면의 끝을 기준으로 찾는다.
-        for (let i = chat.length - 1; i >= 0; i--) {
+        for (let i = end - 1; i >= 0; i--) {
             if (!chat[i] || chat[i].is_system || isSideMessage(chat[i])) continue;
             const text = visibleProse(chat[i].mes || '').trim();
             if (text) return chat[i].is_user ? text : sceneTail(text);
@@ -10494,7 +10501,7 @@ function currentRecallQuery() {
     }
     // 내 입력이 마지막 답변보다 뒤에 있을 때만 그 입력이 질의다. 입력 없이 이어 받는 중이면 마지막 내 입력은
     // 수십 턴 전 것일 수 있다 — 그걸로 찾으면 옛 장면이 회상된다. 그땐 마지막 장면의 끝으로 찾는다.
-    for (let i = chat.length - 1; i >= 0; i--) {
+    for (let i = end - 1; i >= 0; i--) {
         const m = chat[i];
         if (!m || m.is_system || isSideMessage(m) || !m.mes) continue;
         const text = visibleProse(m.mes).trim();
@@ -10845,7 +10852,8 @@ async function buildPacketSections(query, supervisorPlan) {
     // 장면 우선: 최근 메시지에 이름(별칭 포함)이 등장한 인물을 먼저 싣는다 —
     // 대인원 채팅에서 "지금 장면에 있는" 인물이 상한(10명)에 잘려 나가지 않게
     // 숨은 패킷 속 이름이 "장면에 있다"로 오인되지 않게 걷어낸 본문으로 판정
-    const recentSceneText = chat.slice(-4).map(m => visibleProse(m?.mes)).join('\n').toLowerCase();
+    const chatEnd = activeChatEnd();
+    const recentSceneText = chat.slice(Math.max(0, chatEnd - 4), chatEnd).map(m => visibleProse(m?.mes)).join('\n').toLowerCase();
     // 사서가 적어 둔 "지금 장면에 있는 인물"도 함께 본다 — 최근 몇 메시지에 이름이 안 불려도 자리에 있는 사람
     const filedPresent = String(scene.present || '').toLowerCase();
     const sceneHay = `${recentSceneText}\n${filedPresent}`;
@@ -11025,7 +11033,7 @@ async function buildPacketSections(query, supervisorPlan) {
     // 기록이 몇 답변 늦었는지 — 장면·상태는 그 시점 값이다 (묶어 기록·기록 지연 때문에 최근 답변은 아직 안 적혔다)
     const lastRecorded = store.turns.reduce((mx, t) => (t.failed ? mx : Math.max(mx, t.mesId ?? -1)), -1);
     let recordLag = 0;
-    for (let i = lastRecorded + 1; i < chat.length; i++) if (chat[i] && !chat[i].is_user && !chat[i].is_system) recordLag++;
+    for (let i = lastRecorded + 1; i < chatEnd; i++) if (chat[i] && !chat[i].is_user && !chat[i].is_system) recordLag++;
     // 상태마다 "몇 답 전에 적힌 것인가" — 기록은 몇 답씩 묶여 늦게 적히고 칸마다 적힌 때가 다르다. 한 줄에 나란히 실리면 모두 지금 것으로 읽힌다.
     // 턴 번호 차이가 아니라 그 상태가 적힌 메시지 뒤로 실제 AI 답이 몇 개인지를 센다 (숨긴 답도 답이다). 메시지를 못 찾으면(인계 · 삭제) 턴 차이에 밀린 기록 수를 더한다
     const mesOfTurn = new Map(store.turns.map(t => [t.turnIndex, Number(t.mesId)]));
@@ -11208,7 +11216,7 @@ async function buildPacketSections(query, supervisorPlan) {
     // 최근에 어긴 약속 · 새어 나간 비밀 — 그 일을 당한 사람은 잊지 않는다 (120턴 안, 셋까지)
     const broken = store.locks.filter(l => l.status === 'resolved' && l.outcome === 'broken' && store.turnCounter - (l.resolvedTurn ?? -999) <= 120)
         .sort((a, b) => (b.resolvedTurn ?? 0) - (a.resolvedTurn ?? 0)).slice(0, 3);
-    return trimLedgerShelves({ stateAge, recallIntent, recallShort, recallCentered, broken, feelings, driftNotes, recordLag, returning, bonds, plans, nowIds, address, deadlines, cards, minds, misbeliefs, transcript, trackerLine, voice: String(settings.recallVoice || 'natural'), pace: String(settings.storyPace || 'normal'), voices, banned, styleGuard: settings.styleGuard !== false, recallQuotes: settings.recallQuotes !== false, banTell: settings.banTell === true,
+    return trimLedgerShelves({ stateAge, recallIntent, recallShort, recallCentered, broken, feelings, driftNotes, recordLag, preservedFromTurn, returning, bonds, plans, nowIds, address, deadlines, cards, minds, misbeliefs, transcript, trackerLine, voice: String(settings.recallVoice || 'natural'), pace: String(settings.storyPace || 'normal'), voices, banned, styleGuard: settings.styleGuard !== false, recallQuotes: settings.recallQuotes !== false, banTell: settings.banTell === true,
         publicRecall: publicRecallDeduped, protectedRecall, hiddenProtected, locks, rules, scene, placeLook: settings.placeNotes !== false ? placeLookFor(store, scene.status?.place || scene.location) : null, states, characters, milestones, items, summaries, supervisorPlan, narratorMode, turnNow: store.turnCounter, storyAges, storyTotalDays, nowNote, sources: await pickDossierExcerpts(query, recallContext), recallCandidates, trace }, settings);
 }
 
@@ -11528,7 +11536,8 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
             // 예산이 빠듯하면 가운데 연대기를 빼기 전에 먼저 줄인다 — 언제 · 어디(WHEN)와 지금도 이어지는 변화(SHIFTS)만 남겨, 어느 구간도 통째로 비지 않게
             const squeeze = compactArcs && s.level === 'arc' && !s.saga && !s.carried && !s.recalled && si < sums.length - 1;
             const base = squeeze ? { ...s, text: compactChronicle(s.text) } : s;
-            const body = si === sums.length - 1 && !s.recalled ? base : { ...base, text: stripOpenLines(base.text) }; // 떠올린 옛 챕터의 "안 풀린 것"은 그때 일이다
+            const keepOpen = si === sums.length - 1 && !s.recalled && (s.carried || (s.toTurn || 0) < (parts.preservedFromTurn ?? Infinity));
+            const body = keepOpen ? base : { ...base, text: stripOpenLines(base.text) }; // 떠올린 옛 챕터나 끝이 이미 원문으로 보이는 요약의 "안 풀린 것"은 싣지 않는다
             // 그 대목이 이야기 며칠째의 일인지 — 절대값이라 턴이 지나도 바뀌지 않는다 (고정 장부의 캐시를 깨지 않는다)
             const dA = s.carried ? null : parts.storyAges?.dayOf?.get(s.fromTurn), dB = s.carried ? null : parts.storyAges?.dayOf?.get(s.toTurn);
             const span = !s.carried && parts.storyAges?.prior?.has(s.toTurn) ? ' · earlier timeline'
@@ -11990,7 +11999,11 @@ async function composeSplitPacket(parts, opts, level) {
             if (e.sec === 'Pledges') return (store.locks || []).some(l => (l.id === id || l.summary === id) && l.status === 'active' && !l.disabled);
             if (e.sec === 'Broken') return (store.locks || []).some(l => l.id === id && l.status === 'resolved' && l.outcome === 'broken' && !l.disabled);
             if (e.sec === 'Plan') return (store.locks || []).some(l => l.id === id && normLockKind(l.kind) === 'author_plan' && l.status === 'active' && l.veil);
-            if (e.sec === 'Story So Far') return (store.chunkSummaries || []).some(c => (c.id || `${c.fromTurn}-${c.toTurn}`) === id) || (store.arcSummaries || []).some(a => (a.id || `${a.fromTurn}-${a.toTurn}`) === id);
+            if (e.sec === 'Story So Far') {
+                const cut = parts.preservedFromTurn ?? Infinity;
+                return (store.chunkSummaries || []).some(c => (c.id || `${c.fromTurn}-${c.toTurn}`) === id && (c.toTurn || 0) < cut)
+                    || (store.arcSummaries || []).some(a => (a.id || `${a.fromTurn}-${a.toTurn}`) === id && (a.carried || (a.toTurn || 0) < cut));
+            }
             if (e.sec === 'Items') return (store.items || []).some(x => (x.id === id || x.name === id) && !x.disabled && x.dormant == null);
             if (e.sec === 'Canon') return (store.worldRules || []).some(r => (r.id === id || r.key === id) && r.expired == null && !isEndedRuleValue(r.value));
             if (e.sec === 'Turning Points') return (store.milestones || []).some(m => (m.id === id || m.title === id) && !m.disabled);
@@ -12087,8 +12100,9 @@ let lastInjected = { main: '', stable: '' };
  */
 function ledgerDepth() {
     const base = Math.max(0, Number(getSettings().injectDepth) || 0);
+    const end = activeChatEnd();
     let trailingUser = 0;
-    for (let i = chat.length - 1; i >= 0; i--) {
+    for (let i = end - 1; i >= 0; i--) {
         const m = chat[i];
         if (!m || m.is_system) continue;
         if (!m.is_user) break;
@@ -12099,7 +12113,7 @@ function ledgerDepth() {
     const lastRecorded = (store.turns || []).reduce((mx, t) => (t.failed ? mx : Math.max(mx, t.mesId ?? -1)), -1);
     let unrecorded = 0;
     if (lastRecorded >= 0) {
-        for (let i = chat.length - 1; i > lastRecorded; i--) {
+        for (let i = end - 1; i > lastRecorded; i--) {
             const m = chat[i];
             if (!m || m.is_system) continue;
             unrecorded++;
@@ -16420,7 +16434,12 @@ function bindUI() {
             toastr.info('요약이 커버한 옛 메시지를 숨겼습니다. 도구 탭에서 언제든 해제할 수 있습니다.', 'Memoria');
         } else {
             // 끄면 숨겨 둔 것도 되돌린다 — 꺼도 숨긴 채로 남아 있으면 끈 게 아니다
-            try { const n = await unhideMemoriaHidden(); if (n) toastr.info(`자동 숨김을 꺼서, 숨겨 두었던 메시지 ${n}개를 다시 보이게 했습니다.`, 'Memoria'); }
+            try {
+                const n = await unhideMemoriaHidden();
+                stableFreeze = null; delete getStore().frozenLedger;
+                await updateInjection({ quiet: true });
+                if (n) toastr.info(`자동 숨김을 꺼서, 숨겨 두었던 메시지 ${n}개를 다시 보이게 했습니다.`, 'Memoria');
+            }
             catch (e) { console.error(`[${MODULE_NAME}] 숨김 되돌리기 실패:`, e); }
         }
     });
