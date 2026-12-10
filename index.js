@@ -10562,7 +10562,7 @@ function titleReferred(store, hayLower) {
     return out;
 }
 
-const PLEDGE_AUDIT_PROMPT = `You audit the open-pledge list of a long roleplay against its story records. Each pledge is tagged like [a1]. A pledge is OVER when the records show it has already been settled: the secret came out or stopped mattering, the people it was kept from found out, the promise was kept or dropped, the question was answered, the situation it guarded ended.
+const PLEDGE_AUDIT_PROMPT = `You audit the open-pledge list of a long roleplay against its story records. Each pledge is tagged like [a1]. A pledge is OVER when the records show it has already been settled: the secret came out or stopped mattering, the people it was kept from found out, the promise was kept or dropped, the question was answered, the situation it guarded ended. A pledge is also OVER when it never carried weight: a passing remark filed as a promise (a casual offer or pleasantry like "let's grab dinner sometime", an invitation, a routine plan, an errand, advice) that the story has not leaned on since — quote the pledge's own words and say in how that it was only a casual remark.
 
 For each pledge that is over, quote the few words of the records that show it. If the records do not plainly show it, the pledge is still open — leave it out. Never guess.
 
@@ -10590,7 +10590,7 @@ async function auditPledges(store) {
     for (const o of (Array.isArray(parsed?.over) ? parsed.over : [])) {
         const l = tags.get(String(o?.tag || '').trim().toLowerCase());
         const how = cleanStr(o?.how, 200);
-        if (!l || l.status !== 'active' || !groundedIn(cleanStr(o?.said, 120), material) || soundsHedged(how)) continue;
+        if (!l || l.status !== 'active' || !groundedIn(cleanStr(o?.said, 120), `${material}\n${l.summary || ''}`) || soundsHedged(how)) continue;
         l.suggestResolved = true;
         l.suggestTurn = store.turnCounter;
         if (how) l.suggestHow = how;
@@ -11552,7 +11552,7 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
     if (parts.locks.length) {
         // "지금 일어나는 일"이 아니라 "깔려 있는 압력"임을 명시 — 모델이 서약 소재를
         // 매 턴 억지로 무대에 올리거나 성급히 해소해 버리는 과잉 반응 방지
-        stable.push('## Pledges (standing background the story keeps, not something happening now — a secret stays with the people its entry names, an open thread stays open, a [foreshadow] waits for its payoff; each surfaces only when the scene reaches it. An open pledge is never a task for this reply: no one brings one up just to settle it, and the scene is not steered toward it)');
+        stable.push('## Pledges (standing background the story keeps, not something happening now — a secret stays with the people its entry names, an open thread stays open, a [foreshadow] waits for its payoff, a feeling\'s "would ease if" is what could ease it someday, not a goal; each surfaces only when the scene reaches it. An open pledge is never a task for this reply: no one brings one up just to settle it, and the scene is not steered toward it)');
         for (const l of parts.locks) {
             const feel = normLockKind(l.kind) === 'feeling' && (l.cause || l.needs) ? ` (${[l.cause ? `from: ${l.cause}` : '', l.needs ? `would ease if: ${l.needs}` : ''].filter(Boolean).join('; ')})` : '';
             entry('Pledges', l.id || l.summary, `- [${normLockKind(l.kind)}] ${l.summary}${feel}${l.latest?.text ? ` — now: ${l.latest.text}` : ''}`);
@@ -11560,7 +11560,7 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
     }
     // 어긴 약속 · 새어 나간 비밀: 풀린 서약은 장부에서 빠지지만, 어긴 것은 그 일을 당한 사람의 마음에 남는다 — 다시 무대에 올리라는 뜻이 아니라 대하는 태도에 배어 있게
     if (parts.broken?.length) {
-        stable.push('## Broken (promises broken, secrets let out — over, but those it was owed to remember: it colors how they treat the one who broke it)');
+        stable.push('## Broken (promises broken, secrets let out — over, but those it was owed to remember: it colors how they treat the one who broke it, mostly unspoken; no one brings it up just to air it again)');
         for (const l of parts.broken) entry('Broken', l.id, `- [${normLockKind(l.kind)}] ${l.summary}${l.resolution ? ` — ${l.resolution}` : ''}`);
     }
     if (parts.plans?.length) {
@@ -11725,7 +11725,7 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
                 : own ? ` ${own}`
                 : canonSlot(s.slot) === 'injury' ? ''
                 : !freshChange && staleDays >= 3
-                ? ` (unchanged for ~${humanizeStoryDays(staleDays)} in-story — consider whether this should still hold)`
+                ? ` (unchanged for ~${humanizeStoryDays(staleDays)} in-story — it may have quietly changed off-page; nothing needs to address it)`
                 : !freshChange && staleDays >= 1 ? ` (as of ~${humanizeStoryDays(staleDays)} ago in-story)` : '';
             return `- ${s.entity}.${s.slot} = ${s.value}${was}${stale}${s.claim === 'belief' ? ` (belief${s.owner ? ` of ${s.owner}` : ''})` : ''}`;
         };
