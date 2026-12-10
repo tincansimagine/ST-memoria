@@ -15328,8 +15328,8 @@ function warnIfChatStarved(data) {
     if (!hasVisibleAssistant) return;
     if (!data.chat.some(m => m?.role === 'assistant')) {
         lastStarveWarnAt = Date.now();
-        logActivity('error', `컨텍스트 크기 부족으로 최근 채팅 원문이 프롬프트에서 빠졌어요 (장부 ${lastPacketTokens.toLocaleString()}토큰) — 실리태번 컨텍스트 크기를 올리거나 Memoria 토큰 예산을 줄여 주세요`);
-        toastr.warning('컨텍스트 크기가 부족해 최근 채팅 원문이 프롬프트에서 통째로 빠졌어요! 실리태번 컨텍스트 크기를 올리거나 Memoria 토큰 예산을 줄여 주세요.', 'Memoria', { timeOut: 10000 });
+        logActivity('error', `컨텍스트 여유 부족으로 최근 채팅 원문이 프롬프트에서 빠졌어요 (장부 ${lastPacketTokens.toLocaleString()}토큰) — 실리태번 최대 응답 길이(Max Response)를 줄이거나 컨텍스트 크기 상향 · Memoria 토큰 예산 축소를 확인해 주세요`);
+        toastr.warning('컨텍스트 여유가 부족해 최근 채팅 원문이 프롬프트에서 통째로 빠졌어요! 실리태번 최대 응답 길이(Max Response)를 줄이거나, 컨텍스트 크기를 올리거나, Memoria 토큰 예산을 낮춰 주세요.', 'Memoria', { timeOut: 12000 });
     }
 }
 function hideBannedPhrases(data) {
