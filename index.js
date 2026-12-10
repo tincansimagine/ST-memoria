@@ -15326,7 +15326,13 @@ function warnIfChatStarved(data) {
     const end = activeChatEnd();
     const hasVisibleAssistant = chat.slice(0, end).some(m => m && !m.is_user && !m.is_system && String(m.mes || '').trim());
     if (!hasVisibleAssistant) return;
-    if (!data.chat.some(m => m?.role === 'assistant')) {
+    // 역할로만 보지 않는다 — 대화를 한 덩어리 user 메시지로 합치거나 매크로로 싣는 프리셋은 assistant 역할이 없어도 원문이 들어 있다
+    const textOf = (m) => typeof m?.content === 'string' ? m.content : Array.isArray(m?.content) ? m.content.map(p => p?.text || '').join('\n') : '';
+    const sent = data.chat.map(textOf).join('\n');
+    const recent = chat.slice(0, end).filter(m => m && !m.is_system && String(m.mes || '').trim()).slice(-4)
+        .map(m => String(m.mes).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()).filter(t => t.length >= 12);
+    const seen = recent.some(t => { const mid = Math.max(0, Math.floor(t.length / 2) - 15); return sent.replace(/\s+/g, ' ').includes(t.slice(mid, mid + 30)); });
+    if (!seen && !data.chat.some(m => m?.role === 'assistant')) {
         lastStarveWarnAt = Date.now();
         logActivity('error', `컨텍스트 여유 부족으로 최근 채팅 원문이 프롬프트에서 빠졌어요 (장부 ${lastPacketTokens.toLocaleString()}토큰) — 실리태번 최대 응답 길이(Max Response)를 줄이거나 컨텍스트 크기 상향 · Memoria 토큰 예산 축소를 확인해 주세요`);
         toastr.warning('컨텍스트 여유가 부족해 최근 채팅 원문이 프롬프트에서 통째로 빠졌어요! 실리태번 최대 응답 길이(Max Response)를 줄이거나, 컨텍스트 크기를 올리거나, Memoria 토큰 예산을 낮춰 주세요.', 'Memoria', { timeOut: 12000 });
