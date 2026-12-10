@@ -10514,8 +10514,8 @@ function currentRecallQuery() {
 const ONE_SYL_VERB_FORM = /^(?:(?:가|오|파|사|보|주|타|쓰|크|치|내|세|매|두|누|지|되|하|서|자)(?:는|던|니|면|고|며|자|요|서|지|네|라|렴|ㄹ래|줘)|(?:먹|잡|받|찾|앉|읽|입|벗|씻|닫|묻|믿|죽|웃|놓|넣|낳|심|숨|걷|듣|싣|줍|굽|돕|눕|덮|깎|닦|볶|꺾|섞|찢|쫓|뱉|맡|짓|젓|긋|빗|뽑|씹|접|감|참|품|삼|담|남|넘)(?:은|는|던|고|며|을|니|지))$/;
 // 겹낱말 끝에 뜻 없이 흔히 붙는 글자 — "물"은 "식물 · 건물 · 선물"과, "법"은 "맞춤법"과 같은 말이 아니다. 이런 글자는 세 글자 넘는 겹낱말("수돗물")에서만 끝 글자로 견준다
 const ONE_CHAR_TAILISH = new Set(['물', '법', '일', '말', '길', '집', '방', '문', '점', '선', '장', '원', '자', '기', '도', '지', '사', '수', '실', '인', '관', '부', '비']);
-const ONE_CHAR_VERB = new Set(['법', '같', '오', '헐', '엥', '에', '해', '돼', '봐', '줘', '와', '가', '써', '서', '자', '펴', '켜', '져', '쳐', '된', '껴', '쥔', '타', '치', '둔', '핀', '낀', '쓴', '큰', '딴', '싼', '짠', '낸', '댄']);
-const ONE_CHAR_SKIP = new Set(['그', '이', '저', '것', '거', '걸', '게', '건', '수', '때', '데', '줄', '중', '말', '일', '한', '두', '세', '네', '더', '다', '안', '못', '왜', '뭐', '뭘', '날', '널', '난', '넌', '내', '너', '나', '또', '좀', '잘', '곧', '늘', '참', '꽤', '막', '딱', '응', '어', '아', '야', '음', '흠', '예', '채', '척', '듯', '뿐', '쯤', '셈', '바', '곳', '등', '분', '번', '개', '명', '살', '년', '월', '시', '대', '권', '잔', '장', '벌', '층', '호', '쪽', '편', '측', '앞', '뒤', '위', '밑', '옆', '속', '밖']);
+const ONE_CHAR_VERB = new Set(['법', '같', '오', '헐', '엥', '에', '해', '돼', '봐', '줘', '와', '가', '써', '서', '자', '펴', '켜', '져', '쳐', '된', '껴', '쥔', '타', '치', '둔', '핀', '낀', '쓴', '큰', '딴', '싼', '짠', '낸', '댄', '없', '있']);
+const ONE_CHAR_SKIP = new Set(['그', '이', '저', '것', '거', '걸', '게', '건', '수', '때', '데', '줄', '중', '말', '일', '한', '두', '세', '네', '더', '다', '안', '못', '왜', '뭐', '뭘', '날', '널', '난', '넌', '내', '너', '나', '또', '좀', '잘', '곧', '늘', '참', '꽤', '막', '딱', '응', '어', '아', '야', '음', '흠', '예', '채', '척', '듯', '뿐', '쯤', '셈', '바', '곳', '등', '분', '번', '개', '명', '살', '년', '월', '시', '대', '권', '잔', '장', '벌', '층', '호', '쪽', '편', '측', '앞', '뒤', '위', '밑', '옆', '속', '밖', '들']);
 /** 한 글자 한자로 겹낱말 끝을 맞출 때 쓰지 않는 말 (때 · 사람 · 크기 · 방향처럼 어디에나 붙는 글자) */
 const CJK_ONE_CHAR_SKIP = new Set(['日', '月', '年', '天', '夜', '时', '時', '人', '事', '手', '心', '目', '口', '家', '门', '門', '话', '話', '声', '聲', '色', '气', '氣', '力', '次', '回', '番', '点', '點', '面', '边', '邊', '方', '处', '處', '样', '樣', '种', '種', '大', '小', '老', '新', '旧', '舊', '好', '长', '長', '短', '高', '低', '多', '少', '早', '晚', '快', '慢', '冷', '热', '熱', '中', '前', '后', '後', '今', '本', '分', '物', '者', '子']);
 /** 물음이라도 이것만 있으면 무엇을 콕 집은 물음이 아니다 (맞장구 · 이음말 · 의문사) */
@@ -11612,23 +11612,26 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
         for (const s of sources) lines.push(`- [${s.title}] ${cleanMultiline(s.text, 900)}`);
     }
     // 장소·날짜가 하나도 적히지 않았어도, 시계가 돌았으면 "지금이 언제인지"는 반드시 싣는다
+    // 다만 아직 기록 안 된 최신 답변이 채팅에 남아 있으면(recordLag > 0), 몇 답 전에 적힌 장소·기분·순간 정황은 이미 지나간 장면이라
+    // 모델이 옛 장면으로 되돌아간다 — 그때는 채팅에서 직접 읽은 상태창과 날짜·서사 시계만 싣는다
+    const lagged = (parts.recordLag || 0) > 0;
     if (parts.scene?.any || parts.nowNote || (parts.storyTotalDays || 0) >= 1) {
         const bits = [];
         const bar = parts.scene.status;
         // 채팅 속 상태창은 장부의 시간·장소보다 새롭고 정확하다 — 있으면 그것을 기준으로 삼는다
         if (bar) bits.push(`latest status bar: ${statusInline(bar)} (carry the in-story time, date and place on from here; move them forward only as the story does)`);
-        if (parts.scene.location && !bar?.place) bits.push(`place: ${parts.scene.location}`);
+        if (parts.scene.location && !bar?.place && !lagged) bits.push(`place: ${parts.scene.location}`);
         // 「day N」꼴의 날짜는 시계와 맞춘다 — 과거로 되돌아간 뒤에도 옛 시간선의 「day 2011」이 남아 있던 것
         if (parts.scene.date && !bar?.when) bits.push(`date: ${parts.storyAges?.today ? alignNowDay(parts.scene.date, parts.storyAges.today) : parts.scene.date}`);
-        if (parts.scene.time && !bar?.when) bits.push(`time: ${parts.scene.time}`);
-        if (parts.scene.present) bits.push(`present: ${parts.scene.present}`);
-        if (parts.scene.mood) bits.push(`mood: ${parts.scene.mood}`);
-        if (parts.nowNote) bits.push(`when: ${parts.nowNote}`);
+        if (parts.scene.time && !bar?.when && !lagged) bits.push(`time: ${parts.scene.time}`);
+        if (parts.scene.present && !lagged) bits.push(`present: ${parts.scene.present}`);
+        if (parts.scene.mood && !lagged) bits.push(`mood: ${parts.scene.mood}`);
+        if (parts.nowNote && !lagged) bits.push(`when: ${parts.nowNote}`);
         if ((parts.storyTotalDays || 0) >= 1) bits.push(`story clock: day ${parts.storyAges?.today || Math.floor(parts.storyTotalDays) + 1} — about ${humanizeStoryDays(parts.storyTotalDays)} since ${parts.storyAges?.prior?.size ? 'the story went back in time' : 'the story began'}`);
-        const lag = parts.recordLag > 0 && !bar ? ` (recorded ${parts.recordLag} repl${parts.recordLag === 1 ? 'y' : 'ies'} ago — the latest replies in the chat are newer and win)` : '';
-        lines.push(`## Scene Now — ${bits.join(' · ')}${lag}`);
-        // 이 장소의 생김새 — 그곳에 있을 때만 한 줄. 없으면 모델이 방 구조와 가구를 갈 때마다 새로 지어낸다
-        const look = parts.placeLook;
+        const lag = lagged && !bar ? ` (archive is ${parts.recordLag} repl${parts.recordLag === 1 ? 'y' : 'ies'} behind — follow the latest visible chat for current place, posture, and action)` : '';
+        if (bits.length) lines.push(`## Scene Now — ${bits.join(' · ')}${lag}`);
+        // 이 장소의 생김새 — 그곳에 있을 때만 한 줄. 없으면 모델이 방 구조와 가구를 갈 때마다 새로 지어낸다 (기록이 밀려 장소가 바뀐 뒤일 수 있으면 생략)
+        const look = lagged && !bar?.place ? null : parts.placeLook;
         if (look?.look?.length) lines.push(`(This place as the story has shown it — ${look.name}: ${clipStr(look.look.join(' · '), 200)}. It stays this way unless the story changes it; bring in only what the scene touches.)`);
     }
     if (stableMode) {
@@ -11653,7 +11656,14 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
         }
         return '';
     };
-    const allStates = takeLast(parts.states, stateLimit);
+    // 기록이 밀려 있을 때(recordLag > 0)는 1~3답 전의 자세·행동·기분·복장·자리를 싣지 않는다 — 최신 원문과 어긋나 장면을 몇 답 전으로 되감는다.
+    // 부상·몸 상태·오래가는 칸만 남긴다
+    const isLagStale = (s) => {
+        if (!lagged || s.claim === 'belief') return false;
+        const slot = canonSlot(s.slot);
+        return (isVolatileSlot(slot) && slot !== 'condition') || slot === 'location';
+    };
+    const allStates = takeLast(parts.states, stateLimit).filter(s => !isLagStale(s));
     // 장면 인물의 지금 모습은 사람마다 한 줄로 따로 — 나머지만 상태 보드에
     const peopleNow = parts.nowIds?.size ? allStates.filter(s => parts.nowIds.has(s.id)) : [];
     const states = allStates.filter(s => !peopleNow.includes(s));
@@ -11938,7 +11948,7 @@ async function buildPacketWithinBudget(query, supervisorPlan) {
 let stableFreeze = null;
 let freezeRestorable = true;   // 새로고침 · 채팅을 다시 연 직후 — 서고에 적어 둔 고정 장부를 한 번 되살릴 수 있다
 const STABLE_OPT_KEYS = ['summaryLimit', 'ruleLimit', 'charLimit', 'extraLimit', 'compactArcs'];
-const NOW_GUIDE = 'Live notes from Memoria, newer than the <memoria_ledger> block earlier in this prompt. Wherever the two differ, these notes are right.';
+const NOW_GUIDE = 'Archive notes from Memoria, newer than the <memoria_ledger> block earlier in this prompt. Wherever the two archive blocks differ, these notes win — and wherever the latest visible chat messages differ from either block, the visible chat always wins.';
 
 function stableOptsOf(opts) {
     const out = {};
@@ -12084,8 +12094,20 @@ function ledgerDepth() {
         if (!m.is_user) break;
         trailingUser++;
     }
-    // 입력 없이 이어 받을 때 깊이 0이면 장부가 마지막 답 뒤(맨 끝)에 놓여, 기록이 몇 턴 늦은 장부를 지금 장면으로 읽는다 — 적어도 마지막 답 앞에 둔다
-    return trailingUser ? Math.max(base, trailingUser + 1) : Math.max(base, 1);
+    // 기록이 몇 답 밀린 상태(묶어 기록 · 기록 지연)에서는 과거 시점 장부가 미기록 답변 뒤에 끼어들지 않게 그 위로 올린다 (최대 6메시지)
+    const store = getStore();
+    const lastRecorded = (store.turns || []).reduce((mx, t) => (t.failed ? mx : Math.max(mx, t.mesId ?? -1)), -1);
+    let unrecorded = 0;
+    if (lastRecorded >= 0) {
+        for (let i = chat.length - 1; i > lastRecorded; i--) {
+            const m = chat[i];
+            if (!m || m.is_system) continue;
+            unrecorded++;
+            if (unrecorded >= 6) break;
+        }
+    }
+    // 입력 없이 이어 받을 때 깊이 0이면 장부가 마지막 답 뒤(맨 끝)에 놓여, 기록이 몇 턴 늦은 장부를 지금 장면으로 읽는다 — 적어도 마지막 답(및 미기록 답변) 앞에 둔다
+    return Math.max(base, trailingUser ? trailingUser + 1 : 1, unrecorded);
 }
 
 function applyLedger(main, stable = '') {

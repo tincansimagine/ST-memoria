@@ -474,6 +474,7 @@ export function pastStateFilter(states, turns) {
         if (st.expired != null) return true;
         const slot = low(st.slot), at = st.turnIndex || 0, earlierDay = at < lineFrom || (dayOf.get(at) ?? today) < today; // 되돌아가기 전 시간선의 것은 지난 날의 것
         if (low(st.entity) === 'scene') return slot === 'mood' && at < Math.max(moved, clock);
+        if (slot === 'location') return at < moved || earlierDay;
         if (!VOLATILE.has(slot)) return false;
         return slot === 'outfit' ? earlierDay : (at < moved || earlierDay);
     };
