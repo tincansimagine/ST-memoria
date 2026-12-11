@@ -6154,6 +6154,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     try {
         llmBusy = true;
         updateStatusUI('기록 중…');
+        var failWhy = '';
         // 파싱 실패·API 오류(색인/시계 재계산 직후 혼잡 포함) 대비: 간격을 두고 최대 3회 시도
         for (let attempt = 0; attempt < 3 && !extracted; attempt++) {
             if (attempt > 0) await new Promise(r => setTimeout(r, attempt * 2500)); // 순간 혼잡·레이트리밋을 흘려보낸다
@@ -6166,6 +6167,9 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
                     const response = await callAuxLLM(sysPrompt + nudge, userPrompt);
                     replied = true;
                     parsed = parseJsonLoose(response);
+                    // 왜 못 읽었는지 남긴다 — 「모델 응답 오류」만으로는 빈 답(검열 · 차단)인지 형식이 깨진 건지 알 길이 없다
+                    if (!parsed) failWhy = !String(response || '').trim() ? '모델이 빈 답을 보냈어요 (검열 · 안전 필터 차단이거나 출력 한도가 너무 작음)'
+                        : `답을 JSON으로 읽지 못했어요 — 앞부분: ${String(response).replace(/\s+/g, ' ').trim().slice(0, 80)}`;
                     cutShort = parseJsonLoose.repaired;
                     if (parsed) fresh = parsed;
                 }
@@ -6200,11 +6204,14 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
             } catch (e) {
                 if (e?.cancelled) { logActivity('error', `${batch ? `#${units[0].mesId}~#${mesId}` : `#${mesId}`} 기록을 기다리다 멈췄어요 — 다음 기록 때 다시 적어요`); break; }
                 console.error(`[${MODULE_NAME}] 사서 호출 실패 (시도 ${attempt + 1}/3):`, e);
+                failWhy = `연결 오류 — ${String(e?.message || e?.error?.message || e || '').replace(/\s+/g, ' ').trim().slice(0, 160) || '이유 없음'}`;
             }
         }
         if (extracted && hostCard) stripHostFrom(extracted, hostCard); // 여러 인물을 맡는 카드의 이름으로 적힌 것은 버린다
-        if (!extracted && !silent) toastr.error('기억 기록에 실패했습니다. (모델 응답 오류)', 'Memoria');
-        if (!extracted && !(batch && replied)) logActivity('error', `${batch ? `#${units[0].mesId}~#${mesId}` : `#${mesId}`} 턴 기록 실패 — 모델 응답을 읽지 못했어요 (도구 → 색인으로 재시도)`);
+        if (!extracted && !silent) toastr.error(`기억 기록에 실패했습니다. ${failWhy || '(모델 응답 오류)'}`, 'Memoria');
+        if (!extracted) store.lastFailWhy = failWhy || '모델 응답을 읽지 못했어요';
+        else delete store.lastFailWhy;
+        if (!extracted && !(batch && replied)) logActivity('error', `${batch ? `#${units[0].mesId}~#${mesId}` : `#${mesId}`} 턴 기록 실패 — ${failWhy || '모델 응답을 읽지 못했어요'} (과거 채팅 색인으로 재시도)`);
     } finally {
         llmBusy = false;
     }
@@ -13935,7 +13942,7 @@ function refreshSimpleBudget() {
 /** 상태 줄 아랫줄 (기록 실패 · 지난 주입 크기) — 회상마다 고친다. 숫자 띠 · 어긋남 검사는 다시 하지 않는다 */
 function refreshStatusCounts(store = getStore(), chatOpen = Boolean(getCurrentChatId()), failed = store.turns.filter(t => t.failed).length) {
     $('#memoria_status_counts').text(chatOpen
-        ? (failed ? `기록 실패 ${failed}턴 — 과거 채팅 색인으로 다시 시도할 수 있어요` : lastPacketTokens ? `지난 주입 ≈ ${lastPacketTokens.toLocaleString()}토큰` : '이 채팅의 기억을 적고 있어요')
+        ? (failed ? `기록 실패 ${failed}턴 — ${store.lastFailWhy ? `마지막 이유: ${store.lastFailWhy}` : '과거 채팅 색인으로 다시 시도할 수 있어요'}` : lastPacketTokens ? `지난 주입 ≈ ${lastPacketTokens.toLocaleString()}토큰` : '이 채팅의 기억을 적고 있어요')
         : '캐릭터/채팅을 열면 이 채팅의 기억이 표시됩니다.');
     refreshSimpleBudget();
 }
