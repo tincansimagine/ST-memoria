@@ -2990,3 +2990,41 @@ body[data-memoria-paper="dark"] :is(#memoria_settings, .memoria-pop) :is(.memori
 @media (max-width: 460px) { #memoria_settings .memoria__dev-callout .menu_button { width: 100% !important; } }
 @media (max-width: 460px) { #memoria_settings .memoria__branch-actions .menu_button { width: 100% !important; } }
 /* ⟦armor:end⟧ */
+
+/* 이야기 · 읽기 — 원래 지면 위에 한 장씩 */
+#memoria_story_view .mmv-pager { display: grid; grid-template-columns: 40px minmax(0, 1fr) 40px; gap: 8px; align-items: stretch; }
+#memoria_story_view .mmv-pager select { width: 100%; min-width: 0; margin: 0; text-overflow: ellipsis; }
+#memoria_story_view .mmv-pager button {
+    background: var(--surface); color: var(--accent-ink); border: 1px solid var(--ink-line); cursor: pointer;
+    border-radius: 50%; padding: 0; margin: 0; font: 24px/1 Georgia, serif;
+}
+#memoria_story_view .mmv-pager button:hover:enabled { background: var(--soft); }
+#memoria_story_view .mmv-pager button:disabled { color: var(--faint); border-color: var(--line); cursor: default; }
+#memoria_story_view .mmv-page {
+    --book: "Iowan Old Style", "AppleMyungjo", "Batang", "Noto Serif CJK KR", serif;
+    --rule: color-mix(in srgb, var(--accent) 40%, transparent);
+    min-width: 0; padding: 0 clamp(16px, 5%, 36px); border: 1px solid var(--rule);
+    background: linear-gradient(157deg, var(--soft), transparent 225px), var(--surface);
+    color: var(--text); overflow-wrap: anywhere; box-shadow: 0 3px var(--surface), 0 4px var(--rule);
+}
+#memoria_story_view .mmv-page header { position: relative; padding: 23px 30% 19px 0; min-height: 118px; border-bottom: 1px solid var(--rule); }
+#memoria_story_view .mmv-sprig { position: absolute; top: 10px; right: -3%; width: 34%; max-width: 138px; color: var(--accent-ink); pointer-events: none; }
+#memoria_story_view .mmv-page small { color: var(--accent-ink); font: 600 12px/1.6 var(--display); letter-spacing: .09em; }
+#memoria_settings #memoria_story_view .mmv-page h4 { display: block; margin: 6px 0; font: 700 1.45em/1.45 var(--book); color: var(--text); text-wrap: balance; }
+#memoria_story_view .mmv-page header span { color: var(--dim); font-size: .9em; }
+#memoria_story_view .mmv-proof { padding-top: 12px; color: var(--bad-ink); font-size: .9em; }
+#memoria_story_view .mmv-prose { display: grid; gap: .75em; margin: 20px auto; font: 1.03em/1.95 var(--book); max-width: 42em; }
+#memoria_story_view .mmv-page figure { margin: 22px 0; padding: 16px; text-align: center; background: var(--soft); border-block: 1px solid var(--rule); }
+#memoria_story_view .mmv-page figure p { font: 700 1.08em/1.8 var(--book); color: var(--accent-ink); text-wrap: balance; }
+#memoria_story_view .mmv-page figcaption { margin-top: 8px; color: var(--dim); font-size: .9em; }
+#memoria_story_view .mmv-page .mmv-jump { margin-left: 6px; background: var(--surface); }
+#memoria_story_view .mmv-after { margin-top: 18px; display: grid; gap: 6px; font-size: .93em; line-height: 1.7; }
+#memoria_story_view .mmv-after > b { display: flex; gap: 9px; align-items: center; color: var(--accent-ink); letter-spacing: .05em; }
+#memoria_story_view .mmv-after > b::after { content: ''; height: 1px; flex: 1; background: var(--rule); }
+#memoria_story_view .mmv-after strong { margin-right: 6px; }
+#memoria_story_view .mmv-finis { text-align: center; margin: 20px 0 16px; color: var(--accent-ink); font-size: .85em; }
+#memoria_settings .mmv-story { container-type: inline-size; }
+@container (max-width: 335px) {
+    #memoria_settings .mmv-bar { flex-wrap: wrap; justify-content: end; }
+    #memoria_settings .mmv-views { flex-basis: 100%; }
+}

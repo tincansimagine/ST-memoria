@@ -10,6 +10,8 @@
  * - 연속성 검사: 모델이 낸 경고의 근거가 실제 본문에 있는지 가린다
  */
 
+import { normalizeRecordLabels } from './craft-engine.mjs';
+
 /* ------------------------------------------------------------
  * 상태창
  * ------------------------------------------------------------ */
@@ -235,12 +237,30 @@ export function isPauseMessage(text) {
  * 요약 레코드 → 화면용 구조
  * ------------------------------------------------------------ */
 
-const splitClauses = (s) => String(s || '').split(/\s+·\s+|\s*;\s+/).map(x => x.trim()).filter(Boolean);
+/** 이 구간 양끝에서 확인되는 변화만. 반대편의 마음이나 아직 하지 않은 말은 보태지 않는다. */
+export function chapterBonds(bonds, fromTurn, toTurn) {
+    const rows = [];
+    for (const b of bonds || []) {
+        if (b.disabled || !b.from || !b.to) continue;
+        const log = (b.log || []).filter(e => !e.backstory && e.turn > 0 && e.turn <= toTurn);
+        const last = log.at(-1);
+        if (!last || last.turn < fromTurn) continue;
+        const before = log.filter(e => e.turn < fromTurn).at(-1);
+        const calls = last.calls && last.calls !== before?.calls ? last.calls : '';
+        const changed = before?.stage && last.stage && before.stage !== last.stage;
+        if (!calls && !changed) continue;
+        rows.push({ from: b.from, to: b.to, turn: last.turn, calls,
+            was: changed ? before.stage : '', stage: changed ? last.stage : '' });
+    }
+    return rows.sort((a, b) => a.turn - b.turn);
+}
+
+const splitClauses = (s) => String(s || '').split(/\s+·\s+|\s*;\s+|\s*；\s*/).map(x => x.trim()).filter(Boolean);
 
 /** WHEN/PLOT/SHIFTS/OPEN 레코드를 푼다. 구조가 없는 옛 요약은 문장 단위 beats로. */
 export function parseRecord(text) {
     const out = { when: '', beats: [], shifts: [], open: [], structured: false };
-    const src = String(text ?? '').trim();
+    const src = normalizeRecordLabels(text).trim();
     if (!src) return out;
     let section = '';
     for (const rawLine of src.split('\n')) {
@@ -266,7 +286,7 @@ export function parseRecord(text) {
     }
     if (!out.structured) {
         const sentences = src.replace(/\s+/g, ' ').match(/[^.!?。！？]+[.!?。！？]+["”’」』]?|[^.!?。！？]+$/g) || [src];
-        out.beats = sentences.map(s => s.trim()).filter(Boolean).slice(0, 12);
+        out.beats = sentences.map(s => s.trim()).filter(Boolean);
     }
     return out;
 }

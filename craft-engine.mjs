@@ -1921,11 +1921,33 @@ export function jsonRepairVariants(text) {
  * ------------------------------------------------------------ */
 const RECORD_LABEL_ALIASES = [
     ['WHEN', 'when|언제|시점|시기|때|작중\\s*시간|시간|作中時間|いつ|时间|時間'],
-    ['PLOT', 'plot|줄거리|사건|전개|내용|플롯|あらすじ|出来事|情节|剧情|經過|经过'],
+    ['PLOT', 'plot|줄거리|사건|전개|내용|플롯|あらすじ|出来事|情节|情節|剧情|劇情|筋書き|經過|经过'],
     ['SHIFTS', 'shifts?|변화|관계\\s*변화|달라진\\s*점|変化|变化|變化'],
-    ['OPEN', 'open|미해결|열린\\s*것|남은\\s*것|남은\\s*일|떡밥|未解決|未解决|悬念'],
+    ['OPEN', 'open|미해결|열린\\s*것|남은\\s*것|남은\\s*일|떡밥|未解決|未解决|悬念|懸念|伏線|未解決事項'],
 ];
 const RECORD_LABEL_FIX = RECORD_LABEL_ALIASES.map(([name, alts]) => [name, new RegExp(`^[ \\t]*(?:[#>]+[ \\t]*)?(?:\\*\\*|__)?[ \\t]*(?:${alts})[ \\t]*(?:\\*\\*|__)?[ \\t]*[:：][ \\t]*(?:\\*\\*|__)?[ \\t]*`, 'i')]);
+
+/** 이름과 인용은 다른 말로 적어도 된다. 짧은 메모와 한자만으로는 중·일을 단정하지 않는다. */
+export function recordLanguageMismatch(record, lang, names = []) {
+    if (!['ko', 'en', 'ja', 'zh', 'hybrid'].includes(lang)) return false;
+    let body = String(record || '').normalize('NFC').toLowerCase()
+        .replace(/^(?:when|plot|shifts|open)\s*[:：]/gm, '')
+        .replace(/"[^"\n]*"|“[^”\n]*”|「[^」\n]*」|『[^』\n]*』|‘[^’\n]*’/gu, ' ');
+    for (const name of names) {
+        const n = name.toLowerCase();
+        if (!n || !body.includes(n)) continue;
+        if (/^[a-z ]+$/.test(n)) body = body.replace(new RegExp(`\\b${n}\\b`, 'g'), ' ');
+        else body = body.replaceAll(n, ' ');
+    }
+    const ko = (body.match(/\p{Script=Hangul}/gu) || []).length;
+    const kana = (body.match(/[\p{Script=Hiragana}\p{Script=Katakana}]/gu) || []).length;
+    const han = (body.match(/\p{Script=Han}/gu) || []).length;
+    const latin = (body.match(/[a-z]/g) || []).length;
+    if (lang === 'ko') return ko < 4 && (han + kana >= 14 || latin >= 36);
+    if (lang === 'en' || lang === 'hybrid') return latin < 12 && ko + han + kana >= 14;
+    if (han + kana < 4 && (ko >= 14 || latin >= 36)) return true;
+    return lang === 'zh' && kana >= 10 && /[はをがにのたでと]/.test(body);
+}
 
 export function normalizeRecordLabels(text) {
     return String(text ?? '').split('\n').map((line) => {

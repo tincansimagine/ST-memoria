@@ -90,6 +90,61 @@ export function pulseSvg(turns, { spans = [], marks = [], maxBars = 90 } = {}) {
 
 const LEVEL_LABEL = { arc: '연대기', chunk: '챕터', carried: '이전 채팅' };
 
+/** 서고의 공개 대사 가운데 아직 같은 메시지에 남아 있는 한 줄만 고른다. */
+export function chapterQuote(memories, page, source) {
+    if (page.carried) return null;
+    const options = memories.filter(m => !m.disabled && !m.retired && !m.misbelief && !m.when && m.by && m.visibility === 'public'
+        && m.kind !== 'secret' && m.excerpt && m.turnIndex >= page.fromTurn && m.turnIndex <= page.toTurn && Number.isInteger(m.mesId))
+        .sort((a, b) => (b.importance || 0) - (a.importance || 0));
+    for (const m of options) {
+        const line = String(m.excerpt).trim().replace(/^(?:"(.*)"|“(.*)”|「(.*)」|『(.*)』)$/u, '$1$2$3$4');
+        if (line.length < 4 || line.length > 140 || page.text?.includes(line)) continue;
+        const mesId = source(m.mesId, line);
+        if (Number.isInteger(mesId) && mesId >= 0) return { line, by: m.by, mesId };
+    }
+    return null;
+}
+
+// 책 위쪽 모서리의 달과 꽃가지. 지면의 포인트 색을 따른다.
+const sprig = `<svg class="mmv-sprig" aria-hidden="true" viewBox="0 0 144 118" fill="none" stroke="currentColor" stroke-linecap="round">
+    <path d="M66 7a27 27 0 1 0 18 46A28 28 0 0 1 66 7Z" fill="currentColor" fill-opacity=".13"/>
+    <path d="M14 89Q78 82 118 30M112 37Q126 27 133 7M71 72Q90 73 115 59M50 80Q64 69 64 52M89 66Q103 75 123 93"/>
+    <g fill="currentColor" fill-opacity=".17">
+        <path d="M46 81Q25 83 21 69Q34 69 46 81M56 76Q40 65 49 56Q57 62 56 76M76 69Q86 52 78 44Q71 57 76 69M57 79Q46 95 28 94Q37 82 57 79M111 38Q98 20 112 12Q116 23 111 38M110 39Q127 38 135 24Q118 26 110 39M88 70Q101 82 97 98Q86 88 88 70M110 81Q127 70 136 78Q129 87 110 81"/>
+        <path d="M114 52C102 55 93 44 99 36Q100 26 111 30Q118 22 125 32C138 36 129 52 114 52ZM99 36Q121 34 114 52Q110 33 125 32M106 32Q108 39 118 38L122 31M122 42Q121 48 114 52"/>
+        <path d="M106 75Q110 62 122 64Q119 77 106 75M64 53Q55 45 64 39Q72 45 64 53"/>
+    </g>
+    <path fill="currentColor" stroke="none" d="m21 23 2 8 6 2-6 2-2 8-2-8-6-2 6-2Zm66-10 1.5 5 4 1-4 1-1.5 6-1.5-6-4-1 4-1Zm-15 78 1 5 4 1-4 1-1 5-1-5-4-1 4-1Z"/>
+    <circle cx="37" cy="15" r="1"/><circle cx="124" cy="99" r="2"/><circle cx="16" cy="59" r="1.5"/>
+</svg>`;
+
+export function readingHtml(pages, at, { mark, quote, changes = [] } = {}) {
+    const page = pages[at];
+    if (!page) return '<div class="memoria__empty">첫 요약이 생기면 여기서 한 장씩 읽을 수 있어요.</div>';
+    const rec = parseRecord(page.text);
+    const range = page.carried ? page.carriedFrom : `t${page.fromTurn}–t${page.toTurn}`;
+    const title = mark || rec.when || (page.carried ? '이전 이야기' : `제${at + 1}장`);
+    const para = xs => xs.map(x => `<p dir="auto">${esc(x)}</p>`).join('');
+    const section = (label, body) => body ? `<div class="mmv-after"><b>${label}</b>${body}</div>` : '';
+    const path = changes.map(c => `<p><strong>${esc(c.from)} → ${esc(c.to)}</strong><br>${[c.stage && `${esc(c.was)} → ${esc(c.stage)}`, c.calls && `호칭 ‘${esc(c.calls)}’`].filter(Boolean).join(' · ')}</p>`).join('');
+    const options = pages.map((p, i) => {
+        const name = p.carried ? p.carriedFrom || '이전 이야기' : `t${p.fromTurn}–t${p.toTurn}`;
+        const heading = p.carried ? '' : parseRecord(p.text).when;
+        return `<option value="${esc(p.id)}"${i === at ? ' selected' : ''}>${i + 1} / ${pages.length}　${esc(clip(heading || name, 38))}</option>`;
+    }).join('');
+    const step = (i, label, sign) => `<button type="button" data-page="${esc(pages[i]?.id)}" aria-label="${label}"${pages[i] ? '' : ' disabled'}>${sign}</button>`;
+    return `<div class="mmv-pager">${step(at - 1, '이전 장', '‹')}<select aria-label="읽을 장 선택">${options}</select>${step(at + 1, '다음 장', '›')}</div>
+        <article class="mmv-page" aria-live="polite">
+            <header>${sprig}<small>${LEVEL_LABEL[page.carried ? 'carried' : page.level]}　${esc(range)}</small>
+                <h4 dir="auto">${esc(title)}</h4>${mark && rec.when ? `<span>${esc(rec.when)}</span>` : ''}</header>
+            ${page.unverified?.length ? `<div class="mmv-proof">확인 필요 · ${esc(page.unverified.join(', '))}</div>` : ''}
+            <div class="mmv-prose">${para(rec.beats)}</div>
+            ${quote ? `<figure><p dir="auto">“${esc(quote.line)}”</p><figcaption>${esc(quote.by)} <button type="button" class="mmv-jump" data-mes="${quote.mesId}" aria-label="원문 #${quote.mesId}로 이동">#${quote.mesId} ↗</button></figcaption></figure>` : ''}
+            ${section('사이의 변화', path)}${section('달라진 것', para(rec.shifts))}${section('아직 남은 일', para(rec.open))}
+            <div aria-hidden="true" class="mmv-finis">✧　✦　✧</div>
+        </article>`;
+}
+
 /**
  * nodes: [{ id, level, fromTurn, toTurn, text, carried, carriedFrom, marks: [{ title }], open }]
  * 카드의 클래스·data 속성은 기존 요약 카드와 같다 — 편집·삭제·다시 만들기 버튼이 그대로 동작한다.
@@ -126,7 +181,7 @@ export function flowHtml(nodes) {
             <span class="mmv-node-dot" aria-hidden="true"></span>
             <details class="mmv-card memoria__summary-card" data-id="${esc(n.id)}" data-level="${esc(n.level)}"${n.open ? ' open' : ''}>
                 <summary>
-                    <span class="mmv-card-top"><span class="mmv-tag mmv-tag--${level}">${LEVEL_LABEL[level]}</span><small>${range}</small>${n.unverified?.length ? `<small class="mmv-check" title="요약에서 확인이 필요한 곳: ${esc(n.unverified.join(', '))} (숫자는 원문에서 찾지 못한 것, ★는 요약에 빠진 중대한 턴) — 내용을 확인하고 고치거나 다시 만들어 주세요">⚠ 확인 필요</small>` : ''}<span class="memoria__mem-actions">${actions}</span></span>
+                    <span class="mmv-card-top"><span class="mmv-tag mmv-tag--${level}">${LEVEL_LABEL[level]}</span><small>${range}</small>${n.unverified?.length ? `<small class="mmv-check" title="요약에서 확인이 필요한 곳: ${esc(n.unverified.join(', '))} (숫자는 원문에서 찾지 못한 것, ★는 빠진 전환점)">⚠ 확인 필요</small>` : ''}<span class="memoria__mem-actions">${actions}</span></span>
                     <span class="mmv-when">${esc(title)}</span>
                 </summary>
                 ${beats ? `<ul class="mmv-beats">${beats}</ul>` : ''}
