@@ -12506,31 +12506,67 @@ function repairStatusStamps(store) {
  * 반환: 고친 수
  */
 function repairNarratedSpeakers(store) {
-    if ((store.speakerRev || 0) >= 1 || effectivePerspective(store) !== NARRATOR_PERSPECTIVE) return 0;
+    if ((store.speakerRev || 0) >= 2) return 0;
     if (store.turns.length && !chat.length) return 0; // 채팅이 아직 안 열렸다 — 다음에 본다
+    // rev 1: 소설 모드 — 글에 화자가 안 적힌 대사를 카드 주인 말로 치던 것
+    // rev 2: 모든 모드 — 대사 다음 문단 첫머리의 이름(들은 사람의 반응)이나 "OO의"를 말한 사람으로 읽던 것
+    const narrated = effectivePerspective(store) === NARRATOR_PERSPECTIVE;
+    const hostCard = hostCardOf(store);
+    const solo = !selected_group;
     const people = store.characters.filter(c => !c.disabled).map(c => ({ name: c.name, forms: c.aliases || [] }));
     const turnAt = new Map(store.turns.map(t => [t.turnIndex, t]));
+    const reread = (quote, ids) => {
+        for (const id of ids) {
+            const src = chat[id];
+            if (!src || typeof src.mes !== 'string') continue;
+            const pairs = [[src, src.is_user ? chat.slice(id + 1).find(x => x && !x.is_user && !x.is_system) : findPrecedingUserMessage(id)]];
+            for (const [mes, other] of pairs) {
+                const hosted = !!hostCard && !mes.is_user;
+                const author = narrated || hosted ? '' : canonEntityName(store, speakerOf(mes));
+                const partner = solo && !narrated && !hostCard && other ? canonEntityName(store, speakerOf(other)) : '';
+                let r = null;
+                try { r = attributeQuote(visibleProse(mes.mes), quote, { author, people, partner }); } catch { r = null; }
+                if (r?.found) return r;
+            }
+            const up = !src.is_user ? findPrecedingUserMessage(id) : null;
+            if (up && typeof up.mes === 'string') {
+                const author = narrated ? '' : canonEntityName(store, speakerOf(up));
+                const partner = solo && !narrated && !hostCard ? canonEntityName(store, speakerOf(src)) : '';
+                let r = null;
+                try { r = attributeQuote(visibleProse(up.mes), quote, { author, people, partner }); } catch { r = null; }
+                if (r?.found) return r;
+            }
+        }
+        return null;
+    };
+    const fix = (row, quote, ids) => {
+        const r = reread(quote, ids);
+        if (!r) return false;
+        const by = r.by ? canonEntityName(store, r.by) : '';
+        const to = by && r.to && entityKey(r.to) !== entityKey(by) ? canonEntityName(store, r.to) : '';
+        if (by === (row.by || '') && to === (row.to || '')) return false;
+        if (!by && row.by) return false; // 다시 읽어도 못 가린 것은 사서가 적은 이름을 둔다
+        if (by) row.by = by; else delete row.by;
+        if (to) row.to = to; else delete row.to;
+        return true;
+    };
     let fixed = 0;
     for (const m of store.memories) {
         if (!m.by || !m.excerpt || m.manual || m.turnIndex == null) continue;
         const t = turnAt.get(m.turnIndex);
-        const ids = [...new Set([m.mesId, t?.mesId].filter(x => Number.isInteger(x)))];
-        let r = null;
-        for (const id of ids) {
-            const src = chat[id];
-            if (!src || typeof src.mes !== 'string') continue;
-            try { r = attributeQuote(visibleProse(src.mes), m.excerpt, { author: '', people, partner: '' }); } catch { r = null; }
-            if (r?.found) break;
-        }
-        if (!r?.found) continue;
-        const by = r.by ? canonEntityName(store, r.by) : '';
-        const to = by && r.to && entityKey(r.to) !== entityKey(by) ? canonEntityName(store, r.to) : '';
-        if (by === m.by && (to || '') === (m.to || '')) continue;
-        if (by) m.by = by; else delete m.by;
-        if (to) m.to = to; else delete m.to;
-        fixed++;
+        const ids = [...new Set([m.mesId, t?.mesId].map(Number).filter(Number.isInteger))];
+        if (fix(m, m.excerpt, ids)) fixed++;
     }
-    store.speakerRev = 1;
+    // 묶어 기록한 턴은 함께 든 메시지를 거슬러 본다 (그 턴 앞쪽 몇 답)
+    for (const t of store.turns) {
+        if (!Array.isArray(t.beats)) continue;
+        const at = Number(t.mesId);
+        if (!Number.isInteger(at)) continue;
+        const ids = [];
+        for (let k = at; k >= 0 && ids.length < 12; k--) if (chat[k] && !chat[k].is_user && !chat[k].is_system) ids.push(k);
+        for (const b of t.beats) if (b?.q && b.by && fix(b, b.q, ids)) fixed++;
+    }
+    store.speakerRev = 2;
     return fixed;
 }
 
@@ -12706,7 +12742,7 @@ function reconcileWithChat({ keepFutureMes = false } = {}) {
     // 채팅마다 한 번: 소설 모드에서 잘못 붙은 "누가 한 말" 다시 가리기 · 인물 카드에 밀려 적힌 칸과 겹친 특성 걷어 내기
     const respoken = repairNarratedSpeakers(store);
     if (respoken) {
-        logActivity('update', `소설 모드에서 말한 사람이 잘못 붙은 대사 ${respoken}개를 글에 적힌 화자로 고쳤어요`);
+        logActivity('update', `말한 사람이 잘못 붙은 대사 ${respoken}개를 글에 적힌 화자로 고쳤어요`);
         changed = true;
     }
     if ((store.castRev || 0) < 2) {

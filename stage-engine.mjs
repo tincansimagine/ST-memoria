@@ -134,11 +134,12 @@ function dialogueBits(text) {
   return dialogueSpans(text).map((d) => d.bit);
 }
 function speakerAfter(after, people) {
-  const a = after.replace(/^[\s,.]+/, "").slice(0, 40), la = lowc(a);
+  // 대사 뒤 같은 문단만 본다 — 다음 문단 첫머리의 이름("루광은 입술을 깨물었다")은 대개 들은 사람의 반응이다
+  const a = after.replace(/^[ \t,.]+/, "").split(/\n/)[0].slice(0, 40), la = lowc(a);
   for (const p of people) for (const f of [p.name, ...p.forms]) {
     const lf = lowc(f);
     if (lf.length < 2) continue;
-    if (la.startsWith(lf) && /^(?:이|가|은|는|도|의|께서|,|\s+(?:said|asked|says|asks|replied|whispered|shouted)\b)/.test(a.slice(f.length))) return p.name;
+    if (la.startsWith(lf) && /^(?:이|가|은|는|도|께서|,|\s+(?:said|asked|says|asks|replied|whispered|shouted)\b)/.test(a.slice(f.length))) return p.name;
     if (new RegExp(`^(?:said|asked|says|asks|replied|whispered|shouted)\\s+${lf.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu").test(a)) return p.name;
   }
   return "";
