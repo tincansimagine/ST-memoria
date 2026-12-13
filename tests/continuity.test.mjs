@@ -31,24 +31,36 @@ test('다시 쓰는 답과 막간, 숨긴 글은 짧은 입력의 보조 질의�
     assert.equal(a.recallHistoryEnd(), 5);
 });
 
-test('소설 이어쓰기와 실제 개입을 구분한다', async t => {
+test('직접 보낸 짧은 대사는 풀사칭에서도 회상에 쓴다', async t => {
+    const a = await setup(t);
+    const chat = a.context.chat, scene = '그는 피아노에서 손을 떼고 물었다. “여기서 멈출까?”';
+    chat.push({ mes: scene });
+    for (const mode of [narrator, '']) {
+        a.getSettings().defaultPerspective = mode;
+        for (const line of ['계속', '계속해줘', '계속해 줘…', '이어 줘.', 'Please continue', '続けて！', '繼續寫', '继续',
+            '“계속해 줘.”', '계속 쓰되 서윤은 돌아가지 않는다.', 'I remember when we met.']) {
+            chat.push(user(line));
+            assert.deepEqual(a.recallWindow(), { query: line, user: true, scene, earlier: [] });
+            chat.pop();
+        }
+    }
+});
+
+test('입력 없이 이어 받을 때는 마지막 장면을, 다시 뽑을 때는 직전 대사를 쓴다', async t => {
     const a = await setup(t);
     a.getSettings().defaultPerspective = narrator;
     const chat = a.context.chat, scene = '그때 나는 처음으로 그를 불렀다.';
     chat.push(user('기차역에서 기다린다.'), ...Array.from({ length: 20 }, () => ({ mes: '눈이 내렸다.' })), { mes: scene });
-    for (const command of ['계속해 줘.', 'Please continue', '続けて！', '繼續寫', '继续']) {
-        chat.push(user(command));
-        assert.deepEqual(a.recallWindow(), { query: scene, user: false, scene, earlier: [] });
-        chat.pop();
+    a.setChatGenerating(true, 'continue');
+    assert.deepEqual(a.recallWindow(), { query: scene, user: false, scene, earlier: [] });
+    chat.push(user('   '));
+    assert.deepEqual(a.recallWindow(), { query: scene, user: false, scene, earlier: [] });
+    chat.pop();
+    chat.push(user('계속해줘'), { mes: '그는 자리를 떠났다.' });
+    for (const type of ['swipe', 'regenerate']) {
+        a.setChatGenerating(true, type);
+        assert.deepEqual(a.recallWindow(), { query: '계속해줘', user: true, scene, earlier: [] });
     }
-    for (const line of ['“계속해 줘.”', '계속 쓰되 서윤은 돌아가지 않는다.', 'I remember when we met.']) {
-        chat.push(user(line));
-        assert.equal(a.currentRecallQuery(), line);
-        chat.pop();
-    }
-    a.getSettings().defaultPerspective = '';
-    chat.push(user('계속'));
-    assert.equal(a.currentRecallQuery(), '계속');
 });
 
 test('주인공이 쓴 질문과 서술 중의 시간 표현에 서로 다른 회상 가중치를 준다', async t => {

@@ -10528,8 +10528,6 @@ function activeChatEnd() {
     const rewriting = chatGenerating && ['regenerate', 'swipe'].includes(lastGenerationType);
     return rewriting && chat.length > 0 && chat[chat.length - 1] && !chat[chat.length - 1].is_user ? chat.length - 1 : chat.length;
 }
-// 소설에서 한 줄로 온 이어쓰기 지시만 건너뛴다. 인용한 대사나 구체적인 전개 지시는 그대로 둔다.
-const CONTINUE_ONLY = /^(?:계속(?:해\s*줘|\s*써\s*줘)?|이어\s*(?:줘|써\s*줘|쓰기)|(?:please\s+)?(?:continue|keep writing)|続きを(?:書いて|お願い)|続けて|[继繼][续續](?:写|寫)?)[.!。！…]*$/i;
 
 /** 검색어와 보조 문맥은 같은 장면에서 뽑는다. 스와이프 중인 답, 막간, 숨긴 말은 어느 쪽에도 들어가지 않는다. */
 function recallWindow(end = activeChatEnd(), narrator = effectivePerspective() === NARRATOR_PERSPECTIVE) {
@@ -10539,7 +10537,7 @@ function recallWindow(end = activeChatEnd(), narrator = effectivePerspective() =
         const m = chat[i];
         if (!m || m.is_system || isSideMessage(m)) continue;
         const text = visibleProse(m.mes || '').trim();
-        if (!text || (narrator && m.is_user && CONTINUE_ONLY.test(text))) continue;
+        if (!text) continue;
         if (!query) {
             user = !!m.is_user;
             query = user ? text : sceneTail(text);
