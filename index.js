@@ -6263,7 +6263,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     const edited = !gone && units.some(u => mesHashOf(chat[u.mesId]) !== u.hash);
     if (batch && (gone || edited)) {
         // 묶음 가운데 하나라도 달라졌으면 이 응답은 어느 글에 대한 것인지 믿을 수 없다 — 통째로 물리고 다음 기회에 다시 묶는다
-        console.debug(`[${MODULE_NAME}] 묶음 commit 폐기 (#${units[0].mesId}~#${mesId} 중 변경됨)`);
+        logActivity('defer', `#${units[0].mesId}~#${mesId} 기록을 버렸어요 — 기록하는 사이 ${gone ? '메시지가 지워지거나 바뀌었어요' : '메시지 글이 고쳐졌어요 (다른 확장이 고쳤을 수 있어요)'}`);
         const mine = new Set(units.map(u => u.turn));
         for (const u of units) removeDerivedForTurn(store, u.turn.turnIndex);
         store.turns = store.turns.filter(t => !mine.has(t));
@@ -6273,13 +6273,13 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
         return false;
     }
     if (gone) {
-        console.debug(`[${MODULE_NAME}] commit 폐기 (mes ${mesId} 삭제/교체됨)`);
+        logActivity('defer', `#${mesId} 기록을 버렸어요 — 기록하는 사이 메시지가 지워지거나 바뀌었어요`);
         persistStore();
         updateStatusUI();
         return false;
     }
     if (edited) {
-        console.debug(`[${MODULE_NAME}] commit 폐기 (mes ${mesId} 내용 변경됨) — 재기록 ${retry > 0 ? '예약' : '포기'}`);
+        logActivity('defer', `#${mesId} 기록하는 사이 메시지 글이 고쳐졌어요 (다른 확장이 고쳤을 수 있어요) — ${retry > 0 ? '다시 기록해요' : '실패로 남겨요'}`);
         if (retry > 0) {
             queueCommit(mesId, { silent: true, force, retry: retry - 1 });
         } else {
@@ -12904,7 +12904,12 @@ async function bulkIndexChat({ from = 0, to = Infinity, includeHidden = false } 
 
     $('#memoria_bulk_index').prop('disabled', false);
     $('#memoria_bulk_cancel').hide();
-    $('#memoria_bulk_progress').text(bulkIndexAbort ? `중단됨 (${done}/${total})` : `완료 (${done}/${total})`);
+    // 실제로 적힌 것을 센다 — 호출은 끝났는데 기록이 버려지거나 실패한 답이 「완료」 뒤에 숨지 않게
+    const live = getStore();
+    const missed = targets.filter(i => { const t = live.turns.find(x => x.mesId === i); return !t || t.failed; });
+    const wrote = total - missed.length;
+    $('#memoria_bulk_progress').text(bulkIndexAbort ? `중단됨 (${done}/${total})` : missed.length ? `완료 — 기록 ${wrote}/${total} · 못 적음 ${missed.length}` : `완료 (${done}/${total})`);
+    if (!bulkIndexAbort && missed.length) logActivity('error', `색인에서 못 적은 답 ${missed.length}개: ${missed.slice(0, 20).map(i => `#${i}`).join(' ')}${missed.length > 20 ? ' …' : ''} — 위 일지에 이유가 남아 있어요`);
     } finally { bulkIndexBusy = false; }   // 도중에 오류가 나도 버튼이 잠긴 채 남지 않게
     toastr.success(`${done}개 턴 색인 ${bulkIndexAbort ? '중단' : '완료'}`, 'Memoria');
 
