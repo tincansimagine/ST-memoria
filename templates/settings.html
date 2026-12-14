@@ -2,7 +2,7 @@
     <!-- Memoria — Copyright (c) 2026 tincansimagine. All rights reserved. 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고. -->
     <div class="inline-drawer">
         <div class="inline-drawer-toggle inline-drawer-header">
-            <b class="memoria__brand"><span class="memoria__moon" aria-hidden="true"></span><span class="memoria__brand-text"><small>MEMORIA</small><span>장기기억 서고</span></span><span class="memoria__stars" aria-hidden="true">✦ ✧</span><span class="memoria__version" title="© 2026 tincansimagine · All rights reserved · 수정 · 재배포 금지">v2.31.45</span></b>
+            <b class="memoria__brand"><span class="memoria__moon" aria-hidden="true"></span><span class="memoria__brand-text"><small>MEMORIA</small><span>장기기억 서고</span></span><span class="memoria__stars" aria-hidden="true">✦ ✧</span><span class="memoria__version" title="© 2026 tincansimagine · All rights reserved · 수정 · 재배포 금지">v2.31.83</span></b>
             <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content">
@@ -759,6 +759,7 @@
                     </div>
                     <div class="memoria__button-row">
                         <button type="button" class="menu_button" data-proxy-click="#memoria_bulk_index"><i class="fa-solid fa-clock-rotate-left"></i><span>과거 채팅 색인</span></button>
+                        <button type="button" class="menu_button" data-proxy-click="#memoria_bulk_qr" title="막간으로 빠진 자동사냥 등 QR 답을 골라 이야기로 바꾸고 색인해요"><i class="fa-solid fa-shuffle"></i><span>QR 답 복구</span></button>
                         <button type="button" class="menu_button" data-proxy-click="#memoria_rewind_open"><i class="fa-solid fa-scissors"></i><span>시점 되감기</span></button>
                         <button type="button" class="menu_button" data-proxy-click="#memoria_bible"><i class="fa-solid fa-book-open"></i><span>스토리 바이블 (.md)</span></button>
                         <button type="button" class="menu_button" data-proxy-click="#memoria_unhide_all"><i class="fa-solid fa-eye"></i><span>숨김 해제</span></button>
@@ -1153,7 +1154,7 @@
                     <div class="memoria__section-head">
                         <div>
                             <h4>과거 채팅 색인</h4>
-                            <p>아직 기록되지 않은 턴과 기록에 실패한 턴을 순서대로 기록합니다. 범위를 비우면 전체를 색인합니다.</p>
+                            <p>아직 기록되지 않은 턴과 기록에 실패한 턴을 순서대로 기록합니다. 범위를 비우면 전체를 색인합니다. 예전 자동사냥 답이 막간으로 빠졌다면 같은 범위에서 <b>QR 답 복구</b>를 눌러 주세요.</p>
                         </div>
                     </div>
                     <label class="checkbox_label" title="다른 요약 확장 등이 숨겨 둔(/hide) 메시지도 색인 대상에 포함합니다.">
@@ -1168,7 +1169,8 @@
                         </div>
                         <div class="menu_button" id="memoria_bulk_index" title="색인 시작"><i class="fa-solid fa-clock-rotate-left"></i><span>색인</span></div>
                         <div class="menu_button" id="memoria_bulk_cancel" style="display:none;"><i class="fa-solid fa-stop"></i><span>중단</span></div>
-                        <span id="memoria_bulk_progress" class="memoria__progress"></span>
+                        <button type="button" class="menu_button" id="memoria_bulk_qr"><i class="fa-solid fa-shuffle"></i><span>QR 답 복구</span></button>
+                        <span id="memoria_bulk_progress" class="memoria__progress" aria-live="polite"></span>
                     </div>
                 </div>
                 <div class="memoria__section">

@@ -224,7 +224,13 @@ const SYSTEM_MARK_RX = /<\s*system\s*>|\[\s*system|\(\s*ooc|ooc\s*:|【\s*system
 
 /** 생성 지시문이 "롤플을 멈춰라"는 문구를 담고 있는가 */
 export function isPauseDirective(text) {
-    return PAUSE_RX.test(String(text ?? ''));
+    const t = String(text ?? '');
+    if (!PAUSE_RX.test(t)) return false;
+    // 주제별 글을 쓰는 QR(자동사냥)은 장면을 잠시 멈춘 뒤 새 본문을 /sendas로 보낸다.
+    // 입력한 주제나 예시 속 문구에 흔들리지 않게 지시문 머리와 구성 지시를 함께 본다.
+    const topicWriter = /\bpause\s+the\s+current\s+scenario\.\s+you\s+are\s+an\s+adaptive\s+content\s+generator\b/i.test(t.slice(0, 512))
+        && /<Topic\s+Analysis>/i.test(t) && /<Structure\s+Generation\s+Rules>/i.test(t);
+    return !topicWriter;
 }
 
 /** 사용자 메시지 자체가 시스템 지시 모양의 멈춤 문구인가 (/send <System>… | /trigger) */

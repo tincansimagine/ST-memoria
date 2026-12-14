@@ -947,11 +947,18 @@ function isSideMessage(mes) {
 let quietAsk = null;
 const QUIET_ASK_TTL = 30 * 60_000;
 
+function rememberQuietPrompt(prompt) {
+    quietAsk = prompt ? { side: isPauseDirective(prompt), when: Date.now(), chatId: getCurrentChatId() } : null;
+}
+
 /** 새로 들어온 메시지를 막간/이야기로 표시한다. 막간이면 true. */
 function tagSideMessage(id, type) {
     const mes = chat[id];
     if (!mes || mes.is_user) return false;
     if (typeof mes.extra !== 'object' || !mes.extra) mes.extra = {};
+    const command = mes.extra.model === 'slash command' && type === 'command';
+    const ask = command ? quietAsk : null;
+    if (command) quietAsk = null;
     // OOC 로 물은 말 바로 뒤의 이야기 밖 대답 — 기록하지 않게 표시한다 (모델 호출 없음)
     if (getSettings().skipOoc !== false && mes.extra.memoria_ooc === undefined) {
         for (let i = id - 1; i >= Math.max(0, id - 3); i--) {
@@ -966,13 +973,13 @@ function tagSideMessage(id, type) {
             break;
         }
     }
-    if ((getSettings().qrMode || 'side') === 'keep') return false;
+    const mode = getSettings().qrMode || 'side';
+    if (mode === 'keep') return false;
     if (typeof mes.extra.memoria_side === 'boolean') return mes.extra.memoria_side;
     let side = null;
-    if (mes.extra.model === 'slash command' && type === 'command') {
-        const ask = quietAsk;
-        quietAsk = null;
-        if (ask && Date.now() - ask.when < QUIET_ASK_TTL) side = isPauseDirective(ask.says);
+    if (command) {
+        // 이야기인 QR에는 수동 분류 표시를 붙이지 않는다. 「전부 빼기」를 고르면 그대로 따른다.
+        if (ask?.side && ask.chatId === getCurrentChatId() && Date.now() - ask.when < QUIET_ASK_TTL) side = true;
     } else {
         // "/send <System>롤플을 멈추고…</System> | /trigger": 바로 앞 사용자 메시지가 곧 지시문이다
         for (let i = id - 1; i >= Math.max(0, id - 3); i--) {
@@ -6759,10 +6766,10 @@ function recordDelayTurns() {
 }
 
 /** 이 응답을 기록하려면 그 뒤로 이야기가 몇 걸음 더 나아가야 하는가 */
-function requiredStepsFor(mesId) {
-    const fu = firstUserMesIndex();
-    const greeting = fu < 0 || mesId < fu;
-    return greeting ? Math.max(1, recordDelayTurns()) : recordDelayTurns();
+function requiredStepsFor(mesId, fu = firstUserMesIndex(), delay = recordDelayTurns()) {
+    // /sendas로 직접 넣은 답은 내 첫 입력 전이라도 그리팅이 아니다.
+    const greeting = (fu < 0 || mesId < fu) && chat[mesId]?.extra?.model !== 'slash command';
+    return greeting ? Math.max(1, delay) : delay;
 }
 
 /**
@@ -8876,7 +8883,7 @@ function unrecordedReplyCount(store = getStore()) {
         const m = chat[i];
         if (!m) continue;
         if (!m.is_user && !m.is_system && !isSideMessage(m) && !isPartialReply(m) && !seen.has(i) && hasRecordableProse(m)) {
-            const need = fu < 0 || i < fu ? Math.max(1, delay) : delay;
+            const need = requiredStepsFor(i, fu, delay);
             if (Math.max(users, replies) >= need) {
                 if (i < lastRecorded) behind++;
                 else tail++;
@@ -12853,7 +12860,78 @@ function invalidateTurnByMesId(mesId) {
 let bulkIndexAbort = false;
 
 let bulkIndexBusy = false;
-async function bulkIndexChat({ from = 0, to = Infinity, includeHidden = false } = {}) {
+
+function bulkIndexRange() {
+    const from = parseInt(String($('#memoria_bulk_from').val()), 10);
+    const to = parseInt(String($('#memoria_bulk_to').val()), 10);
+    return {
+        from: Number.isFinite(from) ? Math.max(0, from) : 0,
+        to: Number.isFinite(to) ? to : Infinity,
+        includeHidden: $('#memoria_bulk_hidden').prop('checked'),
+    };
+}
+
+// 예전 /sendas에는 지시문이 남지 않는다. 막간 표시만 보고 모두 이야기로 되돌리면
+// 분석·외전까지 섞이므로 범위 안의 후보를 보여 주고 직접 고른 답만 바꾼다.
+function qrRecoveryCandidates({ from, to, includeHidden }) {
+    const found = [];
+    for (let i = from; i <= to && i < chat.length; i++) {
+        const m = chat[i];
+        if (!m || m.is_user || m.extra?.model !== 'slash command' || m.extra.memoria_side !== true) continue;
+        if (m.extra.memoria_ooc || m.extra.type === 'comment' || isSystemNote(m) || (m.is_system && !includeHidden)) continue;
+        if (isPartialReply(m) || !hasRecordableProse(m)) continue;
+        found.push({ i, m, hash: mesHashOf(m) });
+    }
+    return found;
+}
+
+async function recoverQrReplies(range, selected) {
+    if (!selected.length) return toastr.info('이야기로 넣을 답을 골라 주세요.', 'Memoria');
+    if (bulkIndexBusy || pendingCommits || !getCurrentChatId() || !getSettings().enabled || getSettings().qrMode === 'all') {
+        return toastr.warning('기록이 끝난 뒤 메모리아와 QR 메시지 설정을 확인하고 다시 시도해 주세요.', 'Memoria');
+    }
+    const current = new Map(qrRecoveryCandidates(range).map(r => [r.i, r]));
+    if (selected.some(r => current.get(r.i)?.m !== r.m || current.get(r.i)?.hash !== r.hash)) {
+        return toastr.warning('고르는 사이 대화가 바뀌었어요. 다시 골라 주세요.', 'Memoria');
+    }
+    for (const { m } of selected) m.extra.memoria_side = false;
+    getContext().saveChatDebounced?.();
+    lastBuildKey = '';
+    logActivity('side', `막간으로 빠졌던 QR 답 ${selected.length}개를 이야기로 바꿨어요`);
+    await bulkIndexChat({ ...range, onlyIds: new Set(selected.map(r => r.i)) });
+}
+
+async function openQrRecovery() {
+    if (!getSettings().enabled) return toastr.warning('Memoria가 꺼져 있습니다.', 'Memoria');
+    if (getSettings().qrMode === 'all') return toastr.info('설정에서 QR 메시지를 「코멘트·막간만 빼기」로 바꾼 뒤 다시 열어 주세요.', 'Memoria');
+    if (bulkIndexBusy || pendingCommits) return toastr.info('기록이 끝난 뒤 눌러 주세요.', 'Memoria');
+    const range = currentUiMode() === 'dev' ? bulkIndexRange() : { from: 0, to: Infinity, includeHidden: false };
+    const found = qrRecoveryCandidates(range);
+    if (!found.length) return toastr.info('이 범위에 막간으로 분류된 QR 답이 없어요.' + (range.includeHidden ? '' : ' 숨긴 답이라면 개발자 모드 › 도구에서 「숨겨진 메시지도 포함」을 켜세요.'), 'Memoria');
+    const ctx = getContext(), chatId = getCurrentChatId();
+    const dlg = $(`<div class="memoria__repeat-dialog">
+        <h3>막간으로 빠진 QR 답 복구</h3>
+        <p class="memoria__hint">자동사냥 등으로 쓴 이야기만 골라 주세요. 고른 답은 앞으로도 이야기로 남고, 기록이 없으면 지금 사서를 호출해요. 분석이나 외전은 선택하지 마세요.</p>
+        <label class="checkbox_label"><input type="checkbox" class="mm-qr-all">전체 선택 (${found.length}개)</label>
+        <div class="memoria__row-list">${found.map(({ i, m }) => `
+            <label class="memoria__row">
+                <input type="checkbox" class="mm-qr-pick" value="${i}">
+                <span class="memoria__row-text"><b>#${i} · ${escapeHtml(m.name)}</b> ${escapeHtml(cleanStr(visibleProse(m.mes), 100))}</span>
+            </label>`).join('')}</div>
+    </div>`);
+    const all = dlg.find('.mm-qr-all'), picks = dlg.find('.mm-qr-pick');
+    all.on('change', () => picks.prop('checked', all.prop('checked')));
+    picks.on('change', () => {
+        const n = picks.filter(':checked').length;
+        all.prop('checked', n === found.length).prop('indeterminate', n > 0 && n < found.length);
+    });
+    const ok = await scrollingPopup(ctx, dlg, ctx.POPUP_TYPE.CONFIRM, '', { okButton: '이야기로 바꿔 색인', cancelButton: '취소', wide: true });
+    if (!ok || getCurrentChatId() !== chatId) return;
+    const chosen = new Set(picks.filter(':checked').map((_, el) => Number(el.value)).get());
+    await recoverQrReplies(range, found.filter(r => chosen.has(r.i)));
+}
+
+async function bulkIndexChat({ from = 0, to = Infinity, includeHidden = false, onlyIds = null } = {}) {
     const settings = getSettings();
     if (!settings.enabled) {
         toastr.warning('Memoria가 꺼져 있습니다.', 'Memoria');
@@ -12866,7 +12944,7 @@ async function bulkIndexChat({ from = 0, to = Infinity, includeHidden = false } 
     const byId = new Map(store.turns.map(t => [t.mesId, t]));
     const skipWhy = { user: [], side: [], partial: [], empty: [], done: [], hidden: [] };
     for (let i = 0; i < chat.length; i++) {
-        if (i < from || i > to) continue;
+        if (i < from || i > to || (onlyIds && !onlyIds.has(i))) continue;
         const m = chat[i];
         // 색인하지 않는 까닭을 센다 — 「색인할 게 없다」만으로는 왜 빠졌는지 알 길이 없다
         if (!m) continue;
@@ -12914,7 +12992,7 @@ async function bulkIndexChat({ from = 0, to = Infinity, includeHidden = false } 
 
     bulkIndexBusy = true;
     bulkIndexAbort = false;
-    $('#memoria_bulk_index').prop('disabled', true);
+    $('#memoria_bulk_index, #memoria_bulk_qr').prop('disabled', true);
     $('#memoria_bulk_cancel').show();
     const total = targets.length;
     let done = 0;
@@ -12969,7 +13047,7 @@ async function bulkIndexChat({ from = 0, to = Infinity, includeHidden = false } 
         return;
     } finally {
         bulkIndexBusy = false;
-        $('#memoria_bulk_index').prop('disabled', false);
+        $('#memoria_bulk_index, #memoria_bulk_qr').prop('disabled', false);
         $('#memoria_bulk_cancel').hide();
     }
 
@@ -17191,15 +17269,8 @@ function bindUI() {
     });
 
     // ── 도구
-    $('#memoria_bulk_index').on('click', function () {
-        const from = parseInt(String($('#memoria_bulk_from').val()), 10);
-        const to = parseInt(String($('#memoria_bulk_to').val()), 10);
-        bulkIndexChat({
-            from: Number.isFinite(from) ? Math.max(0, from) : 0,
-            to: Number.isFinite(to) ? Math.max(0, to) : Infinity,
-            includeHidden: $('#memoria_bulk_hidden').prop('checked'),
-        });
-    });
+    $('#memoria_bulk_index').on('click', () => bulkIndexChat(bulkIndexRange()));
+    $('#memoria_bulk_qr').on('click', () => openQrRecovery().catch(e => toastr.error(e.message, 'Memoria')));
     $('#memoria_bulk_cancel').on('click', function () { bulkIndexAbort = true; });
     $('#memoria_clock_recalc').on('click', () => recalibrateStoryClock());
     $('#memoria_repair_sync').on('click', () => repairChatSync());
@@ -18685,7 +18756,7 @@ function bindEvents() {
     });
 
     on(event_types.GENERATION_STARTED, async (type, params, dryRun) => {
-        if (type === 'quiet' && params?.quiet_prompt) quietAsk = { says: String(params.quiet_prompt), when: Date.now() };
+        if (!dryRun && type === 'quiet') rememberQuietPrompt(params?.quiet_prompt);
         if (dryRun || type === 'quiet' || type === 'impersonate') return;
         setChatGenerating(true, type); // 답변 생성이 먼저다 — 사서·요약은 끝날 때까지 새로 시작하지 않는다
         const settings = getSettings();
@@ -18747,6 +18818,7 @@ function bindEvents() {
     });
 
     on(event_types.CHAT_CHANGED, () => {
+        quietAsk = null;
         injectionEpoch++;
         try {
             if (getCurrentChatId()) {
