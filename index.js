@@ -4573,6 +4573,7 @@ function sanitizeExtraction(raw, userText, assistantText, { memoryCap = 12 } = {
 
 let commitQueue = Promise.resolve();
 let pendingCommits = 0;
+let writingBatch = null; // 기록 도중 임시로 실패 표시를 해 둔 턴은 실패 배지에서 뺀다
 
 /** 턴 동일성 판별 — 사서가 보는 본문(visibleProse) 기준이어야 편집·숨은 태그와 reconcile이 어긋나지 않는다 */
 function mesHashOf(mes) {
@@ -5871,12 +5872,12 @@ function pruneMemories(store) {
     }
 }
 
-/**
- * 완결된 (user, assistant) 턴 하나를 기록한다.
- * 같은 mesId 턴이 이미 있으면(리롤/스와이프/편집) 파생 기록을 지우고 같은 turnIndex로 재기록.
- */
-function commitTurn(mesId, opts) {
-    return commitTurns([mesId], opts);
+// 예전 판은 사서 호출 전에 본문 해시부터 적었다. 도중에 예외가 난 빈 턴과
+// 요약 없이 기억만 적은 턴을 구분한다. 성공 뒤 정리로 기억이 줄어든 턴은 그대로 둔다.
+function turnRecorded(store, t) {
+    if (!t || t.failed) return false;
+    if (t.failed === false || String(t.summary || '').trim()) return true;
+    return store.memories.some(m => m.turnIndex === t.turnIndex && !m.manual);
 }
 
 /**
@@ -5894,6 +5895,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     await waitForChatIdle('턴 기록');
     if (getCurrentChatId() !== queuedChat) return false;
     const store = getStore();
+    const stillHere = () => getCurrentChatId() === queuedChat && getStore() === store;
     syncSimpMode(store); // 새 기억의 벡터 · 이름 열쇠를 이 채팅의 꼴로
     const units = [];
     for (const id of [...new Set(mesIds.map(Number))].sort((x, y) => x - y)) {
@@ -5911,17 +5913,26 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
         if (!text.trim()) continue;
         const hash = mesHashOf(mes);
         const existing = store.turns.find(t => t.mesId === id);
-        if (existing && existing.mesHash === hash && !existing.failed) continue; // 이미 같은 내용으로 기록됨
+        if (existing && existing.mesHash === hash && turnRecorded(store, existing)) continue; // 이미 같은 내용으로 기록됨
         // 이야기 밖 대화(OOC)로 본 내 말은 사서에게 보내지 않는다 — 기억이 되지 않게
         const userSide = userMes && isSideMessage(userMes);
         units.push({ mesId: id, mes, userMes: userSide ? null : userMes, userText: userSide ? '' : seen(userMes?.mes, true), text, hash, existing,
             userLabel: userMes?.name || name1 || 'User', charLabel: mes.name || name2 || 'Assistant' });
     }
     if (!units.length) return false;
+    // 옛 서고에서 이름 목록이 문자열로 남아 있어도 다음 턴의 참고 자료를 만들 수 있게 한다.
+    for (const m of store.memories) {
+        if (typeof m.knowers === 'string') m.knowers = listOf(m.knowers);
+        if (typeof m.guessers === 'string') m.guessers = listOf(m.guessers);
+        if (typeof m.entities === 'string') m.entities = listOf(m.entities);
+    }
     for (const u of units) {
         if (u.existing) removeDerivedForTurn(store, u.existing.turnIndex);
         else store.turns.push(u.existing = { id: uuidv4(), mesId: u.mesId, mesHash: 0, turnIndex: ++store.turnCounter, summary: '', importance: 0.4 });
         u.turn = u.existing;
+        // 끝까지 반영되기 전에는 같은 본문이라도 재시도할 수 있어야 한다.
+        u.turn.failed = true;
+        u.turn.summary = '';
         u.turn.mesHash = u.hash;
         // 숨긴 메시지를 일부러 기록했다 (색인의 「숨겨진 메시지도 포함」) — 숨김을 이유로 걷어 내지 않는다
         if (u.mes.is_system && !u.mes.extra?.memoria_hidden) u.turn.hid = true; else delete u.turn.hid;
@@ -6086,6 +6097,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     // 카드 전문은 처음 열 턴 · 「다시 쓰기」 중에만 — 바탕이 끝내 안 서는 채팅에서 매 호출 수만 자를 계속 붙이지 않게 (그 뒤로는 줄인 본문)
     const fullCard = !coreSettled && ((store.turnCounter || 0) < 10 || store.characters.some(c => c.reread && !c.disabled && !c.locked));
     const refBlock = await buildReferenceBlock({ lean: coreSettled, full: fullCard, hay: `${userText}\n${assistantText}` });
+    if (!stillHere()) return false;
     const userPrompt = [
         refBlock,
         pledgeLines.length ? `Open pledges on file:\n${pledgeLines.join('\n')}\n` : '',
@@ -6163,6 +6175,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
         // 파싱 실패·API 오류(색인/시계 재계산 직후 혼잡 포함) 대비: 간격을 두고 최대 3회 시도
         for (let attempt = 0; attempt < 3 && !extracted; attempt++) {
             if (attempt > 0) await new Promise(r => setTimeout(r, attempt * 2500)); // 순간 혼잡·레이트리밋을 흘려보낸다
+            if (!stillHere()) return false;
             const nudge = attempt === 0 ? '' : clockAsked ? '\n\nCLOCK MISSING: your previous reply left out the story clock. Answer again in full, this time with the day the story has reached' + (batch ? ' on every "digests" entry ("day")' : ' ("clock":{"day":N})') + ' and the "now" line.' : '\n\nFORMAT WARNING: the previous reply could not be parsed. Respond with EXACTLY ONE minified JSON object — no code fences, no commentary, nothing before "{" or after "}".' + FORMAT_MISTAKES;
             try {
                 let parsed = null;
@@ -6170,6 +6183,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
                 if (parsed) { replied = true; cutShort = false; logActivity('record', `#${mesId}는 전에 읽어 둔 기록이 있어서 그대로 다시 썼어요 (스와이프로 돌아옴 · 호출 없음)`); }
                 else {
                     const response = await callAuxLLM(sysPrompt + nudge, userPrompt);
+                    if (!stillHere()) return false;
                     replied = true;
                     parsed = parseJsonLoose(response);
                     // 왜 못 읽었는지 남긴다 — 「모델 응답 오류」만으로는 빈 답(검열 · 차단)인지 형식이 깨진 건지 알 길이 없다
@@ -6207,6 +6221,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
                 }
                 else console.warn(`[${MODULE_NAME}] 사서 응답 파싱 실패 (시도 ${attempt + 1}/3)`);
             } catch (e) {
+                if (!stillHere()) return false;
                 if (e?.cancelled) { logActivity('error', `${batch ? `#${units[0].mesId}~#${mesId}` : `#${mesId}`} 기록을 기다리다 멈췄어요 — 다음 기록 때 다시 적어요`); break; }
                 console.error(`[${MODULE_NAME}] 사서 호출 실패 (시도 ${attempt + 1}/3):`, e);
                 failWhy = `연결 오류 — ${String(e?.message || e?.error?.message || e || '').replace(/\s+/g, ' ').trim().slice(0, 160) || '이유 없음'}`;
@@ -6241,6 +6256,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
         const mid = Math.ceil(ids.length / 2);
         logActivity('defer', `#${ids[0]}~#${mesId} 묶음의 응답을 읽지 못해 반으로 나눠 다시 기록해요`);
         const first = await commitTurns(ids.slice(0, mid), { silent, force, retry, deferGapFill });
+        if (!stillHere()) return false;
         const second = await commitTurns(ids.slice(mid), { silent, force, retry, deferGapFill });
         return first || second;
     }
@@ -6319,7 +6335,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
             totalCursor += d.elapsedDays;
         }
         const mine = mergeTwinMemories(extracted.memories.filter(m => (batch ? (m.n === i + 1 || (i === units.length - 1 && !(m.n >= 1 && m.n <= units.length))) : true)));
-        u.turn.failed = !answered || (!d?.summary && !mine.length);
+        u.failed = !answered || (!d?.summary && !mine.length);
         u.turn.summary = d?.summary || '';
         u.turn.importance = d?.importance ?? 0.3;
         u.turn.elapsedDays = settings.storyClock ? (d?.elapsedDays || 0) : 0;
@@ -6506,6 +6522,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     // 기록이 읽은 내 말의 지문 — 나중에 내 말을 고치면 이 턴을 다시 기록한다
     for (const u of units) { if (u.userMes) u.turn.userHash = mesHashOf(u.userMes); else delete u.turn.userHash; }
     await attachApiEmbeddings(store.memories.slice(-rows.length));
+    if (!stillHere()) return false;
 
     // 숫자 검수: 상태·캐논은 "지금 값"으로 계속 실리는 자리라, 지어낸 숫자가 들어가면 그 뒤로 사실 행세를 한다.
     // 값에 든 숫자가 이번 원문·참고 자료·그 칸의 이전 값 어디에도 없으면 적지 않는다 (이전 값이 그대로 남는다).
@@ -6674,7 +6691,10 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
         if (woke) logActivity('record', `잠들어 있던 떡밥 ${woke}개가 다시 언급돼 깨웠어요`);
     }
     pruneMemories(store);
-    if (answered) logActivity('record', batch
+    for (const u of units) u.turn.failed = u.failed;
+    const missed = units.filter(u => u.failed);
+    if (answered && missed.length) logActivity('error', `사서 답에 요약과 기억이 모두 빠진 턴 — ${missed.map(u => '#' + u.mesId).join(' ')} (과거 채팅 색인으로 재시도)`);
+    if (answered && !missed.length) logActivity('record', batch
         ? `#${units[0].mesId}~#${mesId} 턴 ${units.length}개를 호출 한 번으로 기록 — 기억 ${rows.length}개`
         : `#${mesId} 턴 기록 — 기억 ${rows.length}개`);
     // 요약·정리는 급하지 않다 — 그사이 새 답변을 생성하기 시작했으면 끝난 뒤에 한다
@@ -6714,10 +6734,9 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     return true;
 }
 
-/** 기록에 실패했던 턴들의 mesId 목록 */
-function failedTurnMesIds() {
-    const store = getStore();
-    return store.turns.filter(t => t.failed && chat[t.mesId] && !chat[t.mesId].is_user).map(t => t.mesId);
+function failedRecordCount(store) {
+    const writing = writingBatch?.store === store ? writingBatch.ids : null;
+    return store.turns.filter(t => t.failed && !writing?.has(t.mesId)).length;
 }
 
 /* ============================================================
@@ -6834,21 +6853,32 @@ function commitPendingBatch({ flush = false, silent = true } = {}) {
 }
 
 function queueBatch(mesIds, opts) {
+    const chatId = getCurrentChatId();
     pendingCommits++;
     commitQueue = commitQueue
-        .then(() => commitTurns(mesIds, opts))
-        .catch(e => console.error(`[${MODULE_NAME}] commit 오류:`, e))
-        .finally(() => { pendingCommits = Math.max(0, pendingCommits - 1); updateStatusUI(); });
+        .then(() => {
+            if (getCurrentChatId() !== chatId) return false;
+            writingBatch = { store: getStore(), ids: new Set(mesIds) };
+            return commitTurns(mesIds, opts);
+        })
+        .catch(e => {
+            console.error(`[${MODULE_NAME}] commit 오류:`, e);
+            if (getCurrentChatId() !== chatId) return false;
+            const where = String(e?.stack || '').match(/index\.js(?:\?[^:\s]*)?:(\d+):\d+/)?.[1];
+            logActivity('error', `${mesIds.map(i => '#' + i).join(' ')} 기록 도중 오류 — ${e?.name || 'Error'}${where ? ` (index.js ${where}줄)` : ''}`);
+            persistStore();
+            return false;
+        })
+        .finally(() => {
+            writingBatch = null;
+            pendingCommits = Math.max(0, pendingCommits - 1);
+            updateStatusUI();
+        });
     return commitQueue;
 }
 
 function queueCommit(mesId, opts) {
-    pendingCommits++;
-    commitQueue = commitQueue
-        .then(() => commitTurn(mesId, opts))
-        .catch(e => console.error(`[${MODULE_NAME}] commit 오류:`, e))
-        .finally(() => { pendingCommits = Math.max(0, pendingCommits - 1); updateStatusUI(); });
-    return commitQueue;
+    return queueBatch([mesId], opts);
 }
 
 /* ============================================================
@@ -8838,7 +8868,7 @@ function autoHideIndexes(store, hideEnd) {
  */
 function unrecordedReplyCount(store = getStore()) {
     const settings = getSettings();
-    const seen = new Set(store.turns.map(t => t.mesId));
+    const seen = new Set(store.turns.filter(t => t.failed || turnRecorded(store, t)).map(t => t.mesId));
     const lastRecorded = store.turns.reduce((mx, t) => Math.max(mx, t.mesId ?? -1), -1);
     const fu = firstUserMesIndex(), delay = recordDelayTurns();
     let users = 0, replies = 0, behind = 0, tail = 0;
@@ -12831,9 +12861,10 @@ async function bulkIndexChat({ from = 0, to = Infinity, includeHidden = false } 
     }
     const store = getStore();
     const chatId = getCurrentChatId();
-    const targets = [];
-    let hiddenSkipped = 0;
-    const skipWhy = { user: [], side: [], partial: [], empty: [], done: [] };
+    if (bulkIndexBusy) return;
+    const targets = [], retryIds = [];
+    const byId = new Map(store.turns.map(t => [t.mesId, t]));
+    const skipWhy = { user: [], side: [], partial: [], empty: [], done: [], hidden: [] };
     for (let i = 0; i < chat.length; i++) {
         if (i < from || i > to) continue;
         const m = chat[i];
@@ -12843,36 +12874,29 @@ async function bulkIndexChat({ from = 0, to = Infinity, includeHidden = false } 
         if (isSideMessage(m)) { skipWhy.side.push(i); continue; }
         if (isPartialReply(m)) { skipWhy.partial.push(i); continue; }
         if (!hasRecordableProse(m)) { skipWhy.empty.push(i); continue; }
-        const existing = store.turns.find(t => t.mesId === i);
-        const alreadyDone = existing && existing.mesHash === mesHashOf(m) && !existing.failed;
-        if (m.is_system && !includeHidden) {
-            // 숨겨진 메시지: 기본은 기록 실패한 기존 턴만 재시도.
-            // "숨김 포함"을 켜면 다른 요약 확장이 가려 둔 초반부도 색인할 수 있다.
-            if (!existing || !existing.failed) {
-                if (!alreadyDone) hiddenSkipped++;
-                continue;
-            }
-        } else if (alreadyDone) {
+        const existing = byId.get(i);
+        const recorded = turnRecorded(store, existing);
+        if (recorded && existing.mesHash === mesHashOf(m)) {
             skipWhy.done.push(i);
             continue;
         }
+        if (m.is_system && !includeHidden && !existing?.failed) {
+            skipWhy.hidden.push(i);
+            continue;
+        }
+        if (existing && !recorded) retryIds.push(i);
         targets.push(i);
     }
-    {
-        const ids = (a) => a.slice(0, 12).map(i => `#${i}`).join(' ') + (a.length > 12 ? ' …' : '');
-        const bits = [
-            skipWhy.done.length && `이미 기록됨 ${skipWhy.done.length}개 (${ids(skipWhy.done)})`,
-            skipWhy.side.length && `막간 · OOC로 표시됨 ${skipWhy.side.length}개 (${ids(skipWhy.side)} — 「막간 분류」에서 이야기로 바꿀 수 있어요)`,
-            skipWhy.empty.length && `이야기 글이 없음 ${skipWhy.empty.length}개 (${ids(skipWhy.empty)} — 상태창 · 숨김 블록 · OOC만 남음)`,
-            skipWhy.partial.length && `생성 중이던 반쪽 답 ${skipWhy.partial.length}개 (${ids(skipWhy.partial)})`,
-        ].filter(Boolean);
-        if (bits.length) logActivity('record', `색인 범위에서 건너뛴 답 — ${bits.join(' · ')}${skipWhy.user.length ? ` (내 메시지 ${skipWhy.user.length}개는 답과 함께 읽어요)` : ''}`);
-    }
+    const ids = a => a.slice(0, 12).map(i => `#${i}`).join(' ') + (a.length > 12 ? ' …' : '');
+    const labels = { done: '이미 기록', user: '내 메시지', side: '막간 · OOC', partial: '생성 중인 답', empty: '본문 없음', hidden: '숨김' };
+    const skipped = Object.entries(labels).filter(([key]) => skipWhy[key].length);
+    const counts = skipped.map(([key, label]) => `${label} ${skipWhy[key].length}개`).join(' · ');
+    if (counts) logActivity('record', '색인에서 건너뜀 — ' + skipped.map(([key, label]) => `${label} ${skipWhy[key].length}개 (${ids(skipWhy[key])})`).join(' · '));
+    if (retryIds.length) logActivity('record', `비어 있거나 실패한 기록 ${retryIds.length}개를 다시 적어요 — ${ids(retryIds)}`);
     if (!targets.length) {
-        // 숨김 때문에 전부 건너뛴 경우(초기화 직후 등)는 이유와 해법을 알려준다
-        toastr.info(hiddenSkipped
-            ? `색인할 새 메시지가 없습니다. 숨겨진 메시지 ${hiddenSkipped}개를 건너뛰었습니다 — "숨겨진 메시지도 포함"을 켜거나, 도구 탭의 "숨긴 메시지 모두 표시" 후 다시 시도하세요.`
-            : '색인할 새 메시지가 없습니다.', 'Memoria');
+        const note = counts || '선택 범위에 메시지가 없어요';
+        $('#memoria_bulk_progress').text(note);
+        toastr.info(note + (skipWhy.hidden.length ? ' — 숨긴 답도 읽으려면 「숨겨진 메시지도 포함」을 켜세요.' : ''), 'Memoria');
         return;
     }
 
@@ -12888,7 +12912,6 @@ async function bulkIndexChat({ from = 0, to = Infinity, includeHidden = false } 
         if (calls >= 3) toastr.info(`${note}. 도중에 멈출 수 있습니다.`, 'Memoria');
     }
 
-    if (bulkIndexBusy) return;   // 버튼을 거듭 눌러 같은 색인이 두 겹으로 돌지 않게
     bulkIndexBusy = true;
     bulkIndexAbort = false;
     $('#memoria_bulk_index').prop('disabled', true);
@@ -12898,42 +12921,62 @@ async function bulkIndexChat({ from = 0, to = Infinity, includeHidden = false } 
 
     // 색인도 묶어서: 이어진 턴을 묶음 크기만큼 한 번에 기록한다 (긴 채팅을 처음 색인할 때 호출 수가 그만큼 준다)
     // 앞부분을 뒤늦게 색인할 때 묶음마다 빈 요약 구간을 조각내지 않도록, 빈 구간 채우기는 색인 루프가 끝난 뒤 한 번에 한다
+    const stillHere = () => getCurrentChatId() === chatId && getStore() === store;
+    let wrote = 0;
     try {
-    const size = recordBatchSize();
-    for (let i = 0; i < targets.length; i += size) {
-        if (bulkIndexAbort || getCurrentChatId() !== chatId) break;
-        const group = targets.slice(i, i + size);
-        $('#memoria_bulk_progress').text(`색인 중… ${Math.min(done + group.length, total)}/${total}`);
-        // 기록 큐를 통해 실행 — 색인 중 도착하는 자동 기록과 직렬화되어 store·API 경합이 없다
-        await queueBatch(group, { silent: true, force: true, deferGapFill: true });
-        done += group.length;
-    }
-
-    if (!bulkIndexAbort && getCurrentChatId() === chatId && getStore() === store && findSummaryGaps(store).some(g => !g.manual)) {
-        $('#memoria_bulk_progress').text('빈 요약 구간 채우는 중…');
-        const filled = await maybeSummarizeChunk(store, { gapLimit: 50 });
-        if (filled && getStore() === store) {
-            persistStore();
-            renderSummariesPanel();
-            updateStatusUI();
+        const size = recordBatchSize();
+        for (let i = 0; i < targets.length; i += size) {
+            if (bulkIndexAbort || !stillHere()) break;
+            const group = targets.slice(i, i + size);
+            $('#memoria_bulk_progress').text(`색인 중… ${Math.min(done + group.length, total)}/${total}`);
+            // 기록 큐를 통해 실행 — 색인 중 도착하는 자동 기록과 직렬화되어 store·API 경합이 없다
+            await queueBatch(group, { silent: true, force: true, deferGapFill: true });
+            done += group.length;
         }
-    }
 
-    $('#memoria_bulk_index').prop('disabled', false);
-    $('#memoria_bulk_cancel').hide();
-    // 실제로 적힌 것을 센다 — 호출은 끝났는데 기록이 버려지거나 실패한 답이 「완료」 뒤에 숨지 않게
-    const live = getStore();
-    const missed = targets.filter(i => { const t = live.turns.find(x => x.mesId === i); return !t || t.failed; });
-    const wrote = total - missed.length;
-    $('#memoria_bulk_progress').text(bulkIndexAbort ? `중단됨 (${done}/${total})` : missed.length ? `완료 — 기록 ${wrote}/${total} · 못 적음 ${missed.length}` : `완료 (${done}/${total})`);
-    if (!bulkIndexAbort && missed.length) logActivity('error', `색인에서 못 적은 답 ${missed.length}개: ${missed.slice(0, 20).map(i => `#${i}`).join(' ')}${missed.length > 20 ? ' …' : ''} — 위 일지에 이유가 남아 있어요`);
-    } finally { bulkIndexBusy = false; }   // 도중에 오류가 나도 버튼이 잠긴 채 남지 않게
-    toastr.success(`${done}개 턴 색인 ${bulkIndexAbort ? '중단' : '완료'}`, 'Memoria');
+        if (!bulkIndexAbort && stillHere() && findSummaryGaps(store).some(g => !g.manual)) {
+            $('#memoria_bulk_progress').text('빈 요약 구간 채우는 중…');
+            const filled = await maybeSummarizeChunk(store, { gapLimit: 50 });
+            if (filled && getStore() === store) {
+                persistStore();
+                renderSummariesPanel();
+                updateStatusUI();
+            }
+        }
+
+        if (!stillHere()) {
+            $('#memoria_bulk_progress').text('채팅이 바뀌어 색인을 중단했어요');
+            return;
+        }
+        const live = new Map(store.turns.map(t => [t.mesId, t]));
+        const missed = targets.slice(0, done).filter(i => {
+            const t = live.get(i);
+            return !chat[i] || !turnRecorded(store, t) || t.mesHash !== mesHashOf(chat[i]);
+        });
+        wrote = done - missed.length;
+        const result = [bulkIndexAbort ? '중단됨' : '', `기록 ${wrote}/${total}`, missed.length ? `못 적음 ${missed.length}개` : '', counts].filter(Boolean).join(' · ');
+        $('#memoria_bulk_progress').text(result);
+        if (missed.length) {
+            logActivity('error', `색인에서 못 적은 답 ${missed.length}개 — ${ids(missed)}. 같은 범위로 색인하면 빠진 답만 다시 적어요.`);
+            toastr.warning(result, 'Memoria');
+        } else if (bulkIndexAbort) toastr.info(result, 'Memoria');
+        else toastr.success(result, 'Memoria');
+    } catch (e) {
+        console.error(`[${MODULE_NAME}] 색인 오류:`, e);
+        $('#memoria_bulk_progress').text('색인 중 오류가 났어요');
+        if (stillHere()) logActivity('error', '색인 중 오류가 났어요 — 같은 범위를 다시 색인해 주세요');
+        toastr.error('색인 중 오류가 났어요. 사서 일지를 확인해 주세요.', 'Memoria');
+        return;
+    } finally {
+        bulkIndexBusy = false;
+        $('#memoria_bulk_index').prop('disabled', false);
+        $('#memoria_bulk_cancel').hide();
+    }
 
     // 일괄 색인은 턴을 하나씩 떼어 보므로 경과 시간 추정 오차가 수백 턴 누적될 수 있다.
     // 색인이 어느 정도 쌓였으면 전체 다이제스트를 이어 읽는 재계산으로 시계를 바로잡는다.
     // 색인하는 사이 다른 채팅으로 넘어갔으면 거기에 시계 보정을 돌리지 않는다
-    if (!bulkIndexAbort && getSettings().storyClock && done >= 10 && getCurrentChatId() === chatId && getStore() === store) {
+    if (!bulkIndexAbort && getSettings().storyClock && wrote === total && wrote >= 10 && stillHere()) {
         toastr.info('색인이 끝나 서사 시계를 재계산합니다…', 'Memoria');
         await recalibrateStoryClock({ silent: true });
     }
@@ -13915,7 +13958,7 @@ function updateStatusUI(activity) {
     $('#memoria_status_state').text(text);
     $('#memoria_wait_stop').prop('hidden', !(waiting && waited >= WAIT_OFFER_MS));
     $('#memoria_lamp').toggleClass('is-off', !settings.enabled || !chatOpen).toggleClass('is-busy', Boolean(activity) || llmBusy || pendingCommits > 0);
-    const failed = store.turns.filter(t => t.failed).length;
+    const failed = failedRecordCount(store);
     const missing = chatOpen && settings.enabled ? unrecordedReplyCount(store) : 0;
     refreshStatusCounts(store, chatOpen, failed);
     // 입문자 대시보드 빠른 색인 배지 (미기록 · 실패가 있으면 바로 눈에 띄게)
@@ -14007,7 +14050,7 @@ function refreshSimpleBudget() {
 }
 
 /** 상태 줄 아랫줄 (기록 실패 · 지난 주입 크기) — 회상마다 고친다. 숫자 띠 · 어긋남 검사는 다시 하지 않는다 */
-function refreshStatusCounts(store = getStore(), chatOpen = Boolean(getCurrentChatId()), failed = store.turns.filter(t => t.failed).length) {
+function refreshStatusCounts(store = getStore(), chatOpen = Boolean(getCurrentChatId()), failed = failedRecordCount(store)) {
     $('#memoria_status_counts').text(chatOpen
         ? (failed ? `기록 실패 ${failed}턴 — ${store.lastFailWhy ? `마지막 이유: ${store.lastFailWhy}` : '과거 채팅 색인으로 다시 시도할 수 있어요'}` : lastPacketTokens ? `지난 주입 ≈ ${lastPacketTokens.toLocaleString()}토큰` : '이 채팅의 기억을 적고 있어요')
         : '캐릭터/채팅을 열면 이 채팅의 기억이 표시됩니다.');
