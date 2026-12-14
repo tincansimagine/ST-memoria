@@ -4335,6 +4335,13 @@ function normOutcome(v) {
 }
 const PLEDGE_OUTCOMES = { kept: '지킴', broken: '어김', dropped: '없던 일', replaced: '바뀜' };
 
+function eventMeaning(m) {
+    if (m.kind !== 'event' || !(m.importance >= 0.8) || !m.meaning || !m.forWhom || !m.basis) return {};
+    if (!m.entities?.includes(m.forWhom) || !m.meaning.includes(m.forWhom) || m.meaning === m.summary) return {};
+    if (!validExcerpt(m.basis, m.unit.userText, m.unit.text)) return {};
+    return { meaning: m.meaning };
+}
+
 function sanitizeExtraction(raw, userText, assistantText, { memoryCap = 12 } = {}) {
     const out = {
         turnSummary: clipStr(firstOf(raw, 'digest', 'turn_summary', 'summary', 'synopsis', 'recap'), 700),
@@ -4356,6 +4363,9 @@ function sanitizeExtraction(raw, userText, assistantText, { memoryCap = 12 } = {
             n: Number.isInteger(Number(m?.n)) ? Number(m.n) : null, // 묶어 기록할 때: 몇 번째 교환에서 나온 기억인지
             excerpt: validExcerpt(firstOf(m, 'quote', 'excerpt', 'line'), userText, assistantText),
             importance: clampScore(m?.importance, 0.5),
+            meaning: cleanStr(m?.meaning, 100),
+            forWhom: cleanStr(m?.forWhom, 60),
+            basis: validExcerpt(m?.basis, userText, assistantText),
             entities: listOf(firstOf(m, 'entities', 'characters', 'people', 'who')).map(e => naStr(e, 60)).filter(Boolean).slice(0, 6),
             tags: listOf(m?.tags).map(toSnake).filter(Boolean).slice(0, 6),
             hints: listOf(firstOf(m, 'recall', 'cues', 'keywords', 'hints')).map(h => cleanStr(h, 40)).filter(Boolean).slice(0, 12),
@@ -6190,7 +6200,8 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     // 턴마다 달라지는 말(며칠째 · 묶음 수)은 맨 뒤에 둔다 — 앞쪽 글이 그대로면 그만큼 프롬프트 캐시를 탄다
     const pending = pendingClaims(store, units[0].turn.turnIndex).slice(-8);
     const profileRule = settings.characterTracking ? `\nFor cast, put any abrupt contradiction of the original profile in "reversal" as an attributed claim only. Do not rewrite traits or facts from it. Ordinary earned changes remain growth. Only if NEW on-page actions independently establish a listed claim, give "supports" (its id) and "proof" (exact new passage). Repeated assertions do not count. Unverified claims: ${JSON.stringify(pending)}` : '';
-    const sysPrompt = `${settings.prompts.archivist}${profileRule}${archivistTrackingDirective()}${askDue ? DUE_DIRECTIVE : ''}${pledgeDirective}${shelfDirective}${cueFillDirective}${extraDirective}${batchDirective}${canonDirective}${clockDirective}\n\n${languageDirective()}`;
+    const eventRule = '\nFor an event of importance 0.8 or higher only, optionally add "meaning" (one short line naming the person and what changed for them), "forWhom" (one of its entities), and "basis" (exact passage showing that consequence). Omit if inferred, speculative or more private than the event.';
+    const sysPrompt = `${settings.prompts.archivist}${eventRule}${profileRule}${archivistTrackingDirective()}${askDue ? DUE_DIRECTIVE : ''}${pledgeDirective}${shelfDirective}${cueFillDirective}${extraDirective}${batchDirective}${canonDirective}${clockDirective}\n\n${languageDirective()}`;
     // 같은 답을 다시 만났을 때(스와이프로 앞선 답으로 돌아옴) — 그 답을 읽은 사서의 답을 그대로 다시 쓴다. 모델을 부르지 않는다.
     // 열쇠는 이 답들의 자리와 사서가 읽은 글(이번 교환 · 지시문 · 사서 연결)뿐이다. 꼬리표([p1] · [m1] · [k1])는 그때 가리킨 기록으로 되살린다 — 이번에 고른 순서가 달라도 엇갈리지 않게
     const recKey = `${units.map(u => u.mesId).join(',')}:${getStringHash([recordModelSig(), sysPrompt, ...units.map(u => `${u.userLabel}\u0001${u.userText}\u0001${u.charLabel}\u0001${u.text}`), cutLast ? 'cut' : ''].join('\u0000'))}`;
@@ -6483,6 +6494,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
             mesId: m.unit.mesId,
             kind: m.kind,
             summary: m.summary,
+            ...eventMeaning(m),
             excerpt: m.excerpt || null,
             importance: m.importance,
             entities: (m.entities || []).map(e => canonEntityName(store, e)),
@@ -10476,7 +10488,8 @@ function formatMemoryLine(m, withExcerpt, storyAges = null, turnNow = 0, banned 
     const era = (m.when === 'past' ? ' · flashback, not the present' : m.when === 'dream' ? ' · a dream, not what happened' : m.when === 'told' ? ' · as told by someone, not seen' : '')
         + (m.closed ? ' · over and settled' : '');
     // 이야기 속 날짜가 있으면 그것 하나로 — "47 exchanges back · day 3, ~2 weeks ago"처럼 시간을 두 번 적으면 꼬리표가 본문보다 길어진다
-    return `- (${m.kind}${core}${era}${ago || `, ${when}`})${vis} ${m.summary}${excerpt}${gaps}${dated}`;
+    const meaning = withExcerpt && m.meaning && !m.retired && !(banned?.length && hasPhrase(m.meaning, banned)) ? ` — ${m.meaning}` : '';
+    return `- (${m.kind}${core}${era}${ago || `, ${when}`})${vis} ${m.summary}${meaning}${excerpt}${gaps}${dated}`;
 }
 
 const SCENE_LOC_SLOTS = ['location', 'place'];

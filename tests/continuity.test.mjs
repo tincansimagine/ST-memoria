@@ -279,3 +279,12 @@ test('반전 주장은 다음 턴의 독립 근거로만 확인되고 되감으�
     store.turns.pop();
     assert.equal(a.pendingClaims(store, 3).length, 1);
 });
+
+test('사건 의미는 해당 턴 원문에 근거가 있을 때만 남긴다', async t => {
+    const a = await runtime({ extra: ['eventMeaning'] });
+    t.after(() => rmSync(a.dir, { recursive: true, force: true }));
+    const m = { kind: 'event', importance: .9, meaning: '민에게 첫 신뢰', forWhom: '민', entities: ['민'], basis: '처음으로 믿었다', unit: { text: '처음으로 믿었다.' } };
+    assert.equal(a.eventMeaning(m).meaning, m.meaning);
+    assert.deepEqual(a.eventMeaning({ ...m, importance: .6 }), {});
+    assert.deepEqual(a.eventMeaning({ ...m, basis: '없는 문장' }), {});
+});
