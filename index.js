@@ -12833,10 +12833,16 @@ async function bulkIndexChat({ from = 0, to = Infinity, includeHidden = false } 
     const chatId = getCurrentChatId();
     const targets = [];
     let hiddenSkipped = 0;
+    const skipWhy = { user: [], side: [], partial: [], empty: [], done: [] };
     for (let i = 0; i < chat.length; i++) {
         if (i < from || i > to) continue;
         const m = chat[i];
-        if (!m || m.is_user || isSideMessage(m) || isPartialReply(m) || !hasRecordableProse(m)) continue;
+        // 색인하지 않는 까닭을 센다 — 「색인할 게 없다」만으로는 왜 빠졌는지 알 길이 없다
+        if (!m) continue;
+        if (m.is_user) { skipWhy.user.push(i); continue; }
+        if (isSideMessage(m)) { skipWhy.side.push(i); continue; }
+        if (isPartialReply(m)) { skipWhy.partial.push(i); continue; }
+        if (!hasRecordableProse(m)) { skipWhy.empty.push(i); continue; }
         const existing = store.turns.find(t => t.mesId === i);
         const alreadyDone = existing && existing.mesHash === mesHashOf(m) && !existing.failed;
         if (m.is_system && !includeHidden) {
@@ -12847,9 +12853,20 @@ async function bulkIndexChat({ from = 0, to = Infinity, includeHidden = false } 
                 continue;
             }
         } else if (alreadyDone) {
+            skipWhy.done.push(i);
             continue;
         }
         targets.push(i);
+    }
+    {
+        const ids = (a) => a.slice(0, 12).map(i => `#${i}`).join(' ') + (a.length > 12 ? ' …' : '');
+        const bits = [
+            skipWhy.done.length && `이미 기록됨 ${skipWhy.done.length}개 (${ids(skipWhy.done)})`,
+            skipWhy.side.length && `막간 · OOC로 표시됨 ${skipWhy.side.length}개 (${ids(skipWhy.side)} — 「막간 분류」에서 이야기로 바꿀 수 있어요)`,
+            skipWhy.empty.length && `이야기 글이 없음 ${skipWhy.empty.length}개 (${ids(skipWhy.empty)} — 상태창 · 숨김 블록 · OOC만 남음)`,
+            skipWhy.partial.length && `생성 중이던 반쪽 답 ${skipWhy.partial.length}개 (${ids(skipWhy.partial)})`,
+        ].filter(Boolean);
+        if (bits.length) logActivity('record', `색인 범위에서 건너뛴 답 — ${bits.join(' · ')}${skipWhy.user.length ? ` (내 메시지 ${skipWhy.user.length}개는 답과 함께 읽어요)` : ''}`);
     }
     if (!targets.length) {
         // 숨김 때문에 전부 건너뛴 경우(초기화 직후 등)는 이유와 해법을 알려준다
