@@ -43,6 +43,7 @@ import { ARGUMENT_TYPE, SlashCommandArgument } from "../../../slash-commands/Sla
 import { MacrosParser } from "../../../../scripts/macros.js";
 import { NARRATOR_PERSPECTIVE, isSharedPerspective, hasChatPerspective, resolvePerspective, findAssociations, sameKnowledgeScope, archiveSnapshot, pastStateFilter, alignNowDay, validateArchive, packCheckpoints, checkpointText, addCheckpoint, archiveChanges, packetSections, buildStoryBibleMarkdown } from './archive-engine.mjs';
 import { showArchiveLibrary } from './library-ui.mjs';
+import { FIT_KEYS, fitPlan, fitChanges, median } from './fit-engine.mjs';
 import * as Ties from './ties-engine.mjs';
 import { yeonHtml, yeonView, tiePickerHtml, typeChipsHtml, typeName, clampZoom } from './yeon-view.mjs';
 import { withDeadline, parsePhraseList, stripPhrases, hasPhrase, collectEchoPhrases, wordStem, looseStem, pickBundleValues, resolveBundleName, switchBundle, saveBundle, deleteBundle, renameBundle, exportBundle, parseBundleFile, diffStableEntries, shouldRefreeze, createActivityLog, findRivalExtensions, splitClosedLine, sleepStaleThreads, pickPledges, stripOpenLines, THREAD_KINDS, recallRest, pushRecallHistory, isEndedValue, ungroundedFigures, roughTokens, tallyUsage, usageTotals, groundedIn, soundsHedged, noteThreadSightings, threadTouched, rareQueryWords, findConflicts, seemsRefusal, looksBlocked, strayHidden, pickTranscript, transcriptTerms, crossScriptPairs, crossScriptSame, pickPledgesToCheck, ensembleLabel, firstOf, listOf, joinValue, clampScore, splitPair, jsonRepairVariants, recordLanguageMismatch, normalizeRecordLabels, BOND_KINDS, bondKindOf, summaryHoles, adjoiningRuns, nestedArcSplits, koNumberForms, TIC_TYPES, readTicPicks, keptMilestones, sameTrait, mergeTraits, startsWithFieldLabel, looksLikeAlias, looksLikeAge, storyOnly, endsMidSentence, mergeLoss, sameText, cardVoicesMany, contentWords, verbStems, conceptTags, wordsOf, jaStems, cjkStop, enStems, enStop, koCommon, isNoSpaceCjk, toSimp, isStopWord, evalKoCue, setSimpMode, adnominalStems, bookendOrder, hanCanon, extractFuriganaForms, phoneticKey, negated } from './craft-engine.mjs';
@@ -15623,6 +15624,130 @@ async function openBundleManager() {
 }
 
 /* ============================================================
+ * 환경에 맞추기 — 이 채팅의 글 길이와 컨텍스트로 기억 예산 · 원문 메시지 수를 고른다
+ * ============================================================ */
+
+const FIT_LABELS = { tokenBudget: '주입 토큰 예산', keepTurns: '늘 보이게 둘 메시지 수', hideUnit: '숨김 단위', preserveRecent: '최근 메시지 보존 수' };
+
+/** 최근 글의 토큰 중앙값 — 내 말 · 답을 따로. 막간 · 시스템 글은 빼고, 자동 숨김으로 가린 글은 센다 */
+async function measureChatLengths(limit = 40) {
+    const user = [], reply = [];
+    for (let i = chat.length - 1; i >= 0 && user.length + reply.length < limit; i--) {
+        const m = chat[i];
+        if (!m || (m.is_system && !m.extra?.memoria_hidden) || isSideMessage(m)) continue;
+        const text = String(m.mes || '').trim();
+        if (text) (m.is_user ? user : reply).push(await getTokenCountAsync(text));
+    }
+    return { userTokens: median(user), replyTokens: median(reply), replies: reply.length };
+}
+
+function contextLimits() {
+    const ctx = getContext();
+    const cc = !ctx.mainApi || ctx.mainApi === 'openai';
+    return {
+        maxContext: Number(ctx.maxContext) || (cc ? Number(oai_settings?.openai_max_context) || 0 : 0),
+        maxResponse: cc ? Number(oai_settings?.openai_max_tokens) || 0 : 0,
+    };
+}
+
+async function openFitDialog() {
+    const ctx = getContext();
+    const settings = getSettings();
+    if (!getCurrentChatId()) return toastr.info('채팅을 연 뒤에 맞출 수 있어요.', 'Memoria');
+    const lengths = await measureChatLengths();
+    const limits = contextLimits();
+    const $dlg = $('<div class="memoria__bundle-dialog memoria-fit"></div>');
+    const n = v => Number(v || 0).toLocaleString();
+    const draw = () => {
+        const plan = lengths.replies >= 3 ? fitPlan({ ...limits, ...lengths, injected: lastPacketTokens, current: settings }) : null;
+        const changes = plan ? fitChanges(settings, plan.values) : [];
+        const owner = bundleOwner();
+        const active = settings.activeBundle && settings.bundles?.[settings.activeBundle] ? settings.activeBundle : '';
+        const basis = [['컨텍스트', limits.maxContext], ['최대 응답', limits.maxResponse], ['내 말', lengths.userTokens], ['답', lengths.replyTokens], ['지난 주입', lastPacketTokens]]
+            .filter(([, v]) => v > 0).map(([k, v]) => `<span><small>${k}</small><b>${n(v)}</b></span>`).join('');
+        let note = '';
+        if (!plan) {
+            note = `<div class="memoria-fit__note is-short"><i aria-hidden="true"></i><span>${lengths.replies < 3 ? '답이 3개 이상 쌓이면 맞출 수 있어요.' : '컨텍스트 크기를 읽지 못했어요. 실리태번의 컨텍스트 설정을 확인해 주세요.'}</span></div>`;
+        } else {
+            const text = {
+                ok: `최근 원문 ${plan.values.keepTurns}개와 기억 ${n(plan.values.tokenBudget)}토큰이 컨텍스트 안에 들어가요.`,
+                snug: `답이 길어서 원문은 최근 ${plan.values.keepTurns}개만 두고, 그 앞은 기억이 이어 줘요.`,
+                short: `컨텍스트가 모자라요. 최근 원문 ${plan.values.keepTurns}개도 다 들어가지 않아요. 컨텍스트를 늘리거나 최대 응답 길이를 줄여 주세요.`,
+            }[plan.level];
+            note = `<div class="memoria-fit__note is-${plan.level}"><i aria-hidden="true"></i><span>${text}</span></div>`;
+            if (settings.embedApi?.mode === 'off' && (getStore()?.turnCounter || 0) > 500) {
+                note += '<div class="memoria-fit__note is-snug"><i aria-hidden="true"></i><span>대화가 길어요. 「의미 검색 임베딩」에서 실리태번 내장 임베딩(무료)을 켜면 옛 기억을 더 잘 찾아요.</span></div>';
+            }
+        }
+        const rows = changes.length
+            ? `<div class="memoria-fit__rows">${changes.map(c => `
+                <label class="memoria-fit__row"><input type="checkbox" data-key="${c.key}" checked><span class="memoria-fit__name">${FIT_LABELS[c.key]}</span><span class="memoria-fit__val"><s>${n(c.from)}</s><i class="fa-solid fa-arrow-right" aria-hidden="true"></i><b>${n(c.to)}</b></span></label>`).join('')}</div>`
+            : plan ? '<p class="memoria__hint">지금 설정이 이 채팅에 이미 맞아요.</p>' : '';
+        const scope = !changes.length ? ''
+            : active ? `<p class="memoria__hint">지금 쓰는 세트 「${escapeHtml(active)}」에 적용돼요.</p>`
+            : owner.key ? `<label class="memoria-fit__row memoria-fit__scope"><input type="checkbox" class="memoria-fit-owner"><span class="memoria-fit__name">${escapeHtml(owner.label)}에만 적용<small>이 채팅들을 열 때만 바뀌고, 다른 채팅은 지금 설정 그대로예요.</small></span></label>` : '';
+        const undo = settings.fitUndo ? '<div class="menu_button memoria-fit-undo"><i class="fa-solid fa-rotate-left"></i><span>지난번으로 되돌리기</span></div>' : '';
+        $dlg.html(`
+            <h3>환경에 맞추기</h3>
+            <p class="memoria__hint">이 채팅의 글 길이와 컨텍스트 크기를 보고 기억 예산과 원문으로 둘 메시지 수를 골랐어요.</p>
+            ${basis ? `<div class="memoria-fit__basis">${basis}</div><small class="memoria-fit__unit">토큰 · 최근 메시지 40개 중앙값</small>` : ''}
+            ${note}${rows}${scope}
+            ${changes.length || undo ? `<div class="memoria__button-row">${changes.length ? '<div class="menu_button memoria-fit-apply"><i class="fa-solid fa-check"></i><span>적용</span></div>' : ''}${undo}</div>` : ''}
+        `);
+        $dlg.data('plan', plan);
+    };
+    const refresh = () => {
+        saveSettingsDebounced();
+        renderSettingsPanel();
+        drawBundleStrip();
+        applyAutoHide().then(() => updateInjection({ quiet: true })).catch(() => {});
+        draw();
+    };
+    $dlg.on('click', '.memoria-fit-apply', () => {
+        const plan = $dlg.data('plan');
+        if (!plan) return;
+        const picked = $dlg.find('.memoria-fit__rows input:checked').map((_, el) => String($(el).data('key'))).get().filter(k => FIT_KEYS.includes(k));
+        if (!picked.length) return toastr.info('바꿀 값을 하나 이상 골라 주세요.', 'Memoria');
+        const owner = bundleOwner();
+        if ($dlg.find('.memoria-fit-owner').is(':checked') && owner.key && !settings.activeBundle) {
+            const who = selected_group ? '그룹' : (owner.label.match(/\((.+)\)$/)?.[1] || '캐릭터');
+            let name = `맞춤 · ${who}`.slice(0, 40);
+            for (let i = 2; settings.bundles?.[name]; i++) name = `맞춤 · ${who} (${i})`.slice(0, 40);
+            saveBundle(settings, name, DEFAULT_SETTINGS);
+            for (const k of picked) settings.bundles[name][k] = plan.values[k];
+            settings.bundleByOwner[owner.key] = name;
+            settings.fitUndo = { bundle: name, owner: owner.key };
+            loadChatBundle();
+            logActivity('bundle', `환경에 맞춘 값을 세트 "${name}"으로 만들어 ${owner.label}에 붙였어요`);
+        } else {
+            settings.fitUndo = { values: Object.fromEntries(picked.map(k => [k, settings[k]])), bundle: settings.activeBundle || '' };
+            for (const k of picked) settings[k] = plan.values[k];
+            logActivity('bundle', `환경에 맞춰 ${picked.map(k => FIT_LABELS[k]).join(' · ')}을(를) 바꿨어요`);
+        }
+        toastr.success('적용했어요.', 'Memoria');
+        refresh();
+    });
+    $dlg.on('click', '.memoria-fit-undo', () => {
+        const undo = settings.fitUndo;
+        if (!undo) return;
+        if (undo.owner) {
+            if (settings.bundleByOwner?.[undo.owner] === undo.bundle) delete settings.bundleByOwner[undo.owner];
+            deleteBundle(settings, undo.bundle, DEFAULT_SETTINGS);
+            loadChatBundle();
+        } else {
+            if ((settings.activeBundle || '') !== undo.bundle) return toastr.warning('그때와 다른 세트를 쓰고 있어서 되돌릴 수 없어요.', 'Memoria');
+            for (const [k, v] of Object.entries(undo.values || {})) if (FIT_KEYS.includes(k) && v != null) settings[k] = v;
+        }
+        delete settings.fitUndo;
+        logActivity('bundle', '환경에 맞추기 전 값으로 되돌렸어요');
+        toastr.success('되돌렸어요.', 'Memoria');
+        refresh();
+    });
+    draw();
+    await scrollingPopup(ctx, $dlg, ctx.POPUP_TYPE.TEXT, '', { wide: true, allowVerticalScrolling: true, okButton: '닫기' });
+}
+
+/* ============================================================
  * 묵은 말투 · 삼갈 표현
  * ============================================================ */
 
@@ -17142,6 +17267,7 @@ function bindUI() {
     });
     $('#memoria_find_repeats').on('click', () => openEchoFinder().catch(e => toastr.error(e.message, 'Memoria')));
     $('#memoria_bundle_manage').on('click', () => openBundleManager().catch(e => toastr.error(e.message, 'Memoria')));
+    $('#memoria_fit').on('click', () => openFitDialog().catch(e => toastr.error(e.message, 'Memoria')));
     $('#memoria_activity_clear').on('click', () => { activityLog.clear(); renderActivityLog(); });
     wireSettingsFilter();
     flagBind('#memoria_status_inject', 'statusInject');

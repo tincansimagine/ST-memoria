@@ -560,6 +560,9 @@
                     </div>
                     <p class="memoria__hint" data-dev-only="1"><b>늘 보이게 둘 메시지 수</b>·<b>숨김 단위</b>·<b>최근 메시지 보존 수</b>는 "자동 숨김"을 켰을 때만 쓰입니다. 최근 「늘 보이게 둘 메시지 수」만큼의 메시지(내 말 · 답 모두)는 원문 그대로 두고, 그보다 오래된 메시지를 「숨김 단위」만큼씩 묶어서 숨기며, 숨긴 부분은 요약이 대신합니다. 요약이 아직 다루지 않은 메시지와 최근 N개 메시지는 숨기지 않습니다. 이때 <b>원문으로 남아 있는 구간만 다루는 요약은 주입하지 않아</b> 같은 내용이 두 번 들어가지 않습니다.<br>
                     <b>기록 지연</b>이 0이면 응답이 오자마자 기록합니다. 1 이상이면 그 응답 뒤로 <b>이야기가 N턴 더 진행된 뒤에야</b> 기록해서, 리롤·분석 QR·지운 메시지에 사서 호출을 쓰지 않습니다. 한 턴은 내 답장 또는 새 응답 중 많은 쪽으로 세므로, <b>인풋 없이 전개지시·풀사칭으로만 진행해도</b> 정상 동작합니다. 새 채팅의 <b>그리팅</b>은 이 값과 상관없이 이야기가 한 턴 진행된 뒤에 기록합니다.</p>
+                    <div class="memoria__button-row" data-dev-only="1">
+                        <div class="menu_button" id="memoria_fit" title="이 채팅의 글 길이와 컨텍스트 크기로 기억 예산 · 원문으로 둘 메시지 수를 골라요"><i class="fa-solid fa-sliders"></i><span>환경에 맞추기</span></div>
+                    </div>
                 </div>
                 <div class="memoria__section" id="memoria_shelves_section">
                     <div class="memoria__section-head">
@@ -758,6 +761,7 @@
                         <p class="memoria__hint">실리태번의 실제 입력 한도는 <b>컨텍스트 크기 − 최대 응답 길이(Max Response)</b>예요. 갑자기 몇 턴 전으로 되돌아가면 최대 응답 길이를 줄이거나 컨텍스트를 올려 보세요. (자세한 내용은 개요 탭의 <b>도움말</b> 참고)</p>
                     </div>
                     <div class="memoria__button-row">
+                        <button type="button" class="menu_button" data-proxy-click="#memoria_fit" title="이 채팅의 글 길이와 컨텍스트 크기로 기억 예산 · 원문으로 둘 메시지 수를 골라요"><i class="fa-solid fa-sliders"></i><span>환경에 맞추기</span></button>
                         <button type="button" class="menu_button" data-proxy-click="#memoria_bulk_index"><i class="fa-solid fa-clock-rotate-left"></i><span>과거 채팅 색인</span></button>
                         <button type="button" class="menu_button" data-proxy-click="#memoria_bulk_qr" title="막간으로 빠진 자동사냥 등 QR 답을 골라 이야기로 바꾸고 색인해요"><i class="fa-solid fa-shuffle"></i><span>QR 답 복구</span></button>
                         <button type="button" class="menu_button" data-proxy-click="#memoria_rewind_open"><i class="fa-solid fa-scissors"></i><span>시점 되감기</span></button>
