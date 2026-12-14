@@ -21,7 +21,7 @@ const VAL = { chat: '[]', chat_metadata: '{}', characters: '[]', extension_setti
   event_types: 'new Proxy({}, { get: (_, k) => String(k) })', extension_prompt_roles: '{ SYSTEM: 0, USER: 1, ASSISTANT: 2 }', extension_prompt_types: '{ NONE: -1, IN_PROMPT: 0, IN_CHAT: 1, BEFORE_PROMPT: 2 }',
   eventSource: '{ on() {}, once() {}, emit: async () => {}, removeListener() {}, makeLast() {}, makeFirst() {} }', ARGUMENT_TYPE: '{}', MacrosParser: '{ registerMacro() {}, unregisterMacro() {} }',
   SlashCommandParser: '{ addCommandObject() {} }', SlashCommand: '{ fromProps: (x) => x }', SlashCommandArgument: '{ fromProps: (x) => x }' };
-const FN = { getCurrentChatId: '() => "bench"', getContext: '() => ({ chat: globalThis.__st.chat, maxContext: globalThis.__st.maxContext || 0 })', uuidv4: '() => "id-" + (++globalThis.__st.n)', getStringHash: '(s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) | 0; return h; }',
+const FN = { getCurrentChatId: '() => "bench"', getContext: '() => ({ extensionPrompts: globalThis.__st.prompts, chat: globalThis.__st.chat, maxContext: globalThis.__st.maxContext || 0 })', uuidv4: '() => "id-" + (++globalThis.__st.n)', getStringHash: '(s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) | 0; return h; }',
   getTokenCountAsync: 'async (s) => Math.ceil(String(s || "").length / 2)', getSortedEntries: 'async () => []', generateRaw: 'async (...a) => globalThis.__st.llm(...a)', getRequestHeaders: '() => ({})' };
 for (const [file, names] of need) {
   const lines = ['globalThis.__st ??= { n: 0, chat: [], llm: async () => "" };'];

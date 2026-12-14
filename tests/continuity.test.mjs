@@ -224,6 +224,13 @@ test('인물 도감 없는 긴 대화에서 맞장구에는 배경을 빼고 직
         assert.equal((await recall())[0]?.id, String(id), query);
         chat.pop();
     }
+    a.setChatGenerating(true, 'normal');
+    try {
+        for (const [id, , query] of questions) {
+            globalThis.__st.prompts = { plot: { scan: true, value: query } };
+            assert.equal((await recall())[0]?.id, String(id));
+        }
+    } finally { delete globalThis.__st.prompts; a.setChatGenerating(false); }
     chat.push({ mes: '라디오를 껐다.' }, user('응.'));
     assert.deepEqual(await recall(), []);
     chat.push({ mes: '그때는 유리 온실에서 건넨 동백꽃 엽서와 세계지도책에 끼워 둔 흰 백합 이야기를 했다.' });
@@ -250,4 +257,11 @@ test('묶음 끝의 등장인물이 앞 장면의 사건까지 목격하지 않�
     assert.ok(memories.some(m => m.turnIndex === 1));
     assert.ok(memories.filter(m => m.turnIndex === 1).every(m => !m.witnesses));
     assert.deepEqual(memories.find(m => m.turnIndex === 2).witnesses, ['미나', '준']);
+});
+
+test('검사용 지시에서 장부·꺼진 줄·중복 제외', async t => {
+    const a = await runtime({ extra: ['scanQuery'] });
+    t.after(() => rmSync(a.dir, { recursive: true, force: true }));
+    const on = value => ({ scan: true, value });
+    assert.equal(a.scanQuery({ memoria_archive: on('옛날'), memoria_ledger: on('기억'), a: on('이별'), b: on('이별'), c: { value: '숨김' } }), '이별');
 });

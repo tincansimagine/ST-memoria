@@ -10584,7 +10584,22 @@ function recallWindow(end = activeChatEnd(), narrator = effectivePerspective() =
         if (!m.is_user && !scene) scene = narrator ? text.slice(-2400) : text;
         if (scene && (narrator || !user || earlier.length >= limit || i <= end - 12)) break;
     }
+    if (!user && chatGenerating && ['', 'normal', 'continue'].includes(lastGenerationType)) {
+        const ctx = getContext();
+        const direction = scanQuery(ctx.extensionPrompts ?? ctx.extension_prompts);
+        if (direction) return { query: direction, scene, user: false, directed: true, earlier: [] };
+    }
     return { query, scene, user, earlier: user && !narrator ? earlier : [] };
+}
+
+function scanQuery(prompts) {
+    const lines = new Set();
+    for (const [key, p] of Object.entries(prompts || {})) {
+        if (key === INJECT_KEY || key === INJECT_KEY_STABLE || p?.scan !== true || typeof p.value !== 'string') continue;
+        const text = visibleProse(p.value).replace(/\s+/g, ' ').trim();
+        if (text) lines.add(text.slice(0, 400));
+    }
+    return [...lines].join('\n').slice(0, 900);
 }
 
 function currentRecallQuery() {
@@ -10789,8 +10804,8 @@ async function buildPacketSections(query, supervisorPlan) {
     const narratorMode = effectivePerspective(store) === NARRATOR_PERSPECTIVE;
 
     const chatEnd = activeChatEnd();
-    const { scene: lastAssistantText, earlier: recallContext, user: askedByUser } = recallWindow(chatEnd, narratorMode);
-    const { selected, hiddenProtected, pinned, triggered, trace = new Map(), intent: recallIntent = "", shortQ: recallShort = false, centered: recallCentered = false } = await retrieveMemories(query, recallContext, lastAssistantText, { continuing: !askedByUser, narratorMode });
+    const { scene: lastAssistantText, earlier: recallContext, user: askedByUser, directed } = recallWindow(chatEnd, narratorMode);
+    const { selected, hiddenProtected, pinned, triggered, trace = new Map(), intent: recallIntent = "", shortQ: recallShort = false, centered: recallCentered = false } = await retrieveMemories(query, recallContext, lastAssistantText, { continuing: !askedByUser && !directed, narratorMode });
     const recallCandidates = [...pinned, ...triggered, ...selected];
 
     const publicRecall = [];
