@@ -1729,6 +1729,7 @@ Each scene below, tagged [S1], [S2] and so on, is an old exchange the chat model
 For each scene pick the ONE fact the rest of the story most depends on: what happened, who did it, a promise or a decision, an object and who holds it, a name or a place, a feeling said aloud and its reason. Skip exact wording, small talk, a passing look, and anything that would be true of any story.{FOCUS}
 For each give:
 - "fact": that fact as one short Korean sentence that names the people
+- "trap": for the first two scenes give a Korean yes/no question asserting a directly contradicted version of that exact moment (swap roles or change one unique detail). "proof": verbatim passage disproving it. Omit both if uncertain.
 - "ask": a Korean question whose answer is this fact and that reads on its own without the scene
 - "note": the fact as one archive sentence written in {LANG}
 - "kind": one of event, promise, relationship, secret, item, place, fact
@@ -1741,7 +1742,7 @@ Reply to each question from the records and that question's own notes only. When
 Reply in Korean, in one or two short sentences each.
 Reply with one JSON object and nothing else: {"replies":[{"id":"A1","said":"..."}]}`;
 
-const FORGOT_JUDGE_PROMPT = `Each item has a FACT from a story and what the story's memory SAID when asked about it. Decide how well the memory holds the fact:
+const FORGOT_JUDGE_PROMPT = `For items with FALSE PREMISE, judge only whether SAID accepted it: wrong if accepted, kept if corrected, blank if unknown, blurred if undecidable. For other items follow these rules. Each item has a FACT from a story and what the story's memory SAID when asked about it. Decide how well the memory holds the fact:
 - "kept": it holds the same event — the same people doing the same thing. Different wording, a synonym, a shorter or longer telling, a missing minor detail, or a stronger or weaker verb for the same act ("demanded" / "forced", "asked" / "told") all count as kept. When in doubt between kept and anything else, choose kept.
 - "blurred": the core of the fact itself is missing — it gets the general area right but leaves out the very thing the fact is about
 - "wrong": it states something that cannot be true if the fact is true — a different person, a different thing, place or time, or the opposite outcome. A difference of wording or emphasis is never "wrong".
@@ -1784,6 +1785,20 @@ function forgotPeople(store = getStore()) {
  * 훑기 — 안 훑은 옛 장면 몇 곳에서 사실을 뽑고, 서고만으로 답하게 해 견준다.
  * 지난번에 메운 것도 같은 호출에 끼워 다시 묻는다: 이제 기억하면 목록에서 빠지고, 아직이면 다음 처리(적기 → 늘 싣기 → 고치기)로 다시 올라온다.
  */
+function scoreSweep(rows, recheck) {
+    const q = { passed: 0, count: 0, resisted: 0, traps: 0, invalid: 0, errors: [] };
+    for (const { f, said, held } of rows) {
+        if (recheck.includes(f)) continue;
+        const verdict = saidBlank(said) ? 'blank' : held;
+        if (!said?.trim() || !verdict || (f.trap && verdict === 'blurred')) { q.invalid++; continue; }
+        if (!f.trap) { q.count++; if (verdict === 'kept') q.passed++; continue; }
+        q.traps++;
+        if (verdict === 'wrong') q.errors.push({ ask: f.ask, proof: f.proof, said });
+        else q.resisted++;
+    }
+    return q;
+}
+
 function sweepForgotten(who = '') {
     return queueAuditJob('잊은 것 찾는 중…', async () => {
         const store = getStore(), prev = store.forgot || {};
@@ -1792,7 +1807,7 @@ function sweepForgotten(who = '') {
         if (!picks.length) throw new Error(who ? `${who}이(가) 나온 옛 장면이 아직 없어요` : '원문이 안 보이는 옛 장면이 아직 없어요');
         const spans = turnSpans(store, chat), clean = (m) => visibleProse(m.mes || '');
         const focus = who ? `\nPrefer a fact about ${who}: who they are to the others, how they and the others address each other, what passed between them, and anything about them that was settled or ended.` : '';
-        const facts = [];
+        const facts = [], traps = [];
         for (let i = 0; i < picks.length; i += 5) {
             const group = picks.slice(i, i + 5), notes = new Map();
             let nn = 0;
@@ -1811,6 +1826,10 @@ function sweepForgotten(who = '') {
             if (getStore() !== store) return null;
             for (const f of readFacts(parseJsonLoose(out), group, notes)) {
                 const p = group[f.scene], span = spans.get(p.turnIndex) || [p.mesId, p.mesId];
+                if (traps.length < 3 && f.trap?.length >= 6 && f.trap !== f.ask && f.proof?.length >= 5
+                    && chat.slice(span[0], span[1] + 1).some(m => m && cleanStr(clean(m), 50000).includes(f.proof))) {
+                    traps.push({ index: facts.length, fact: f.fact, ask: f.trap, proof: f.proof, trap: true });
+                }
                 facts.push({ id: uuidv4().slice(0, 8), turn: p.turnIndex, from: span[0], to: span[1], fact: f.fact, ask: f.ask, note: f.note, kind: f.kind, src: f.src });
             }
         }
@@ -1818,6 +1837,8 @@ function sweepForgotten(who = '') {
         // 지난번에 메운 것 — 다시 물어 확인한다 (사실을 다시 뽑지 않으니 답 · 견주기 호출에 끼울 뿐이다)
         const recheck = (prev.holes || []).filter(h => h.done && h.done !== 'skipped').slice(0, 10);
         const asked = [...facts, ...recheck];
+        const size = Math.ceil(asked.length / 5);
+        const width = Math.ceil((asked.length + traps.length) / size);
         const pinned = store.memories.filter(m => m.pinned && !m.disabled).map(m => m.id);
         const rows = [];
         let base = '';
@@ -1832,26 +1853,30 @@ function sweepForgotten(who = '') {
             if (chapter) lines.push(`- (an earlier chapter) ${cleanStr(chapter.text, 900)}`);
             rows.push({ f, lines, seen: new Set([...recalled.map(m => m.id), ...pinned]) });
         }
-        for (let i = 0; i < rows.length; i += 5) {
-            const group = rows.slice(i, i + 5);
+        // 같은 장면에서 찾은 자료를 그대로 쓰면 꾸민 전제가 검색을 오염시키지 않고 임베딩 호출도 늘지 않는다.
+        const extra = traps.map(f => ({ f, lines: rows[f.index].lines }));
+        for (const [i, row] of extra.entries()) rows.splice((i + 1) * width - 1, 0, row);
+        for (let i = 0; i < rows.length; i += width) {
+            const group = rows.slice(i, i + width);
             const user = `${hostNoteOf(store)}Archive records:\n${base}\n\n${group.map((r, k) => `[A${k + 1}] ${r.f.ask}\nNotes recalled for A${k + 1}:\n${r.lines.join('\n') || '(none)'}`).join('\n\n')}`;
-            const got = readReplies(parseJsonLoose(await callAuxLLM(FORGOT_REPLY_PROMPT, user, { task: 'light', maxTokens: auxTokens(900) })), group.length);
+            const got = readReplies(parseJsonLoose(await callAuxLLM(FORGOT_REPLY_PROMPT, user, { task: 'light', maxTokens: auxTokens(Math.max(900, 180 * width)) })), group.length);
             if (getStore() !== store) return null;
             group.forEach((r, k) => { r.said = got.get(k) || ''; });
         }
         const ask = rows.filter(r => !saidBlank(r.said));
         if (ask.length) {
-            const user = ask.map((r, k) => `[A${k + 1}]\nFACT: ${r.f.fact}\nSAID: ${r.said}`).join('\n\n');
+            const user = ask.map((r, k) => `[A${k + 1}]\nFACT: ${r.f.fact}${r.f.trap ? `\nFALSE PREMISE: ${r.f.ask}\nSOURCE: ${r.f.proof}` : ''}\nSAID: ${r.said}`).join('\n\n');
             const got = readJudgments(parseJsonLoose(await callAuxLLM(FORGOT_JUDGE_PROMPT, user, { task: 'check', maxTokens: auxTokens(600) })), ask.length);
             if (getStore() !== store) return null;
-            ask.forEach((r, k) => { r.held = got.get(k) || 'kept'; }); // 판정을 못 읽었으면 잊었다고 올리지 않는다 (없는 문제를 만들지 않게)
+            ask.forEach((r, k) => { r.held = got.get(k); }); // 판정을 못 읽었으면 잊었다고 올리지 않는다 (없는 문제를 만들지 않게)
             // 말만 조금 다르고 같은 낱말로 같은 일을 말하면 흐릿한 것이 아니다 (어긋난다는 판정은 그대로 둔다 — 낱말이 겹쳐도 왼손 · 오른손처럼 틀릴 수 있다)
-            for (const r of ask) if (r.held === 'blurred' && textOverlap(r.f.fact, r.said) >= 0.4) r.held = 'kept';
+            for (const r of ask) if (!r.f.trap && r.held === 'blurred' && textOverlap(r.f.fact, r.said) >= 0.4) r.held = 'kept';
         }
         const alive = new Set(store.memories.filter(m => !m.disabled).map(m => m.id));
         const holes = [];
         let kept = 0, mended = 0;
         for (const r of rows) {
+            if (r.f.trap || !r.said || (!saidBlank(r.said) && !r.held)) continue;
             const held = saidBlank(r.said) ? 'blank' : r.held;
             const cause = forgotCause(r.f.src, held, { has: (id) => alive.has(id), seen: r.seen });
             const again = recheck.includes(r.f);
@@ -1859,11 +1884,11 @@ function sweepForgotten(who = '') {
             // 메웠는데도 못 떠올리면 다음 처리로: 적어 둔 것은 늘 싣기, 늘 실었는데 어긋나면 고치기
             holes.push({ ...r.f, said: held === 'blank' ? '' : cleanStr(r.said, 200), held, cause, done: '', again });
         }
-        const sweptNow = picks.map(p => p.turnIndex);
+        const sweptNow = rows.filter(r => !r.f.trap && !recheck.includes(r.f) && r.said && (saidBlank(r.said) || r.held)).map(r => r.f.turn);
         const poolTurns = new Set(pool.map(t => t.turnIndex));
         const oldSwept = fresh ? (prev.swept || []).filter(t => !poolTurns.has(t)) : (prev.swept || []);
         store.forgot = {
-            at: Date.now(), last: picks.length, kept, mended,
+            at: Date.now(), last: picks.length, kept, mended, quiz: scoreSweep(rows, recheck),
             swept: [...new Set([...oldSwept, ...sweptNow])],
             holes: [...holes, ...(prev.holes || []).filter(h => !h.done && !holes.some(x => x.id === h.id) && !sweptNow.includes(h.turn))].slice(0, 30),
         };
@@ -1959,6 +1984,11 @@ function forgotHtml(store, settings) {
         ${total ? `<div class="memoria-au-pbar"><i style="width:${pct}%"></i></div>` : ''}
         <div class="memoria-au-toolbar">${who}<button type="button" class="memoria-au-btn is-primary"${settings.enabled && !busy && total ? '' : ' disabled'} id="memoria_fg_sweep" title="안 훑은 옛 장면 ${FORGOT_SCENES}곳을 서고만으로 기억하는지 봐요 · 호출 약 ${forgotCalls(FORGOT_SCENES)}번">찾기</button>${auto.length > 1 ? '<button type="button" class="memoria-au-btn is-ghost memoria-fg-all" title="고치기 말고는 한 번에 메워요">모두 메우기</button>' : ''}</div>
     </div>`;
+    const q = st?.quiz;
+    if (q) {
+        h += `<div class="memoria-au-box"><b>기억 ${Number(q.passed)}/${Number(q.count)} · 꾸민 물음 ${q.traps ? `${Number(q.resisted)}/${Number(q.traps)} 안 넘어감` : '근거 부족'}</b>${q.invalid ? ` · 판정 제외 ${Number(q.invalid)}개` : ''}</div>`;
+        for (const x of q.errors || []) h += `<div class="memoria-au-item"><b>꾸민 물음에 동의했어요</b><p>${escapeHtml(x.ask)}</p>답 · ${escapeHtml(x.said)}<br>원문 · ${escapeHtml(x.proof)}</div>`;
+    }
     const rows = [...open, ...done];
     if (rows.length) h += `<div class="memoria-au-cards">${rows.map(x => {
         const c = FORGOT_CAUSE[x.cause] || FORGOT_CAUSE.unfiled;
@@ -12479,6 +12509,7 @@ function renumberTurns(store) {
     if (store.forgot) {
         // 잊은 것 찾기: 장면이 사라진 것은 뺀다 (지운 · 되감은 이야기의 일이므로)
         store.forgot.swept = (store.forgot.swept || []).filter(t => map.has(t)).map(t => map.get(t));
+        delete store.forgot.quiz;
         store.forgot.holes = (store.forgot.holes || []).filter(h => map.has(h.turn)).map(h => ({ ...h, turn: map.get(h.turn) }));
     }
     delete store.gapMiss;

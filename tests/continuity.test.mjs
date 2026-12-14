@@ -304,3 +304,12 @@ test('첫머리의 전환만 사용하고 오판해도 모든 턴이 순서대�
     }
     assert.deepEqual(a.sceneWindows([1,2,3,4,5,6,7], 8, i => i === 7, false), [[1,2,3,4,5,6]]);
 });
+
+test('꾸민 물음은 사실 점수와 분리하고 판정 누락은 제외', async t => {
+    const a = await runtime({ extra: ['scoreSweep'] });
+    t.after(() => rmSync(a.dir, { recursive: true, force: true }));
+    const f = { trap: true, proof: '근거', ask: '물음' };
+    const q = a.scoreSweep([{ f, said: '모름' }, { f, said: '맞아', held: 'wrong' }, { f: {}, said: '맞아' }, { f: {}, said: '정답', held: 'kept' }], []);
+    assert.deepEqual([q.passed, q.count, q.resisted, q.traps, q.invalid], [1,1,1,2,1]);
+    assert.equal(q.errors[0].proof, f.proof);
+});

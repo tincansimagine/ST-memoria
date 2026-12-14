@@ -70,7 +70,7 @@ export function readFacts(raw, scenes, notes) {
         used.add(k);
         const src = notes.get(String(x.held ?? x.in ?? x.source ?? '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '')) || null;
         const kind = String(x.kind ?? '').trim().toLowerCase();
-        out.push({ scene: k, fact, ask, note: note || fact, src, kind: FACT_KINDS[kind] ? kind : 'fact' });
+        out.push({ scene: k, fact, ask, trap: clip(x.trap, 200), proof: clip(x.proof, 120), note: note || fact, src, kind: FACT_KINDS[kind] ? kind : 'fact' });
     }
     return out;
 }
