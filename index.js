@@ -4512,6 +4512,9 @@ function sanitizeExtraction(raw, userText, assistantText, { memoryCap = 12 } = {
             appearance: naLike(c?.appearance) ? cleanStr(c.appearance, 200) : null,
             voice: naLike(c?.voice) ? cleanStr(c.voice, 200) : null,
             // 바탕 — 카드가 비어 있을 때 한 번만 받는다 (upsertCharacter가 덮어쓰기를 막는다)
+            reversal: typeof c.reversal === 'string' && naLike(c.reversal) ? cleanStr(c.reversal, 160) : '',
+            supports: cleanStr(c?.supports || '', 60),
+            proof: cleanStr(c?.proof || '', 160),
             core: naLike(c?.core) ? cleanStr(c.core, 500) : null,
             // 실제로 한 대사 한 줄 — 원문에 그대로 있는 문장만 (지어낸 대사는 버린다)
             line: validLine(c?.line, userText, assistantText),
@@ -5084,6 +5087,28 @@ function capTraits(list, max = 10) {
 const TRAITS_SETTLED = 3, TRAITS_FIRST_MAX = 5;
 function wantsTraits(card) {
     return !card.locked && !card.disabled && (!!card.reread || (card.traits || []).length < TRAITS_SETTLED);
+}
+
+// 주장은 나온 턴에만 붙인다. 분기·삭제 뒤에는 남은 턴에서만 근거를 찾는다.
+function pendingClaims(store, before) {
+    const turns = store.turns.filter(t => t.turnIndex < before && !t.failed && t.claims);
+    const settled = new Set(turns.flatMap(t => t.claims.map(x => x.confirms).filter(Boolean)));
+    return turns.flatMap(t => t.claims.filter(x => !x.confirms && !settled.has(x.id)));
+}
+
+function checkProfile(store, turn, c, text, pending) {
+    const prior = pending.find(x => x.id === c.supports && entityKey(x.name) === entityKey(c.name));
+    if (prior && c.proof?.length >= 4 && text.includes(c.proof) && !prior.text.includes(c.proof)) {
+        (turn.claims ??= []).push({ confirms: prior.id });
+        return { ...c, core: null, growth: prior.text };
+    }
+    const hold = { ...c, core: null, traits: [], growth: null };
+    if (prior) return hold;
+    const twist = c.reversal || [c.core, c.growth, ...(c.traits || [])].find(x => x &&
+        /(?:전부|모두|다|지금까지).{0,16}(?:연기였|거짓이었|속여 왔)|all (?:just )?an act|pretending all along/i.test(x));
+    if (!twist) return c;
+    (turn.claims ??= []).push({ id: uuidv4(), name: c.name, text: cleanStr(twist, 160) });
+    return hold;
 }
 
 function upsertCharacter(store, c, turnIndex) {
@@ -5940,6 +5965,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
         // 끝까지 반영되기 전에는 같은 본문이라도 재시도할 수 있어야 한다.
         u.turn.failed = true;
         u.turn.summary = '';
+        delete u.turn.claims;
         u.turn.mesHash = u.hash;
         // 숨긴 메시지를 일부러 기록했다 (색인의 「숨겨진 메시지도 포함」) — 숨김을 이유로 걷어 내지 않는다
         if (u.mes.is_system && !u.mes.extra?.memoria_hidden) u.turn.hid = true; else delete u.turn.hid;
@@ -6162,7 +6188,9 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     let ties = null;     // 같은 답에 함께 받은 인연 읽기 · 전환점
     let fresh = null;    // 이번에 모델이 준 답 (스와이프로 돌아왔을 때 다시 쓰려고 간직한다)
     // 턴마다 달라지는 말(며칠째 · 묶음 수)은 맨 뒤에 둔다 — 앞쪽 글이 그대로면 그만큼 프롬프트 캐시를 탄다
-    const sysPrompt = `${settings.prompts.archivist}${archivistTrackingDirective()}${askDue ? DUE_DIRECTIVE : ''}${pledgeDirective}${shelfDirective}${cueFillDirective}${extraDirective}${batchDirective}${canonDirective}${clockDirective}\n\n${languageDirective()}`;
+    const pending = pendingClaims(store, units[0].turn.turnIndex).slice(-8);
+    const profileRule = settings.characterTracking ? `\nFor cast, put any abrupt contradiction of the original profile in "reversal" as an attributed claim only. Do not rewrite traits or facts from it. Ordinary earned changes remain growth. Only if NEW on-page actions independently establish a listed claim, give "supports" (its id) and "proof" (exact new passage). Repeated assertions do not count. Unverified claims: ${JSON.stringify(pending)}` : '';
+    const sysPrompt = `${settings.prompts.archivist}${profileRule}${archivistTrackingDirective()}${askDue ? DUE_DIRECTIVE : ''}${pledgeDirective}${shelfDirective}${cueFillDirective}${extraDirective}${batchDirective}${canonDirective}${clockDirective}\n\n${languageDirective()}`;
     // 같은 답을 다시 만났을 때(스와이프로 앞선 답으로 돌아옴) — 그 답을 읽은 사서의 답을 그대로 다시 쓴다. 모델을 부르지 않는다.
     // 열쇠는 이 답들의 자리와 사서가 읽은 글(이번 교환 · 지시문 · 사서 연결)뿐이다. 꼬리표([p1] · [m1] · [k1])는 그때 가리킨 기록으로 되살린다 — 이번에 고른 순서가 달라도 엇갈리지 않게
     const recKey = `${units.map(u => u.mesId).join(',')}:${getStringHash([recordModelSig(), sysPrompt, ...units.map(u => `${u.userLabel}\u0001${u.userText}\u0001${u.charLabel}\u0001${u.text}`), cutLast ? 'cut' : ''].join('\u0000'))}`;
@@ -6670,7 +6698,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     if (settings.characterTracking) {
         const namesSig = () => store.characters.map(c => `${c.id}:${c.name}:${(c.aliases || []).join(',')}`).join('|');
         const namesBefore = namesSig();
-        for (const c of (extracted.characters || [])) upsertCharacter(store, c, turn.turnIndex);
+        for (const c of (extracted.characters || [])) upsertCharacter(store, checkProfile(store, turn, c, assistantText, pending), turn.turnIndex);
         // 이름이 밝혀지거나 별칭이 붙었으면 (사서는 카드를 맨 뒤에 적는다) 이번 턴에 옛 이름으로 적힌 상태 · 기억 · 관계선도 바로 접는다 — 새로고침 전까지 둘로 갈려 있지 않게
         if (namesSig() !== namesBefore) { try { foldEntityAliases(store); } catch (e) { console.warn(`[${MODULE_NAME}] 이름 접기 실패`, e); } }
         // 사이마다 말씨 — 사서가 고른 한 줄이 아니라, 묶어 기록한 턴 하나하나의 답에서 직접 센다
@@ -14350,6 +14378,7 @@ function parseCharacterEditText(text) {
 }
 
 function renderCharactersPanel() {
+    const claims = pendingClaims(getStore(), Infinity);
     const store = getStore();
     const list = $('#memoria_characters_list');
     if (!list.length) return;
@@ -14379,6 +14408,7 @@ function renderCharactersPanel() {
                 ${(c.growth || []).length ? `<p class="mm-pline" title="이야기 속에서 생긴 변화 — 바탕 위에 천천히 얹힙니다"><i class="fa-solid fa-seedling"></i><span>${c.growth.map(g => escapeHtml(g.text)).join(' · ')}</span></p>` : ''}
                 ${(c.lines || []).length ? `<div class="mm-pline mm-said" title="실제로 한 대사 — 장면에 있을 때 말투 견본으로 실립니다"><i class="fa-solid fa-quote-left"></i><span>${c.lines.map(l => `<span class="mm-line"><q>${escapeHtml(l.text)}</q></span>`).join('')}</span></div>` : ''}
                 ${(c.traits || []).length ? `<div class="mm-chips">${c.traits.map(t => `<span class="mm-chip">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
+                ${claims.filter(x => entityKey(x.name) === entityKey(c.name)).map(x => `<div class="memoria__hint">그 답의 주장 · ${escapeHtml(x.text)}</div>`).join('')}
                 ${(c.traitsPast || []).length ? `<div class="mm-chips" title="요약할 때 이야기가 뒤집은 특성으로 보아 내렸습니다 (장부에 실리지 않습니다) — 누르면 되살립니다">${c.traitsPast.map((t, i) => `<span class="mm-chip memoria-trait-revive" role="button" tabindex="0" data-i="${i}" style="opacity:.6;text-decoration:line-through;cursor:pointer">${escapeHtml(t.text)} ↺</span>`).join('')}</div>` : ''}
                 ${(c.relationships || []).length ? `<div class="mm-chips">${c.relationships.map(r => `<span class="mm-chip rel"><i class="fa-solid fa-link"></i>${escapeHtml(r.target)}: ${escapeHtml(r.relation)}</span>`).join('')}</div>` : ''}
                 <footer class="mm-person-foot memoria__mem-actions">

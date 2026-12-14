@@ -265,3 +265,17 @@ test('검사용 지시에서 장부·꺼진 줄·중복 제외', async t => {
     const on = value => ({ scan: true, value });
     assert.equal(a.scanQuery({ memoria_archive: on('옛날'), memoria_ledger: on('기억'), a: on('이별'), b: on('이별'), c: { value: '숨김' } }), '이별');
 });
+
+test('반전 주장은 다음 턴의 독립 근거로만 확인되고 되감으면 다시 보류', async t => {
+    const a = await runtime({ extra: ['pendingClaims', 'checkProfile'] });
+    t.after(() => rmSync(a.dir, { recursive: true, force: true }));
+    const store = { turns: [{ turnIndex: 1 }, { turnIndex: 2 }] };
+    const c = { name: '민', core: '사실 다 연기였다', traits: ['냉혹'] };
+    assert.deepEqual(a.checkProfile(store, store.turns[0], c, '', []).traits, []);
+    const pending = a.pendingClaims(store, 2);
+    const out = a.checkProfile(store, store.turns[1], { ...c, supports: pending[0].id, proof: '가면을 벗었다' }, '가면을 벗었다', pending);
+    assert.equal(out.growth, c.core);
+    assert.equal(a.pendingClaims(store, 3).length, 0);
+    store.turns.pop();
+    assert.equal(a.pendingClaims(store, 3).length, 1);
+});
