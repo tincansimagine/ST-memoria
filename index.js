@@ -5169,6 +5169,8 @@ function pendingClaims(store, before) {
     return turns.flatMap(t => t.claims.filter(x => !x.confirms && !settled.has(x.id)));
 }
 
+const TWIST_RE = /(?:전부|모두|지금까지|처음부터).{0,16}(?:연기였|거짓이었|속여 왔)|all (?:just )?an act|pretending all along/i;
+
 function checkProfile(store, turn, c, text, pending) {
     const prior = pending.find(x => x.id === c.supports && entityKey(x.name) === entityKey(c.name));
     if (prior && c.proof?.length >= 4 && text.includes(c.proof) && !prior.text.includes(c.proof)) {
@@ -5177,8 +5179,11 @@ function checkProfile(store, turn, c, text, pending) {
     }
     const hold = { ...c, core: null, traits: [], growth: null };
     if (prior) return hold;
-    const twist = c.reversal || [c.core, c.growth, ...(c.traits || [])].find(x => x &&
-        /(?:전부|모두|다|지금까지).{0,16}(?:연기였|거짓이었|속여 왔)|all (?:just )?an act|pretending all along/i.test(x));
+    // 모델이 반전을 짚지 않았으면, 원문에 그 인물 이름과 반전 고백이 한 문장에 함께 있을 때만 보류한다 — "다 연기였어" 같은 농담 한마디로 카드가 멈추지 않게
+    const names = [c.name, ...(c.aka || [])].map(n => String(n || '').trim()).filter(n => n.length >= 1);
+    const told = String(text || '').split(/(?<=[.!?。！？…])\s+|\n+/).some(line =>
+        names.some(n => line.includes(n)) && TWIST_RE.test(line));
+    const twist = c.reversal || (told && [c.core, c.growth, ...(c.traits || [])].find(x => x && TWIST_RE.test(x)));
     if (!twist) return c;
     (turn.claims ??= []).push({ id: uuidv4(), name: c.name, text: cleanStr(twist, 160) });
     return hold;
@@ -7128,7 +7133,7 @@ function chapterInstructions(settings) {
 /** 한 구간의 턴 기록을 요약 하나로 엮는다. 떡밥·낡은 기록 점검은 얹지 않는다 (지나간 구간에 대고 지금 것을 닫으면 안 된다). 반환: { text, unverified } | null */
 async function weaveSpan(store, fromTurn, toTurn) {
     const parts = store.turns
-        .filter(t => t.turnIndex >= fromTurn && t.turnIndex <= toTurn && t.summary)
+        .filter(t => t.turnIndex >= fromTurn && t.turnIndex <= toTurn && t.summary && !t.failed)
         .sort((a, b) => a.turnIndex - b.turnIndex)
         .map(t => `[${digestTag(t)}] ${t.summary}`);
     if (!parts.length) return null;
@@ -7196,6 +7201,26 @@ function sceneLookup(store, byTurn = new Map(store.turns.map(t => [t.turnIndex, 
     };
 }
 
+/** 요약을 만들 때 기록 실패로 빠진 턴 — 요약에 같이 적어 두고, 나중에 다시 기록되면 그 요약을 다시 만든다 */
+function failedTurnsIn(store, fromTurn, toTurn) {
+    return store.turns.filter(t => t.failed && t.turnIndex >= fromTurn && t.turnIndex <= toTurn).map(t => t.turnIndex).sort((a, b) => a - b);
+}
+
+/**
+ * 빠진 턴이 다시 기록된 묶음 요약을 걷어 낸다. 걷어 낸 자리는 빈 구간이 되어 fillSummaryGaps가 장면 단위로 다시 만든다.
+ * 연대기에 이미 접힌 구간은 건드리지 않는다 (옛 요약은 빠진 턴을 적어 두지 않아 알 수 없다).
+ * 반환: 걷어 낸 개수
+ */
+function reopenMendedSummaries(store) {
+    const byTurn = new Map(store.turns.map(t => [t.turnIndex, t]));
+    const mended = c => !c.carried && c.missing?.some(i => { const t = byTurn.get(i); return t?.summary && !t.failed; });
+    const stale = store.chunkSummaries.filter(mended);
+    if (!stale.length) return 0;
+    store.chunkSummaries = store.chunkSummaries.filter(c => !stale.includes(c));
+    for (const c of stale) logActivity('summary', `t${c.fromTurn}–t${c.toTurn}에서 빠졌던 턴이 다시 기록돼 그 요약을 새로 만들어요`);
+    return stale.length;
+}
+
 async function fillSummaryGaps(store, { limit = 1, includeManual = false, range = null } = {}) {
     const size = Math.max(3, getSettings().chunkTurns);
     let filled = 0;
@@ -7216,14 +7241,15 @@ async function fillSummaryGaps(store, { limit = 1, includeManual = false, range 
             if (!made) {
                 if (includeManual) return filled; // 손으로 누른 채우기는 실패를 그대로 알린다
                 if (store.gapMiss !== key) { store.gapMiss = key; return filled; }
-                const parts = store.turns.filter(t => t.summary && t.turnIndex >= fromTurn && t.turnIndex <= toTurn).sort((a, b) => a.turnIndex - b.turnIndex).map(t => t.summary);
+                const parts = store.turns.filter(t => t.summary && !t.failed && t.turnIndex >= fromTurn && t.turnIndex <= toTurn).sort((a, b) => a.turnIndex - b.turnIndex).map(t => t.summary);
                 made = { text: cleanStr(parts.join(' / '), 2000), unverified: [] };
                 logActivity('error', `t${fromTurn}–t${toTurn} 요약이 두 번 만들어지지 않아 턴 기록을 이어 붙여 채웠어요 (이야기 탭에서 다시 만들 수 있어요)`);
             } else {
                 logActivity('summary', `요약이 비어 있던 t${fromTurn}–t${toTurn}을 다시 채웠어요`);
             }
             delete store.gapMiss;
-            placeSummary(store, { id: uuidv4(), fromTurn, toTurn, text: made.text, ...(made.unverified?.length ? { unverified: made.unverified } : {}) });
+            const missing = failedTurnsIn(store, fromTurn, toTurn);
+            placeSummary(store, { id: uuidv4(), fromTurn, toTurn, text: made.text, ...(made.unverified?.length ? { unverified: made.unverified } : {}), ...(missing.length ? { missing } : {}) });
             filled++;
         }
     }
@@ -7857,6 +7883,7 @@ async function summarizeChunks(store, { flushAll = false, onProgress = null, sho
     // 가운데 빈 구간부터 메운다 (요약을 걷어 낸 삭제·분기 뒤). 아래 루프는 맨 끝에서만 이어 가므로 여기서 안 하면 영영 비어 있다
     let made = 0;
     const maxGaps = gapLimit ?? (flushAll ? 50 : 1);
+    if (store === getStore()) reopenMendedSummaries(store);
     if (store === getStore() && maxGaps > 0) { // 평소에는 한 번에 한 묶음, "지금 요약"·일괄 색인 마무리는 빈 곳을 모두 (전체 다시 만들기는 초안에서 처음부터 만드니 해당 없음)
         made += await fillSummaryGaps(store, { limit: maxGaps });
     }
@@ -7982,7 +8009,8 @@ async function summarizeChunks(store, { flushAll = false, onProgress = null, sho
             text = cleanStr(parts.join(' / '), 2000);
         }
 
-        const entry = { id: uuidv4(), fromTurn, toTurn, text, ...(unverified.length ? { unverified: unverified.slice(0, 12) } : {}) };
+        const missing = win.filter(i => byTurn.get(i)?.failed);
+        const entry = { id: uuidv4(), fromTurn, toTurn, text, ...(unverified.length ? { unverified: unverified.slice(0, 12) } : {}), ...(missing.length ? { missing } : {}) };
         store.chunkSummaries.push(entry);
         fresh.push(entry);
         store.summaryCursor = toTurn;
@@ -10740,7 +10768,8 @@ function recallWindow(end = activeChatEnd(), narrator = effectivePerspective() =
 function scanQuery(prompts) {
     const lines = new Set();
     for (const [key, p] of Object.entries(prompts || {})) {
-        if (key === INJECT_KEY || key === INJECT_KEY_STABLE || p?.scan !== true || typeof p.value !== 'string') continue;
+        // 사용자가 /inject로 직접 넣은 지시만 쓴다 — 내장 요약 · 작가 노트 · 벡터 · 다른 확장의 주입은 지금 장면과 무관한 글이 많다
+        if (!key.startsWith('script_inject_') || p?.scan !== true || typeof p.value !== 'string') continue;
         const text = visibleProse(p.value).replace(/\s+/g, ' ').trim();
         if (text) lines.add(text.slice(0, 400));
     }

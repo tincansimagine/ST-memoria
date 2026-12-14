@@ -27,3 +27,39 @@ test('장면을 나눠도 색인 번호와 원문은 그대로이고 반복 구�
     await a.summarizeChunks(store, { flushAll: true, strict: true });
     assert.deepEqual(store.chunkSummaries.map(x => [x.fromTurn, x.toTurn]), [[1, 8], [9, 14]]);
 });
+
+test('기록 실패로 빠진 턴이 다시 기록되면 그 구간만 다시 요약하고 겹치거나 건너뛰지 않는다', async t => {
+    const a = await runtime();
+    t.after(() => rmSync(a.dir, { recursive: true, force: true }));
+    const store = a.getStore(), chat = a.context.chat, seen = [];
+    Object.assign(a.getSettings(), { chunkTurns: 8, summaryLanguage: 'auto' });
+    a.llm = ({ prompt }) => { seen.push(prompt.map(p => p.content).join('\n')); return 'PLOT:\n- 유진은 등대지기에게 편지를 맡기고 마지막 배를 기다렸다.\nCLOSED: none'; };
+    for (let i = 1; i <= 16; i++) {
+        chat.push({ mes: '파도가 쳤다.' });
+        store.turns.push({ turnIndex: ++store.turnCounter, mesId: i - 1, summary: i === 4 ? '' : `턴${i} 기록`, ...(i === 4 ? { failed: true } : {}) });
+    }
+    const spans = () => [...store.chunkSummaries].sort((x, y) => x.fromTurn - y.fromTurn).map(x => [x.fromTurn, x.toTurn]);
+    await a.summarizeChunks(store, { flushAll: true, strict: true });
+    assert.deepEqual(spans(), [[1, 8], [9, 16]]);
+    assert.deepEqual(store.chunkSummaries.find(x => x.fromTurn === 1).missing, [4]);
+    assert.equal(seen.length, 2);
+    // 다시 요약해도 아무 일 없다 — 같은 구간을 두 번 만들지 않는다
+    await a.summarizeChunks(store, { flushAll: true, strict: true });
+    assert.equal(seen.length, 2);
+    // 턴 4가 재색인되면 그 구간만 새로 만든다
+    Object.assign(store.turns[3], { failed: false, summary: '턴4 기록' });
+    const later = store.chunkSummaries.find(x => x.fromTurn === 9);
+    await a.summarizeChunks(store, { flushAll: true, strict: true });
+    assert.deepEqual(spans(), [[1, 8], [9, 16]]);
+    assert.equal(seen.length, 3);
+    assert.match(seen[2], /턴4 기록/);
+    assert.ok(!store.chunkSummaries.find(x => x.fromTurn === 1).missing);
+    assert.equal(store.chunkSummaries.find(x => x.fromTurn === 9), later);
+    assert.equal(store.summaryCursor, 16);
+    // 아직 실패인 턴은 요약 재료에 들어가지 않는다
+    Object.assign(store.turns[11], { failed: true, summary: '깨진 기록' });
+    store.chunkSummaries = store.chunkSummaries.filter(x => x.fromTurn !== 9);
+    await a.summarizeChunks(store, { flushAll: true, strict: true, gapLimit: 50 });
+    assert.doesNotMatch(seen.at(-1), /깨진 기록/);
+    assert.deepEqual(store.chunkSummaries.find(x => x.fromTurn === 9).missing, [12]);
+});

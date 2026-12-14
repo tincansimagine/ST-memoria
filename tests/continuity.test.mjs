@@ -227,7 +227,7 @@ test('인물 도감 없는 긴 대화에서 맞장구에는 배경을 빼고 직
     a.setChatGenerating(true, 'normal');
     try {
         for (const [id, , query] of questions) {
-            globalThis.__st.prompts = { plot: { scan: true, value: query } };
+            globalThis.__st.prompts = { script_inject_plot: { scan: true, value: query } };
             assert.equal((await recall())[0]?.id, String(id));
         }
     } finally { delete globalThis.__st.prompts; a.setChatGenerating(false); }
@@ -263,21 +263,39 @@ test('검사용 지시에서 장부·꺼진 줄·중복 제외', async t => {
     const a = await runtime({ extra: ['scanQuery'] });
     t.after(() => rmSync(a.dir, { recursive: true, force: true }));
     const on = value => ({ scan: true, value });
-    assert.equal(a.scanQuery({ memoria_archive: on('옛날'), memoria_ledger: on('기억'), a: on('이별'), b: on('이별'), c: { value: '숨김' } }), '이별');
+    assert.equal(a.scanQuery({ memoria_archive: on('옛날'), memoria_ledger: on('기억'), script_inject_a: on('이별'), script_inject_b: on('이별'), script_inject_c: { value: '숨김' } }), '이별');
+    assert.equal(a.scanQuery({ '1_memory': on('요약'), '2_floating_prompt': on('노트'), '3_vectors': on('벡터'), '4_vectors_data_bank': on('자료'), other_ext: on('남의 것') }), '');
 });
 
 test('반전 주장은 다음 턴의 독립 근거로만 확인되고 되감으면 다시 보류', async t => {
     const a = await runtime({ extra: ['pendingClaims', 'checkProfile'] });
     t.after(() => rmSync(a.dir, { recursive: true, force: true }));
     const store = { turns: [{ turnIndex: 1 }, { turnIndex: 2 }] };
-    const c = { name: '민', core: '사실 다 연기였다', traits: ['냉혹'] };
-    assert.deepEqual(a.checkProfile(store, store.turns[0], c, '', []).traits, []);
+    const c = { name: '민', core: '지금까지 전부 연기였다', traits: ['냉혹'] };
+    assert.deepEqual(a.checkProfile(store, store.turns[0], c, '민은 지금까지 전부 연기였다고 말했다.', []).traits, []);
     const pending = a.pendingClaims(store, 2);
     const out = a.checkProfile(store, store.turns[1], { ...c, supports: pending[0].id, proof: '가면을 벗었다' }, '가면을 벗었다', pending);
     assert.equal(out.growth, c.core);
     assert.equal(a.pendingClaims(store, 3).length, 0);
     store.turns.pop();
     assert.equal(a.pendingClaims(store, 3).length, 1);
+});
+
+test('반전 정규식은 이름이 같은 문장에 있을 때만 · 보류해도 기존 카드는 그대로', async t => {
+    const a = await runtime({ extra: ['checkProfile', 'upsertCharacter'] });
+    t.after(() => rmSync(a.dir, { recursive: true, force: true }));
+    const turn = () => ({ turnIndex: 5 });
+    const c = { name: '민', core: '지금까지 전부 연기였다', traits: ['냉혹'] };
+    // 이름 없는 문장 · 단독 '다'는 보류하지 않는다
+    assert.deepEqual(a.checkProfile({}, turn(), c, '그건 지금까지 전부 연기였다니까, 하고 준이 웃었다.', []), c);
+    assert.deepEqual(a.checkProfile({}, turn(), { ...c, core: '사실 다 연기였다' }, '민은 사실 다 연기였다고 했다.', []).core, '사실 다 연기였다');
+    // 보류 결과를 넣어도 기존 성격 · 핵심은 지워지지 않는다
+    const store = { characters: [{ id: 'x', name: '민', core: '다정하다', coreTurn: 1, traits: ['다정', '성실'], growth: [], lines: [] }] };
+    const held = a.checkProfile(store, turn(), c, '민은 지금까지 전부 연기였다고 말했다.', []);
+    a.upsertCharacter(store, held, 5);
+    assert.equal(store.characters[0].core, '다정하다');
+    assert.deepEqual(store.characters[0].traits, ['다정', '성실']);
+    assert.equal(store.characters.length, 1);
 });
 
 test('사건 의미는 해당 턴 원문에 근거가 있을 때만 남긴다', async t => {
