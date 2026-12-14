@@ -45,7 +45,7 @@ import { NARRATOR_PERSPECTIVE, isSharedPerspective, hasChatPerspective, resolveP
 import { showArchiveLibrary } from './library-ui.mjs';
 import * as Ties from './ties-engine.mjs';
 import { yeonHtml, yeonView, tiePickerHtml, typeChipsHtml, typeName, clampZoom } from './yeon-view.mjs';
-import { withDeadline, parsePhraseList, stripPhrases, hasPhrase, collectEchoPhrases, wordStem, looseStem, pickBundleValues, resolveBundleName, switchBundle, saveBundle, deleteBundle, renameBundle, exportBundle, parseBundleFile, diffStableEntries, shouldRefreeze, createActivityLog, findRivalExtensions, splitClosedLine, sleepStaleThreads, pickPledges, stripOpenLines, THREAD_KINDS, recallRest, pushRecallHistory, isEndedValue, ungroundedFigures, roughTokens, tallyUsage, usageTotals, groundedIn, soundsHedged, noteThreadSightings, threadTouched, rareQueryWords, findConflicts, seemsRefusal, looksBlocked, strayHidden, pickTranscript, transcriptTerms, crossScriptPairs, crossScriptSame, pickPledgesToCheck, ensembleLabel, firstOf, listOf, joinValue, clampScore, splitPair, jsonRepairVariants, recordLanguageMismatch, normalizeRecordLabels, BOND_KINDS, bondKindOf, summaryHoles, spanWindows, adjoiningRuns, nestedArcSplits, koNumberForms, TIC_TYPES, readTicPicks, keptMilestones, sameTrait, mergeTraits, startsWithFieldLabel, looksLikeAlias, looksLikeAge, storyOnly, endsMidSentence, mergeLoss, sameText, cardVoicesMany, contentWords, verbStems, conceptTags, wordsOf, jaStems, cjkStop, enStems, enStop, koCommon, isNoSpaceCjk, toSimp, isStopWord, evalKoCue, setSimpMode, adnominalStems, bookendOrder, hanCanon, extractFuriganaForms, phoneticKey, negated } from './craft-engine.mjs';
+import { withDeadline, parsePhraseList, stripPhrases, hasPhrase, collectEchoPhrases, wordStem, looseStem, pickBundleValues, resolveBundleName, switchBundle, saveBundle, deleteBundle, renameBundle, exportBundle, parseBundleFile, diffStableEntries, shouldRefreeze, createActivityLog, findRivalExtensions, splitClosedLine, sleepStaleThreads, pickPledges, stripOpenLines, THREAD_KINDS, recallRest, pushRecallHistory, isEndedValue, ungroundedFigures, roughTokens, tallyUsage, usageTotals, groundedIn, soundsHedged, noteThreadSightings, threadTouched, rareQueryWords, findConflicts, seemsRefusal, looksBlocked, strayHidden, pickTranscript, transcriptTerms, crossScriptPairs, crossScriptSame, pickPledgesToCheck, ensembleLabel, firstOf, listOf, joinValue, clampScore, splitPair, jsonRepairVariants, recordLanguageMismatch, normalizeRecordLabels, BOND_KINDS, bondKindOf, summaryHoles, adjoiningRuns, nestedArcSplits, koNumberForms, TIC_TYPES, readTicPicks, keptMilestones, sameTrait, mergeTraits, startsWithFieldLabel, looksLikeAlias, looksLikeAge, storyOnly, endsMidSentence, mergeLoss, sameText, cardVoicesMany, contentWords, verbStems, conceptTags, wordsOf, jaStems, cjkStop, enStems, enStop, koCommon, isNoSpaceCjk, toSimp, isStopWord, evalKoCue, setSimpMode, adnominalStems, bookendOrder, hanCanon, extractFuriganaForms, phoneticKey, negated } from './craft-engine.mjs';
 import { isOocText, looksOocReply, attributeQuote, addressTermsIn, tallyAddress, pickAddressLines, personNowLine, detectSpeechShift, speechRegistersIn } from './stage-engine.mjs';
 import { parseStoryDate, storyDatesOf, isIsoDate, trackerText, trackerLineOf, pickBeats, beatLines, veilLeaks } from './calendar-engine.mjs';
 import { peopleList, matchPerson, personPage, nameSuggestions, planMerge, pairKey, WIPE_KINDS, wipeCounts, NOW_ORDER, strayPeople, mentions } from './people-engine.mjs';
@@ -7096,15 +7096,53 @@ function placeSummary(store, row) {
  * 원문이 숨겨진 채 요약도 없는 구간을 오래 두지 않으려는 것이고, 그 요약은 이야기 탭에서 다시 만들 수 있다.
  * 반환: 채운 묶음 수
  */
+// 분류나 숨김에 쓰지 않는다. 새 장면의 첫 턴은 반드시 다음 구간에 남긴다.
+function sceneOpening(raw) {
+    const head = String(raw ?? '').slice(0, 180).trimStart();
+    if (/^(?:-{3,}|\*{3,})[ \t]*(?:\r?\n|$)/.test(head)) return true;
+    const line = head.split(/\r?\n/, 1)[0].replace(/^#{1,5}\s+|^\*{1,2}(?!\*)/, '').trim();
+    if (/[?？]|(?:약속|계획|일정|예정|상상|꿈속|만나자|하자|기로 했|would|plan to|will meet)/i.test(line.slice(0, 50))) return false;
+    return /^(?:(?:다음\s*날|이튿날|그날\s*밤|(?:몇|한|두|세|\d+)\s*시간\s*(?:뒤|후))(?:[,.，…。\s]|$)|(?:the next (?:morning|day)|(?:a few|several|\d+) hours later)(?:[.,…\s]|$)|(?:翌日|翌朝|数時間後|第二天|次日|几小时后)(?:[、，。…\sのはに]|$))/i.test(line);
+}
+
+function sceneWindows(indexes, size, opening, flush) {
+    const result = [], min = Math.ceil(size * .6);
+    for (let pos = 0; pos < indexes.length;) {
+        let end = Math.min(pos + size, indexes.length);
+        while (end > pos + 1 && indexes[end - 1] - indexes[pos] >= size) end--;
+        for (let k = pos + min; k < end; k++) {
+            if (opening(indexes[k])) { end = k; break; }
+        }
+        if (!flush && end === indexes.length && end - pos < size) break;
+        result.push(indexes.slice(pos, end));
+        pos = end;
+    }
+    return result;
+}
+
+function sceneLookup(store, byTurn = new Map(store.turns.map(t => [t.turnIndex, t]))) {
+    return i => {
+        const t = byTurn.get(i);
+        if (!t?.summary || t.failed) return false;
+        const starts = n => String(chat[byTurn.get(n)?.mesId]?.mes || '').slice(0, 180).trimStart();
+        const divider = /^(?:-{3,}|\*{3,})[ \t]*(?:\r?\n|$)/;
+        const head = starts(i);
+        // 매 답 맨 위에 같은 줄을 그어 두는 서식은 장면 전환이 아니다.
+        if (divider.test(head) && divider.test(starts(i - 1)) && divider.test(starts(i - 2))) return false;
+        return sceneOpening(head);
+    };
+}
+
 async function fillSummaryGaps(store, { limit = 1, includeManual = false, range = null } = {}) {
     const size = Math.max(3, getSettings().chunkTurns);
     let filled = 0;
+    let opening;
     for (const gap of findSummaryGaps(store)) {
         if (filled >= limit) break;
         if (gap.manual && !includeManual) continue;
         if (range && (gap.toTurn < range.fromTurn || gap.fromTurn > range.toTurn)) continue;
         const idx = store.turns.filter(t => t.summary && t.turnIndex >= gap.fromTurn && t.turnIndex <= gap.toTurn).map(t => t.turnIndex).sort((a, b) => a - b);
-        for (const win of spanWindows(idx, size)) {
+        for (const win of sceneWindows(idx, size, opening ??= sceneLookup(store), true)) {
             if (filled >= limit) break;
             const fromTurn = win[0];
             const toTurn = win[win.length - 1];
@@ -7761,18 +7799,19 @@ async function summarizeChunks(store, { flushAll = false, onProgress = null, sho
     }
     let lastCovered = summaryCoveredTurn(store);
     const pending = store.turnCounter - lastCovered;
-    const total = pending <= 0 ? 0 : (flushAll ? Math.ceil(pending / n) : Math.floor(pending / n));
+    if (!made && (pending <= 0 || (!flushAll && pending <= Math.ceil(n * .6)))) return 0;
+    const indexes = Array.from({ length: pending }, (_, i) => lastCovered + i + 1);
+    const byTurn = new Map(store.turns.map(t => [t.turnIndex, t]));
+    const windows = sceneWindows(indexes, n, away() ? () => false : sceneLookup(store, byTurn), flushAll);
+    const total = windows.length;
     let done = 0;
 
-    while (flushAll ? store.turnCounter > lastCovered : store.turnCounter - lastCovered >= n) {
+    for (const win of windows) {
         if (shouldStop?.()) break;
-        const fromTurn = lastCovered + 1;
-        const toTurn = Math.min(lastCovered + n, store.turnCounter);
+        const fromTurn = win[0], toTurn = win.at(-1);
         lastCovered = toTurn;
 
-        const parts = store.turns
-            .filter(t => t.turnIndex >= fromTurn && t.turnIndex <= toTurn && t.summary)
-            .sort((a, b) => a.turnIndex - b.turnIndex)
+        const parts = win.map(i => byTurn.get(i)).filter(t => t?.summary && !t.failed)
             .map(t => `[${digestTag(t)}] ${t.summary}`);
         if (!parts.length) {
             store.summaryCursor = toTurn;
@@ -16666,7 +16705,7 @@ function bindUI() {
         const withDigest = store.turns.filter(t => t.summary).length;
         if (!withDigest) return toastr.warning('턴 기록이 없어 요약을 만들 수 없습니다. 도구 탭에서 먼저 색인하세요.', 'Memoria');
         const n = Math.max(3, getSettings().chunkTurns);
-        const calls = Math.ceil(store.turnCounter / n);
+        const calls = sceneWindows(Array.from({ length: store.turnCounter }, (_, i) => i + 1), n, sceneLookup(store), true).length;
         const ctx = getContext();
         const ok = await scrollingPopup(ctx, 
             `이 채팅의 요약·연대기를 모두 지우고, 턴 기록(${store.turnCounter}턴)에서 처음부터 다시 만듭니다.\n\n` +

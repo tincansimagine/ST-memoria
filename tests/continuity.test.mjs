@@ -288,3 +288,19 @@ test('사건 의미는 해당 턴 원문에 근거가 있을 때만 남긴다', 
     assert.deepEqual(a.eventMeaning({ ...m, importance: .6 }), {});
     assert.deepEqual(a.eventMeaning({ ...m, basis: '없는 문장' }), {});
 });
+
+test('첫머리의 전환만 사용하고 오판해도 모든 턴이 순서대로 한 번씩 남는다', async t => {
+    const a = await runtime({ extra: ['sceneWindows', 'sceneOpening'] });
+    t.after(() => rmSync(a.dir, { recursive: true, force: true }));
+    for (const line of ['---\n바다', '***', '다음 날 아침', '몇 시간 뒤,', 'The next morning,', '翌日、', '第二天，']) assert.ok(a.sceneOpening(line), line);
+    for (const line of ['대사\n---', '“다음 날 아침”', '다음 날 약속은?', '다음 날은', '***웃었다***']) assert.ok(!a.sceneOpening(line), line);
+    for (let n = 3; n <= 40; n++) {
+        const ids = Array.from({ length: 501 }, (_, i) => i + 1);
+        for (const f of [() => true, () => false, i => i % 7 === 0]) {
+            const runs = a.sceneWindows(ids, n, f, true);
+            assert.deepEqual(runs.flat(), ids);
+            assert.ok(runs.every(r => r.length && r.length <= n));
+        }
+    }
+    assert.deepEqual(a.sceneWindows([1,2,3,4,5,6,7], 8, i => i === 7, false), [[1,2,3,4,5,6]]);
+});
