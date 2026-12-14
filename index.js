@@ -2103,6 +2103,39 @@ function bindAuditPanel() {
  * 오래 걸리는 일의 알림 — 누르자마자 "…하는 중" 알림을 띄워 끝날 때까지 남겨 두고, 끝나면 결과 알림으로 바꾼다.
  * 위로 올라가 진행 글을 찾아보지 않아도 지금 돌고 있는지 알 수 있게. 반환: { update(글), done(종류, 글) }
  */
+// 권한 실패와 화면 잠금 해제는 작업의 성공 여부에 영향을 주지 않는다.
+let noticeAsked = false;
+function watchWork(env = globalThis) {
+    const doc = env.document, Notice = env.Notification;
+    let closed = false, waiting = false, lock = null;
+    const key = 'memoria_notice_asked';
+    try {
+        if (!noticeAsked && Notice?.permission === 'default' && !env.localStorage?.getItem(key)) {
+            noticeAsked = true;
+            env.localStorage?.setItem(key, '1');
+            Promise.resolve(Notice.requestPermission()).catch(() => {});
+        }
+    } catch { /* 저장소나 알림 권한이 제한된 브라우저 */ }
+    const acquire = async () => {
+        if (closed || waiting || doc.hidden || (lock && !lock.released)) return;
+        waiting = true;
+        try {
+            lock = await env.navigator?.wakeLock?.request('screen');
+            if (closed || doc.hidden) await lock?.release();
+        } catch { /* 절전 모드 등 */ }
+        finally { waiting = false; }
+    };
+    doc.addEventListener('visibilitychange', acquire);
+    acquire();
+    return body => {
+        if (closed) return;
+        closed = true;
+        doc.removeEventListener?.('visibilitychange', acquire);
+        try { if (lock && !lock.released) Promise.resolve(lock.release()).catch(() => {}); } catch {}
+        try { if (body && doc.hidden && Notice?.permission === 'granted') new Notice('메모리아', { body }); } catch {}
+    };
+}
+
 function workToast(text) {
     let el = null;
     try { el = toastr.info(text, 'Memoria', { timeOut: 0, extendedTimeOut: 0, tapToDismiss: false, closeButton: false, toastClass: 'toast memoria-work-toast' }); } catch { el = null; }
@@ -8058,6 +8091,7 @@ let summaryRebuildRunning = false;
  */
 async function rebuildAllSummaries(onProgress) {
     if (summaryRebuildRunning) throw new Error('이미 다시 만드는 중입니다');
+    const finish = watchWork();
     summaryRebuildRunning = true;
     summaryRebuildStop = false;
     let outcome;
@@ -8096,6 +8130,7 @@ async function rebuildAllSummaries(onProgress) {
         await commitQueue;
     } finally {
         summaryRebuildRunning = false;
+        finish(outcome?.error ? '요약을 다시 만들지 못했어요.' : outcome?.made != null ? `요약 ${outcome.made}개를 다시 만들었어요.` : '요약을 중단했어요.');
     }
     if (outcome?.error) throw outcome.error;
     return outcome?.made ?? null;
@@ -13116,6 +13151,8 @@ async function bulkIndexChat({ from = 0, to = Infinity, includeHidden = false, o
         if (calls >= 3) toastr.info(`${note}. 도중에 멈출 수 있습니다.`, 'Memoria');
     }
 
+    const finish = targets.length > 1 ? watchWork() : () => {};
+    let notice = '색인을 중단했어요.';
     bulkIndexBusy = true;
     bulkIndexAbort = false;
     $('#memoria_bulk_index, #memoria_bulk_qr').prop('disabled', true);
@@ -13159,32 +13196,36 @@ async function bulkIndexChat({ from = 0, to = Infinity, includeHidden = false, o
         });
         wrote = done - missed.length;
         const result = [bulkIndexAbort ? '중단됨' : '', `기록 ${wrote}/${total}`, missed.length ? `못 적음 ${missed.length}개` : '', counts].filter(Boolean).join(' · ');
+        notice = '과거 채팅 색인 · ' + result;
         $('#memoria_bulk_progress').text(result);
         if (missed.length) {
             logActivity('error', `색인에서 못 적은 답 ${missed.length}개 — ${ids(missed)}. 같은 범위로 색인하면 빠진 답만 다시 적어요.`);
             toastr.warning(result, 'Memoria');
         } else if (bulkIndexAbort) toastr.info(result, 'Memoria');
         else toastr.success(result, 'Memoria');
+        // 일괄 색인은 턴을 하나씩 떼어 보므로 경과 시간 추정 오차가 수백 턴 누적될 수 있다.
+        // 색인이 어느 정도 쌓였으면 전체 다이제스트를 이어 읽는 재계산으로 시계를 바로잡는다.
+        // 색인하는 사이 다른 채팅으로 넘어갔으면 거기에 시계 보정을 돌리지 않는다
+        if (!bulkIndexAbort && getSettings().storyClock && wrote === total && wrote >= 10 && stillHere()) {
+            toastr.info('색인이 끝나 서사 시계를 재계산합니다…', 'Memoria');
+            await recalibrateStoryClock({ silent: true });
+        }
+        await updateInjection();
     } catch (e) {
         console.error(`[${MODULE_NAME}] 색인 오류:`, e);
-        $('#memoria_bulk_progress').text('색인 중 오류가 났어요');
+        notice = '색인 중 오류가 났어요.';
+        $('#memoria_bulk_progress').text(notice);
         if (stillHere()) logActivity('error', '색인 중 오류가 났어요 — 같은 범위를 다시 색인해 주세요');
         toastr.error('색인 중 오류가 났어요. 사서 일지를 확인해 주세요.', 'Memoria');
         return;
     } finally {
+        finish(notice);
         bulkIndexBusy = false;
         $('#memoria_bulk_index, #memoria_bulk_qr').prop('disabled', false);
         $('#memoria_bulk_cancel').hide();
     }
 
-    // 일괄 색인은 턴을 하나씩 떼어 보므로 경과 시간 추정 오차가 수백 턴 누적될 수 있다.
-    // 색인이 어느 정도 쌓였으면 전체 다이제스트를 이어 읽는 재계산으로 시계를 바로잡는다.
-    // 색인하는 사이 다른 채팅으로 넘어갔으면 거기에 시계 보정을 돌리지 않는다
-    if (!bulkIndexAbort && getSettings().storyClock && wrote === total && wrote >= 10 && stillHere()) {
-        toastr.info('색인이 끝나 서사 시계를 재계산합니다…', 'Memoria');
-        await recalibrateStoryClock({ silent: true });
-    }
-    await updateInjection();
+
 }
 
 /* ============================================================
@@ -16718,7 +16759,8 @@ function bindUI() {
         // 예전에는 요약 주기를 잠깐 1로 바꿨지만 내부 하한(3턴)에 걸려, 밀린 턴이 3개 미만이면
         // 아무것도 만들지 않고 "생성되었습니다"만 떴다. 이제 주기를 다 못 채운 자투리까지 요약한다.
         let made = 0;
-        try { made = await maybeSummarizeChunk(store, { flushAll: true }); } catch (e) { work.done('error', `요약을 만들지 못했어요: ${e?.message || e}`); return; }
+        const finish = watchWork();
+        try { made = await maybeSummarizeChunk(store, { flushAll: true }); finish(`요약 ${made}개를 만들었어요.`); } catch (e) { finish('요약을 만들지 못했어요.'); work.done('error', `요약을 만들지 못했어요: ${e?.message || e}`); return; }
         if (getStore() !== store) { work.done(made ? 'success' : 'info', made ? `요약 ${made}개를 만들어 원래 채팅에 적어 뒀어요.` : '새로 요약할 턴 기록이 없어요.'); return; }
         persistStore(); renderSummariesPanel(); updateInjection({ quiet: true });
         if (made) work.done('success', `요약 ${made}개를 만들었어요.`);

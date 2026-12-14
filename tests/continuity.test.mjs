@@ -313,3 +313,24 @@ test('꾸민 물음은 사실 점수와 분리하고 판정 누락은 제외', a
     assert.deepEqual([q.passed, q.count, q.resisted, q.traps, q.invalid], [1,1,1,2,1]);
     assert.equal(q.errors[0].proof, f.proof);
 });
+
+test('화면 잠금은 끝나면 해제하고 보이지 않을 때만 알린다', async t => {
+    const a = await runtime({ extra: ['watchWork'] });
+    t.after(() => rmSync(a.dir, { recursive: true, force: true }));
+    let releases = 0, notices = 0, asks = 0;
+    const env = { document: new EventTarget(), Notification: class {
+        static permission = 'default';
+        static requestPermission() { asks++; }
+        constructor() { notices++; }
+    }, navigator: { wakeLock: { async request() { return { release() { releases++; } }; } } } };
+    a.watchWork(env)();
+    const finish = a.watchWork(env);
+    await Promise.resolve();
+    env.Notification.permission = 'granted';
+    env.document.hidden = true;
+    finish('완료'); finish('완료');
+    env.document.hidden = false;
+    a.watchWork(env)('완료');
+    await Promise.resolve();
+    assert.deepEqual([asks, releases, notices], [1, 3, 1]);
+});
