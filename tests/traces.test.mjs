@@ -1,0 +1,52 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { rmSync } from 'node:fs';
+import { runtime } from './runtime.mjs';
+
+const from = '유진', to = '하린', proof = '하린이 말없이 사라지면 유진은 여전히 불안했다.';
+const trace = { from, to, kind: 'trace', key: '부재', action: 'open', cues:['말없이 사라지'], line:'다시 혼자 남을까 걱정함', proof };
+async function setup(t) {
+    const a = await runtime({extra:['commitTurns','recordBondNotes','notesForScene','dropTies','noteDetails']});
+    t.after(() => rmSync(a.dir,{recursive:true, force:true}));
+    a.context.chat.length = 0;
+    Object.assign(a.getSettings(), {storyClock:false, tieNotes:true, characterTracking:true});
+    return a;
+}
+
+test('실제 기록 경로에서 한 번의 응답으로 원문 근거와 방향을 보존하고 상황이 맞을 때만 싣는다', async t => {
+    const a = await setup(t), s = a.getStore();
+    a.context.chat.push({name:from,mes:proof});
+    let calls = 0;
+    a.llm = () => { calls++; return JSON.stringify({digest:'유진이 불안해했다.',bonds:[{from,to,stage:'친구'}],tieNotes:[trace]}); };
+    await a.commitTurns([0]);
+    assert.equal(calls,1);
+    const both = new Set([from,to]);
+    assert.equal(a.notesForScene(s,both,'데이트를 했다.',3).length,0);
+    assert.equal(a.notesForScene(s,new Set([from]),proof,3).length,0);
+    assert.equal(a.notesForScene(s,both,proof,3)[0].line,trace.line);
+    assert.match(a.noteDetails(s.bonds[0],0),/잔향/);
+    const packet = await a.buildPacketSections(proof,null);
+    assert.ok(a.renderPacket(packet).includes(trace.line));
+    assert.ok(!a.renderPacket(packet,{stateLimit:0}).includes(trace.line));
+});
+
+test('근거 없는 잔향은 제외하고 두 개까지 유지하며 완화·해소·되감기를 따른다', async t => {
+    const a = await setup(t), s = a.getStore();
+    s.bonds.push({from,to,log:[{turn:1}]});
+    const add = (turn, row) => a.recordBondNotes(s,[{...trace,...row}],[{turn:{turnIndex:turn}, text:row.text || row.proof || proof}]);
+    const read = () => a.notesForScene(s,new Set([from,to]),proof,3);
+    add(1,{text:'근거 없음'});
+    assert.equal(read().length,0);
+    add(2,{});
+    add(3,{key:'안심',line:'기다려 줄 거란 신뢰',proof:'말없이 사라지더라도 기다려 줄 거라 믿었다.'});
+    add(4,{key:'긴장',line:'긴장한다'});
+    assert.equal(read().length,2);
+    add(15,{action:'ease',proof:'혼자 있어도 전보다 마음이 편했다.'});
+    assert.equal(read().find(x=>x.key==='부재').soft,true);
+    add(20,{action:'clear',proof:'이제는 사라져도 걱정되지 않았다.'});
+    assert.equal(read().length,1);
+    a.dropTies(s,20); a.dropTies(s,15);
+    assert.equal(read().find(x=>x.key==='부재').soft,undefined);
+    s.turns.push({turnIndex:21,rewind:true});
+    assert.equal(read().length,0);
+});

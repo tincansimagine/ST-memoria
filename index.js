@@ -5125,6 +5125,7 @@ function foldEntityAliases(store) {
         const key = bondKey(b.from, b.to);
         const prior = bondByKey.get(key);
         if (!prior) { bondByKey.set(key, b); continue; }
+        if (b.tieEvidence) prior.tieEvidence = [...(prior.tieEvidence || []), ...b.tieEvidence];
         prior.log = [...prior.log, ...b.log].sort((a, z) => (a.turn || 0) - (z.turn || 0)).slice(-BOND_LOG_MAX);
         prior.manual = prior.manual || b.manual;
         b.log = [];
@@ -5614,9 +5615,99 @@ function recordModelSig() {
 
 /** 흔히 쓰는 갈래 — 무리마다 한 줄 (기록 지시 · 되짚기 지시가 함께 쓴다) */
 const TIE_VOCAB = Ties.GROUPS.map(g => `${g}: ${Ties.TIE_GROUPS[g].join(', ')}`).join(' · ');
+// 관계선의 증거는 턴별로만 쌓는다. 이후의 해소·완화 장면이 지워지면 이전 상태가 그대로 남는다.
+function bondHistory(b, start = 0, before = Infinity) {
+    return (b.tieEvidence || []).filter(x => x.turn >= start && x.turn < before).sort((a, z) => a.turn - z.turn);
+}
+
+function activeTraces(history) {
+    const active = new Map();
+    for (const x of history) {
+        if (x.kind !== 'trace') continue;
+        if (x.action === 'open') {
+            if (!active.has(x.key) && active.size < 2) active.set(x.key, x);
+        } else if (x.action === 'clear') active.delete(x.key);
+        else if (x.action === 'ease' && active.has(x.key)) active.set(x.key, { ...active.get(x.key), soft: true });
+    }
+    return [...active.values()];
+}
+
+function bondHints(store, before) {
+    const start = timelineStart(store, before);
+    const lines = [];
+    for (const b of store.bonds || []) {
+        if (b.disabled || !b.tieEvidence?.length) continue;
+        const history = bondHistory(b, start, before);
+        const keys = activeTraces(history).map(x => x.key);
+        if (keys.length) lines.push([b.from, b.to, keys]);
+    }
+    return lines.length ? 'Prior private tie keys [from,to,keys], for matching only: ' + JSON.stringify(lines.slice(-10)) : '';
+}
+
+function traceTouches(cues, text) {
+    const hay = entityKey(text);
+    return cues.some(c => {
+        if (hay.includes(entityKey(c))) return true;
+        const stems = [...new Set(wordsOf(c.toLowerCase()).map(wordStem).filter(w => w.length >= 2 && !isStopWord(w)))];
+        return stems.length >= 2 && stems.every(w => hay.includes(entityKey(w)));
+    });
+}
+
+function recordBondNotes(store, notes, units) {
+    for (const raw of notes) {
+        const u = units[Number(raw.n ?? (units.length === 1 ? 1 : 0)) - 1];
+        if (!u || u.failed || normWhen(raw.when)) continue;
+        const turn = u.turn.turnIndex;
+        const proof = cleanStr(raw.proof, 180);
+        if (proof.length < 6 || ![u.text, u.userText].some(x => x && cleanStr(x, 100000).includes(proof))) continue;
+        const from = canonEntityName(store, cleanStr(raw.from, 60)), to = canonEntityName(store, cleanStr(raw.to, 60));
+        const b = store.bonds.find(x => !x.disabled && bondKey(x.from, x.to) === bondKey(from, to));
+        if (!b || !b.log.some(x => x.turn <= turn)) continue;
+        const key = cleanStr(raw.key, 40), line = cleanStr(raw.line, 110);
+        if (!key || (b.tieEvidence || []).some(x => x.turn === turn && x.key === key && x.kind === raw.kind)) continue;
+        const history = bondHistory(b, timelineStart(store, turn + 1), turn + 1);
+        const row = { turn, key, kind: raw.kind, proof };
+        if (row.kind !== 'trace') continue;
+        const active = activeTraces(history);
+        const old = active.find(x => x.key === key);
+        if (raw.action === 'open') {
+            const cues = (Array.isArray(raw.cues) ? raw.cues : []).map(x => cleanStr(x, 32))
+                .filter(c => entityKey(c).length >= 3 && ![from, to].some(n => entityKey(n) === entityKey(c))).slice(0, 3);
+            if (!line || old || !cues.length || active.length >= 2 || active.some(x => x.line === line)) continue;
+            Object.assign(row, { line, cues });
+        } else if (!old || !['ease', 'clear'].includes(raw.action) || proof === old.proof || (old.soft && raw.action === 'ease')) continue;
+        row.action = raw.action;
+        (b.tieEvidence ??= []).push(row);
+    }
+}
+
+function notesForScene(store, present, text, max) {
+    if (max <= 0) return [];
+    const start = timelineStart(store), rows = [];
+    for (const b of store.bonds || []) {
+        if (!b.tieEvidence?.length || b.disabled || !present.has(entityKey(b.from)) || !present.has(entityKey(b.to))) continue;
+        const history = bondHistory(b, start);
+        for (const x of activeTraces(history)) {
+            if (traceTouches(x.cues, text)) rows.push({ ...x, from: b.from, to: b.to, label: x.soft ? 'faint' : 'lingering' });
+        }
+    }
+    return rows.sort((a, b) => b.turn - a.turn).slice(0, max);
+}
+
+function noteDetails(b, start) {
+    if (!b.tieEvidence?.length) return '';
+    const history = bondHistory(b, start);
+    const active = activeTraces(history);
+    const lines = active.map(x => '잔향' + (x.soft ? ' (옅어짐)' : '') + ' · ' + x.line + ' — ' + x.cues.join(' / '));
+    const past = history.filter(x => x.action === 'clear').map(x => '풀림 · ' + x.key + ' — ' + x.proof);
+    return lines.map(x => '<div class="memoria__char-line">' + escapeHtml(x) + '</div>').join('') +
+        (past.length ? '<details><summary>지난 잔향</summary>' + past.map(escapeHtml).join('<br>') + '</details>' : '');
+}
+
 const TIES_DIRECTIVE = `
 
 TIE READINGS AND PIVOTS (part of this same answer):
+- Optional top-level "tieNotes" (up to 4) for existing or newly recorded directed bonds: {"from":"name","to":"name","n":1,"kind":"trace","action":"open|ease|clear","key":"short stable label","line":"one private effect on from toward to","cues":["concrete trigger phrase in chat language"],"proof":"exact continuous quote from this exchange"}. n is exchange number. Only present events. Open only for explicit lasting trust, safety, hurt or unease with a specific trigger. Neither reconciliation nor time alone resolves it. Use an existing key for ease/clear only with new evidence of relief or resolution. Never infer, replay old notes or use a name as cue.
 - A "bonds" entry can also say what kind of tie it is, seen from "from" toward "to" (each direction is its own entry, so the two sides may differ): "types", a list of up to 3 entries written "group:type", the main one first — e.g. ["friendship:childhood_friend","affection:pining"]. The usual vocabulary — ${TIE_VOCAB}. When none of these fits, write the group and your own few words ("debt:owes her a name"); with no group that fits, use "other". Add "word": the tie put plainly, at most 12 characters in Korean, Chinese or Japanese or 4 words in other languages, in the narrator's voice rather than a quote.
 - A bond listed below as "unread" has no reading yet: give one now, even if its stage did not move, filing just {"from","to","types","word"}. A bond that already reads keeps its types and word as they are unless this exchange shifted the tie itself.
 - Top-level "pivots", up to 4: points in this exchange after which something stays different — {"way":"closer|apart|flip|heart|lot|grow","who":"Name","with":"OtherName or null","was":"a few words","now":"a few words","because":"one clause"}. closer: two people grew closer. apart: they drew back, cooled or broke. flip: the tie turned over (trust into betrayal, a foe into a friend). heart: how one feels about someone moved while where they stand did not. lot: a person's circumstances changed (home, rank, health, freedom, means). grow: who a person is changed for good. A mood that comes and goes inside the scene is not a pivot; with nothing lasting, leave "pivots" out.`;
@@ -5657,7 +5748,7 @@ function tieReadOf(b) {
 }
 /** 사서의 답에서 인연 읽기와 전환점을 읽는다 — 관계선의 단계가 없어도 읽기만 적힌 줄을 받는다. 옛 꼴(shifts)도 읽는다 */
 function readTieAnswer(raw) {
-    const rows = (v) => (Array.isArray(v) ? v : []).filter(x => x && typeof x === 'object'), out = { reads: [], pivots: [] };
+    const rows = (v) => (Array.isArray(v) ? v : []).filter(x => x && typeof x === 'object'), out = { reads: [], pivots: [], notes: rows(raw?.tieNotes).slice(0, 4) };
     for (const b of rows(raw?.bonds).slice(0, 14)) {
         let from = cleanStr(b.from, 60), to = cleanStr(b.to, 60);
         if (!to) { const p = Ties.splitArrow(from); if (p) [from, to] = p; }
@@ -5719,6 +5810,7 @@ function dropTies(store, turnIndex) {
     if (store.shifts != null) liftStoreTies(store);
     if (Array.isArray(store.pivots)) store.pivots = store.pivots.filter(s => s.manual || s.scan || s.turn !== turnIndex);
     for (const b of store.bonds || []) {
+        if (b.tieEvidence) b.tieEvidence = b.tieEvidence.filter(x => x.turn !== turnIndex);
         if (b.tieTurn !== turnIndex || b.tieHand || b.tieScan) continue;
         const w = b.tieWas;
         if (w && Ties.hasRead(w)) { putTieRead(b, w); if (w.turn != null) b.tieTurn = w.turn; else delete b.tieTurn; }
@@ -6269,13 +6361,14 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     const fullCard = !coreSettled && ((store.turnCounter || 0) < 10 || store.characters.some(c => c.reread && !c.disabled && !c.locked));
     const refBlock = await buildReferenceBlock({ lean: coreSettled, full: fullCard, hay: `${userText}\n${assistantText}` });
     if (!stillHere()) return false;
+    const tieContext = tieOn ? bondHints(store, units[0].turn.turnIndex) : '';
     const userPrompt = [
         refBlock,
         pledgeLines.length ? `Open pledges on file:\n${pledgeLines.join('\n')}\n` : '',
         shelfLines.length ? `Earlier memories on file (for the shelf check — do not refile):\n${shelfLines.join('\n')}\n` : '',
         privLines.length ? `Private matters on file (who knows each — do not refile):\n${privLines.join('\n')}\n` : '',
         cueFillLines.length ? `Older memories needing recall cues (for CUE FILL only):\n${cueFillLines.join('\n')}\n` : '',
-        castLine, hostLine,
+        castLine, hostLine, tieContext,
         narrated ? `This is a co-written story. Message labels alone do not establish who is present, speaking or witnessing an event. Use only the scene itself.${narratorNote}\n` : '',
         bondLines.length ? `Bonds on file (current stage — refile one only if this exchange moved it):\n${bondLines.join('\n')}\n` : '',
         canonLines.length ? `Canon on file ((scope) key = value):\n${canonLines.join('\n')}\n` : '',
@@ -6332,7 +6425,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     const sysPrompt = `${settings.prompts.archivist}${eventRule}${profileRule}${archivistTrackingDirective()}${askDue ? DUE_DIRECTIVE : ''}${pledgeDirective}${shelfDirective}${cueFillDirective}${extraDirective}${batchDirective}${canonDirective}${clockDirective}\n\n${languageDirective()}`;
     // 같은 답을 다시 만났을 때(스와이프로 앞선 답으로 돌아옴) — 그 답을 읽은 사서의 답을 그대로 다시 쓴다. 모델을 부르지 않는다.
     // 열쇠는 이 답들의 자리와 사서가 읽은 글(이번 교환 · 지시문 · 사서 연결)뿐이다. 꼬리표([p1] · [m1] · [k1])는 그때 가리킨 기록으로 되살린다 — 이번에 고른 순서가 달라도 엇갈리지 않게
-    const recKey = `${units.map(u => u.mesId).join(',')}:${getStringHash([recordModelSig(), sysPrompt, ...units.map(u => `${u.userLabel}\u0001${u.userText}\u0001${u.charLabel}\u0001${u.text}`), cutLast ? 'cut' : ''].join('\u0000'))}`;
+    const recKey = `${units.map(u => u.mesId).join(',')}:${getStringHash([recordModelSig(), sysPrompt, tieContext, ...units.map(u => `${u.userLabel}\u0001${u.userText}\u0001${u.charLabel}\u0001${u.text}`), cutLast ? 'cut' : ''].join('\u0000'))}`;
     const recShelf = Array.isArray(store.recCache) ? store.recCache : [];
     const recHit = force ? null : recShelf.find(c => c && c.k === recKey) || null;
     if (recHit) {
@@ -6859,6 +6952,8 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     if (settings.itemTracking) {
         for (const it of (extracted.items || [])) upsertItem(store, it, turn.turnIndex);
     }
+
+    if (ties?.notes?.length && answered) recordBondNotes(store, ties.notes, units);
 
     // 떡밥 언급 추적: 이번에 적은 턴 요약과 기억을 떡밥과 견주어, 언급된 떡밥은 깨우고 "마지막으로 본 턴"을 적는다
     if (answered) {
@@ -11560,12 +11655,19 @@ async function buildPacketSections(query, supervisorPlan) {
     // 검사가 찾은 어긋남 — 기록 쪽 문장과 함께 다음 답 몇 개 동안만 (보고서가 없으면 한 줄도 싣지 않는다)
     const driftNotes = driftNoteLines(store.audit, chat, mesHashOf, settings.driftNote !== false);
     // 지금 사이: 장면에 함께 있는 사람들끼리의 인연 읽기와 가장 늦은 전환점 몇 줄 — 얼려 둔 관계선보다 새것이라 매 턴 바뀌는 구간에 싣는다 (모델 호출 없음)
+    const here = new Set(characters.filter(c => !filedPresent ? c.sceneNow : cardNamedIn(filedPresent, c)).map(c => entityKey(c.name)));
+    if (meName && ((!filedPresent && !narratorMode) || cardNamedIn(filedPresent, { name: meName }))) here.add(entityKey(meName));
+    // 관계선만 있고 인물 카드가 없는 경우에도 장면의 두 이름을 확인한다.
+    for (const b of store.bonds || []) if (!b.disabled && b.tieEvidence?.length) {
+        for (const name of [b.from, b.to]) if (cardNamedIn(filedPresent || recentSceneText, { name })) here.add(entityKey(name));
+    }
+    const tieNotes = settings.tieNotes === false ? [] : notesForScene(store, here, [lastAssistantText.slice(-1200), query].join('\n'), Math.min(3, settings.feelingLines ?? 3));
     const feelings = standRowsOf(store, new Set([...sceneNames, meName ? entityKey(meName) : ''].filter(Boolean)), Math.max(0, Math.min(6, Math.round(Number(settings.feelingLines ?? 3) || 0))));
     for (const f of feelings) { const b = (store.bonds || []).find(x => !x.disabled && entityKey(x.from) === entityKey(f.from) && entityKey(x.to) === entityKey(f.to)); const sp = speechBetween(b?.said); if (sp) f.speech = sp.current; }
     // 최근에 어긴 약속 · 새어 나간 비밀 — 그 일을 당한 사람은 잊지 않는다 (120턴 안, 셋까지)
     const broken = store.locks.filter(l => l.status === 'resolved' && l.outcome === 'broken' && store.turnCounter - (l.resolvedTurn ?? -999) <= 120)
         .sort((a, b) => (b.resolvedTurn ?? 0) - (a.resolvedTurn ?? 0)).slice(0, 3);
-    return trimLedgerShelves({ stateAge, recallIntent, recallShort, recallCentered, broken, feelings, driftNotes, recordLag, preservedFromTurn, returning, bonds, plans, nowIds, address, deadlines, cards, minds, misbeliefs, transcript, trackerLine, voice: String(settings.recallVoice || 'natural'), pace: String(settings.storyPace || 'normal'), voices, banned, styleGuard: settings.styleGuard !== false, recallQuotes: settings.recallQuotes !== false, banTell: settings.banTell === true,
+    return trimLedgerShelves({ stateAge, recallIntent, recallShort, recallCentered, broken, feelings, tieNotes, driftNotes, recordLag, preservedFromTurn, returning, bonds, plans, nowIds, address, deadlines, cards, minds, misbeliefs, transcript, trackerLine, voice: String(settings.recallVoice || 'natural'), pace: String(settings.storyPace || 'normal'), voices, banned, styleGuard: settings.styleGuard !== false, recallQuotes: settings.recallQuotes !== false, banTell: settings.banTell === true,
         publicRecall: publicRecallDeduped, protectedRecall, hiddenProtected, locks, rules, scene, placeLook: settings.placeNotes !== false ? placeLookFor(store, scene.status?.place || scene.location) : null, states, characters, milestones, items, summaries, supervisorPlan, narratorMode, turnNow: store.turnCounter, storyAges, storyTotalDays, nowNote, sources: await pickDossierExcerpts(query, recallContext), recallCandidates, trace }, settings);
 }
 
@@ -11587,7 +11689,7 @@ function trimLedgerShelves(parts, settings) {
     if (off.has('story')) { parts.summaries = []; parts.milestones = []; }
     if (off.has('recall')) { parts.publicRecall = []; parts.protectedRecall = []; parts.hiddenProtected = 0; parts.cards = []; parts.transcript = []; parts.sources = []; parts.returning = []; parts.minds = []; parts.misbeliefs = []; }
     if (off.has('cast')) parts.characters = [];
-    if (off.has('bonds')) { parts.bonds = []; parts.feelings = []; parts.address = []; }
+    if (off.has('bonds')) { parts.bonds = []; parts.feelings = []; parts.tieNotes = []; parts.address = []; }
     if (off.has('status')) { parts.states = []; parts.items = []; }
     if (off.has('pledges')) { parts.locks = []; parts.broken = []; parts.deadlines = []; }
     if (off.has('voices')) parts.voices = [];
@@ -12037,6 +12139,10 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
             if (line) lines.push(line);
         }
     }
+    if (parts.tieNotes?.length && stateLimit > 0) {
+        lines.push('## Private context for this pair only (optional nuance, do not replay or disclose)');
+        for (const x of parts.tieNotes) lines.push(clean(`- ${x.from} → ${x.to} (${x.label}): ${x.line}`));
+    }
     if (parts.feelings?.length && stateLimit > 0) {
         // 지금 사이 — 장면에 함께 있는 사람들의 인연 읽기와 가장 늦은 전환점. 고정 장부의 관계선보다 새것이다
         lines.push('## Between Them Now (people sharing this scene: how each tie reads and its latest pivot, newer than Bonds where they differ — shown in manner and choices, not statements)');
@@ -12218,7 +12324,7 @@ async function buildPacketWithinBudget(query, supervisorPlan) {
         && !parts.rules.length && !parts.states.length && !parts.characters.length && !parts.scene?.any
         && !parts.milestones.length && !parts.items.length && !parts.summaries.length
         && !(parts.sources || []).length && !parts.supervisorPlan
-        && !(parts.broken || []).length && !(parts.feelings || []).length && !(parts.driftNotes || []).length
+        && !(parts.broken || []).length && !parts.tieNotes?.length && !(parts.feelings || []).length && !(parts.driftNotes || []).length
         && !parts.nowNote && !((parts.storyTotalDays || 0) >= 1);
     const splitMode = settings.splitInjection === true;
     const finish = (text, tokens, trim, opts = {}, fallback = false) => {
@@ -12647,7 +12753,10 @@ function renumberTurns(store) {
         for (const g of (c.growth || [])) { g.turn = remap(g.turn); if (g.was) g.was.turn = remap(g.was.turn); }
     }
     for (const b of (store.bonds || [])) for (const e of (b.log || [])) { e.turn = remap(e.turn); if (e.was) e.was.turn = remap(e.was.turn); }
-    for (const b of (store.bonds || [])) for (const x of (b.said || [])) x.turn = remap(x.turn);
+    for (const b of (store.bonds || [])) {
+        for (const x of (b.said || [])) x.turn = remap(x.turn);
+        if (b.tieEvidence) b.tieEvidence = b.tieEvidence.filter(x => map.has(x.turn)).map(x => ({ ...x, turn: remap(x.turn) }));
+    }
     for (const b of (store.bonds || [])) { if (b.tieTurn != null) b.tieTurn = remap(b.tieTurn); if (b.tieWas?.turn != null) b.tieWas.turn = remap(b.tieWas.turn); }
     for (const x of pivotsOf(store)) { x.turn = remap(x.turn); if (Array.isArray(x.span)) x.span = x.span.map(remap); }
     for (const e of store.milestones) e.turnIndex = remap(e.turnIndex);
@@ -14702,6 +14811,7 @@ function renderBondsPanel() {
         for (const e of b.log) if (path[path.length - 1] !== e.stage) path.push(e.stage);
         const detail = [
             ((r) => Ties.hasRead(r) ? `<div class="memoria__char-line memoria__bond-read"><i class="fa-solid fa-link"></i> ${r.word ? `<b>${escapeHtml(r.word)}</b> ` : ''}${typeChipsHtml(r.types)}${b.tieHand ? ' <span class="mm-yn-tag">직접 고침</span>' : ''}</div>` : '')(Ties.tieOf(b)),
+            noteDetails(b, timelineStart(store)),
             now.basis ? `<div class="memoria__char-line"><i class="fa-solid fa-magnifying-glass"></i> ${escapeHtml(now.basis)}</div>` : '',
             now.calls ? `<div class="memoria__char-line"><i class="fa-solid fa-comment-dots"></i> 부르는 말: ${escapeHtml(now.calls)}</div>` : '',
             now.unsaid ? `<div class="memoria__char-line"><i class="fa-solid fa-ellipsis"></i> 말하지 못한 것: ${escapeHtml(now.unsaid)}</div>` : '',
@@ -15465,7 +15575,7 @@ function renderYeonPanel() {
     const store = getStore(), settings = getSettings(), host = hostCardOf(store);
     const isHost = (n) => !!host && entityKey(n) === entityKey(host);
     const bonds = (store.bonds || []).filter(b => !b.disabled && bondNow(b) && !isHost(b.from) && !isHost(b.to))
-        .map(b => ({ id: b.id, from: b.from, to: b.to, stage: bondNow(b).stage, read: Ties.tieOf(b), hand: !!b.tieHand }));
+        .map(b => ({ id: b.id, from: b.from, to: b.to, stage: bondNow(b).stage, read: Ties.tieOf(b), hand: !!b.tieHand, noteHtml: noteDetails(b, timelineStart(store)) }));
     const clock = settings.storyClock !== false;
     const pivots = pivotsOf(store).filter(p => !isHost(p.who) && !(p.with && isHost(p.with)))
         .map(p => ({ ...p, range: pivotRange(store, p), day: clock ? `${storyDayBefore(store, p.turn + 1)}일째` : '' }));

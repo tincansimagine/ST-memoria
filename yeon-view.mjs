@@ -110,7 +110,7 @@ export function yeonHtml(d) {
         // 한 방향 = 두 줄: 위는 누가 → 누구에게(작게)와 고치기, 아래는 한마디와 갈래 칩을 한 줄에 이어서
         return `<div class="mm-yn-read"><div class="top"><span class="dir"><b>${esc(from)}</b><i aria-hidden="true">→</i><b>${esc(to)}</b></span>
             <button type="button" class="mm-yn-btn ghost" data-yn-edit="${esc(b.id)}" title="인연 고치기" aria-label="인연 고치기 — ${esc(from)} → ${esc(to)}">${PEN}</button></div>
-            <div class="body">${r.word ? `<em class="word">${esc(r.word)}</em>` : '<em class="word none">아직 읽지 않음</em>'}${r.types?.length ? typeChipsHtml(r.types) : '<span class="mm-yn-tag">갈래 없음</span>'}${b.hand ? '<span class="mm-yn-tag">직접 고침</span>' : ''}</div></div>`;
+            <div class="body">${r.word ? `<em class="word">${esc(r.word)}</em>` : '<em class="word none">아직 읽지 않음</em>'}${r.types?.length ? typeChipsHtml(r.types) : '<span class="mm-yn-tag">갈래 없음</span>'}${b.hand ? '<span class="mm-yn-tag">직접 고침</span>' : ''}</div>${b.noteHtml || ''}</div>`;
     };
     const used = [...new Set(edges.map(e => e.kind))].sort((x, y) => GROUPS.indexOf(x) - GROUPS.indexOf(y));
     const nameBtn = (n) => `<button type="button" class="mm-yn-who" data-yn-focus="${esc(n)}" title="${focus === n ? '전체 보기' : `${esc(n)}의 인연만 보기`}"><b>${esc(n)}</b></button>`;
