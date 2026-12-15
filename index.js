@@ -6497,6 +6497,7 @@ async function commitTurns(mesIds, { silent = true, force = false, retry = 1, de
     // 요약 자리에는 다이제스트(없으면 첫 문장)만 넣고, 원문 발췌는 인용 칸에만 둔다.
     // 사서가 다이제스트에 원문을 그대로 복사해 온 경우(부분 문자열 일치)도 첫 문장으로 대체.
     const rows = [];
+    skipRepeatedEvidence(store, units, extracted, ties);
     const lineFrom = timelineStart(store, units[0].turn.turnIndex);
     let totalCursor = store.turns.reduce((a, t) => a + (t.turnIndex < units[0].turn.turnIndex && t.turnIndex >= lineFrom ? (t.elapsedDays || 0) : 0), 0);
     if (nowNote) turn.nowNote = nowNote; else delete turn.nowNote;
@@ -9975,7 +9976,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
         if (m.lasting && !m.retired) fossil = Math.max(fossil, 0.85);
         // 오래될수록 천천히 식는다 (처음엔 빨리, 나중엔 느리게). 다시 불린 기억은 조금 덜 식는다
         const powerDecay = Math.pow(1 + age / (latestQuery ? 12 : 18), latestQuery ? -0.82 : -0.55);
-        const echoLift = (m.echoes || 0) > 0 && !(m.coldRun > 0) ? Math.min(0.08, Math.log1p(m.echoes) * 0.03) : 0;
+        const echoLift = (m.userEchoes || 0) > 0 && !(m.coldRun > 0) ? Math.min(0.08, Math.log1p(m.userEchoes) * 0.03) : 0;
         const recency = pastQuery || earlyQuery
             ? 0.55
             : rareStrong ? Math.max(0.55, powerDecay * fossil) : Math.min(1, powerDecay * fossil + echoLift);
@@ -9985,7 +9986,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
         const temporalBias = earlyQuery ? (1 - posRatio) * 0.11 : contrastNow ? posRatio * 0.18 : latestQuery ? posRatio * 0.11 : 0;
         // 그 기억에만 있는 낱말로 직접 물었으면 연달아 실렸어도 미루지 않는다
         const cool = coolHistory.length && !rareStrong
-            ? recallRest(coolHistory, m.id, { before: coolBefore, direct: direct || pastQuery, echoed: (m.echoes || 0) > 0 && !(m.coldRun > 0) })
+            ? recallRest(coolHistory, m.id, { before: coolBefore, direct: direct || pastQuery, echoed: (m.userEchoes || 0) > 0 && !(m.coldRun > 0) })
             : 1;
         // 그때의 일(회상 · 꿈 · 들은 말)은 지금 형편을 물을 때 덜 앞세운다. 꿈은 따로 꺼내지 않으면 조금 뒤로. 자세한 사실을 물으면 원문 인용이 있는 기억을 조금 앞세운다
         const era = m.when ? (intent === 'current' ? 0.85 : m.when === 'dream' && intent !== 'history' && !direct ? 0.92 : 1) : 1;
@@ -10456,7 +10457,7 @@ let recallAudit = null; // { ids: string[], at: number }
 
 /**
  * 주입한 기억이 방금 온 응답에 실제로 반영됐는지 채점한다.
- * 반영됨 → 중요도 미세 강화 (이 기억은 이 이야기에서 실제로 쓰인다)
+ * 사용자가 직접 다시 꺼낸 경우만 강화하고, 답에만 되풀이되면 중립으로 둔다
  * 여러 번 실렸는데 계속 무시됨 → 미세 감쇠 (자리만 차지하는 회상)
  * 변화폭은 아주 작게, 상·하한을 두어 한두 턴의 우연이 서고를 흔들지 못하게 한다.
  */
@@ -10472,7 +10473,7 @@ function noteShown(store, mes, mesId, diag, tokens) {
     const secList = (diag.sections || []).slice(0, 16);
     const secChars = secList.reduce((n, x) => n + (Number(x.chars) || 0), 0) || 1;
     const entry = {
-        k, at: Date.now(), tokens: tokens || 0,
+        k, hash: mesHashOf(mes), evidence: diag.evidence || [], at: Date.now(), tokens: tokens || 0,
         ...(diag.intent ? { intent: diag.intent } : {}), ...(diag.shortQ ? { short: true } : {}), ...(diag.centered ? { centered: true } : {}),
         sections: secList.map(x => ({ name: String(x.name), tokens: x.tokens || (tokens && x.chars ? Math.round((x.chars / secChars) * tokens) : (x.chars || 0)) })),
         rows: [...inc, ...miss].map(r => ({ id: r.id, kind: r.kind || '', summary: cleanStr(r.summary, 80), inc: !!r.included,
@@ -10526,6 +10527,46 @@ async function showShownMemories(mesId) {
     await showPopup($dlg, { type: popupCtx().POPUP_TYPE.TEXT, okButton: '닫기', wide: true, allowVerticalScrolling: true });
 }
 
+// 토큰 예산 적용 뒤 남은 줄만 기록한다. 인물과 방향이 다른 같은 표현은 구분한다.
+function shownEvidence(parts, text) {
+    const rows = [];
+    const add = (who, line, other = '') => {
+        if (who && line && text.includes(line)) rows.push([entityKey(who), entityKey(other), line]);
+    };
+    for (const c of parts.characters || []) for (const t of c.traits || []) add(c.name, t);
+    for (const f of parts.feelings || []) add(f.from, f.now, f.to);
+    for (const m of parts.minds || []) for (const line of m.lines) add(m.name, line);
+    for (const m of [...(parts.protectedRecall || []), ...(parts.publicRecall || [])]) {
+        if (m.kind === 'impression') add(m.owner || m.entities?.[0], m.summary);
+    }
+    return rows;
+}
+
+function skipRepeatedEvidence(store, units, extracted, ties) {
+    const byUnit = units.map(u => {
+        const e = shownFor(store, u.mesId);
+        return e && e.hash === mesHashOf(u.mes) ? e.evidence || [] : [];
+    });
+    const rows = byUnit.flat();
+    if (!rows.length) return;
+    const repeated = (name, text, other = '', source = rows) => text && source.some(([who, to, line]) =>
+        who === entityKey(name) && to === entityKey(other) && entityKey(text) === entityKey(line));
+    for (const c of extracted.characters || []) {
+        c.traits = (c.traits || []).filter(t => !repeated(c.name, t));
+        if (repeated(c.name, c.growth)) c.growth = null;
+    }
+    if (ties) ties.pivots = ties.pivots.filter(p => p.way !== 'heart' || !repeated(p.who, p.now, p.with));
+    extracted.memories = extracted.memories.filter(m => m.kind !== 'impression' ||
+        !repeated(m.owner || m.entities?.[0], m.summary, '', byUnit[m.n - 1] || rows));
+}
+
+function directRecallInput(mesId) {
+    const m = chat[mesId - 1];
+    if (!m?.is_user || m.is_system || isSideMessage(m) || isOocText(m.mes) ||
+        m.extra?.model === 'slash command' || ['comment', 'narrator'].includes(m.extra?.type)) return '';
+    return storyOnly(visibleProse(m.mes || ''), true).trim().toLowerCase();
+}
+
 function auditRecallEcho(mes, mesId = chat.indexOf(mes)) {
     const audit = recallAudit;
     recallAudit = null; // 1회 소모
@@ -10537,11 +10578,14 @@ function auditRecallEcho(mes, mesId = chat.indexOf(mes)) {
     if (Date.now() - audit.at > 30 * 60 * 1000) return; // 낡은 감사표는 폐기
     const replyLower = visibleProse(mes?.mes).toLowerCase();
     // 너무 짧은 응답은 판단 근거가 못 됨 — 띄어 쓰지 않는 일본어 · 중국어는 스무 자 남짓이면 두 문장이다
-    if (replyLower.length < (isNoSpaceCjk(replyLower) ? 16 : 40)) return;
+    const short = replyLower.length < (isNoSpaceCjk(replyLower) ? 16 : 40);
+    scoreRecallUse(getStore(), audit.ids, replyLower, directRecallInput(mesId), mesId, short);
+}
 
-    const store = getStore();
+function scoreRecallUse(store, ids, replyLower, user, mesId, short = false) {
+    const key = user && mesId + ':' + getStringHash(user);
     let touched = false, replyScriptOf;
-    for (const id of audit.ids) {
+    for (const id of new Set(ids)) {
         const m = store.memories.find(x => x.id === id);
         if (!m || m.pinned || m.manual || m.disabled) continue;
         // 반영 판정: 기억의 고유 토큰(요약·개체)이 응답 본문에 충분히 등장하는가.
@@ -10568,12 +10612,17 @@ function auditRecallEcho(mes, mesId = chat.indexOf(mes)) {
         const contentHits = toks.filter(t => !names.has(t) && replyLower.includes(t)).length;
         const echoed = contentHits >= 1 && hits >= 2 && hits / toks.length >= 0.25;
 
+        const direct = user && toks.filter(t => !names.has(t) && !isStopWord(t) && !koCommon(t) && user.includes(t)).length >= 2;
+        if (short && !direct) continue;
         m.shown = (m.shown || 0) + 1;
-        if (echoed) {
-            m.echoes = (m.echoes || 0) + 1;
+        if (direct && m.lastUserEcho !== key) {
+            m.lastUserEcho = key;
+            m.userEchoes = (m.userEchoes || 0) + 1;
             m.coldRun = 0;
-            m.importance = Math.min(0.95, (m.importance || 0.5) + 0.02);
+            if ((m.importance ?? 0.5) < 0.95) m.importance = Math.min(0.95, (m.importance ?? 0.5) + 0.02);
             touched = true;
+        } else if (echoed || direct) {
+            m.coldRun = 0;
         } else {
             m.coldRun = (m.coldRun || 0) + 1;
             // 4회 연속 무시된 기억만 감쇠 — 정체성급(0.8+) 기억은 감쇠 대상에서 제외
@@ -12181,7 +12230,7 @@ async function buildPacketWithinBudget(query, supervisorPlan) {
         const ids = new Set(included.map(m => m.id));
         const eligibleIds = new Set([...parts.publicRecall, ...parts.protectedRecall].map(m => m.id));
         return { text, tokens, trim, ids: [...ids], diagnostics: {
-            sections: packetSections(text), hidden: parts.hiddenProtected, fallback, narratorMode: parts.narratorMode,
+            evidence: shownEvidence(parts, text), sections: packetSections(text), hidden: parts.hiddenProtected, fallback, narratorMode: parts.narratorMode,
             intent: parts.recallIntent || '', shortQ: !!parts.recallShort, centered: !!parts.recallCentered,
             rows: (parts.recallCandidates || []).map(m => ({ id: m.id, kind: m.kind, summary: m.summary, turn: m.turnIndex,
                 ...parts.trace.get(m.id), included: ids.has(m.id),
@@ -12222,7 +12271,7 @@ async function buildPacketWithinBudget(query, supervisorPlan) {
         const done = finish(text, tokens, i, ladder[i]);
         if (splitMode) {
             const parted = await composeSplitPacket(parts, ladder[i], i);
-            if (parted) return { ...done, ...parted, diagnostics: { ...done.diagnostics, sections: packetSections(parted.text), split: parted.split } };
+            if (parted) return { ...done, ...parted, diagnostics: { ...done.diagnostics, evidence: shownEvidence(parts, parted.text), sections: packetSections(parted.text), split: parted.split } };
         }
         return done;
     }
