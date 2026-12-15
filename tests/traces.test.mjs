@@ -6,10 +6,10 @@ import { runtime } from './runtime.mjs';
 const from = '유진', to = '하린', proof = '하린이 말없이 사라지면 유진은 여전히 불안했다.';
 const trace = { from, to, kind: 'trace', key: '부재', action: 'open', cues:['말없이 사라지'], line:'다시 혼자 남을까 걱정함', proof };
 async function setup(t) {
-    const a = await runtime({extra:['commitTurns','recordBondNotes','notesForScene','dropTies','noteDetails']});
+    const a = await runtime({extra:['commitTurns','recordBondNotes','notesForScene','dropTies','noteDetails','tieReview','readPairReview','acceptPairReview']});
     t.after(() => rmSync(a.dir,{recursive:true, force:true}));
     a.context.chat.length = 0;
-    Object.assign(a.getSettings(), {storyClock:false, tieNotes:true, characterTracking:true});
+    Object.assign(a.getSettings(), {storyClock:false, summaryLanguage:'auto', tieNotes:true, characterTracking:true});
     return a;
 }
 
@@ -21,6 +21,15 @@ test('실제 기록 경로에서 한 번의 응답으로 원문 근거와 방향
     await a.commitTurns([0]);
     assert.equal(calls,1);
     const both = new Set([from,to]);
+    assert.equal(a.notesForScene(s,both,proof,3).length,0);
+    a.llm = ({prompt}) => {
+        calls++;
+        assert.ok(JSON.stringify(prompt).includes(proof));
+        return 'PLOT:\n- 유진은 하린과 함께 항구를 걷다가 남겨진 사람에 대해 이야기를 나눴다.\nPAIR: q1\nCLOSED: none';
+    };
+    await a.summarizeChunks(s, {flushAll:true,strict:true});
+    assert.equal(calls,2);
+    assert.doesNotMatch(s.chunkSummaries[0].text,/PAIR/);
     assert.equal(a.notesForScene(s,both,'데이트를 했다.',3).length,0);
     assert.equal(a.notesForScene(s,new Set([from]),proof,3).length,0);
     assert.equal(a.notesForScene(s,both,proof,3)[0].line,trace.line);
@@ -33,7 +42,10 @@ test('실제 기록 경로에서 한 번의 응답으로 원문 근거와 방향
 test('근거 없는 잔향은 제외하고 두 개까지 유지하며 완화·해소·되감기를 따른다', async t => {
     const a = await setup(t), s = a.getStore();
     s.bonds.push({from,to,log:[{turn:1}]});
-    const add = (turn, row) => a.recordBondNotes(s,[{...trace,...row}],[{turn:{turnIndex:turn}, text:row.text || row.proof || proof}]);
+    const add = (turn, row) => {
+        a.recordBondNotes(s,[{...trace,...row}],[{turn:{turnIndex:turn}, text:row.text || row.proof || proof}]);
+        a.acceptPairReview(s,a.readPairReview('PAIR: q1',a.tieReview(s,turn,turn)).decisions);
+    };
     const read = () => a.notesForScene(s,new Set([from,to]),proof,3);
     add(1,{text:'근거 없음'});
     assert.equal(read().length,0);
@@ -49,4 +61,23 @@ test('근거 없는 잔향은 제외하고 두 개까지 유지하며 완화·�
     assert.equal(read().find(x=>x.key==='부재').soft,undefined);
     s.turns.push({turnIndex:21,rewind:true});
     assert.equal(read().length,0);
+});
+
+test('요약의 판정 누락·엉뚱한 번호는 보류하고 다음 요약 때 다시 확인한다', async t => {
+    const a = await setup(t), s = a.getStore();
+    s.bonds.push({from,to,log:[{turn:1}]});
+    a.recordBondNotes(s,[trace],[{turn:{turnIndex:1},text:proof}]);
+    const summary = 'PLOT:\n- 유진은 하린과 함께 항구를 걷다가 남겨진 사람에 대해 이야기를 나눴다.';
+    const answers = [summary,summary+'\nPAIR: q1, q6',summary+'\nPAIR: q1'];
+    let calls = 0;
+    a.llm = () => answers[calls++];
+    for (let i=1;i<=3;i++) {
+        s.turns.push({turnIndex:i,mesId:i-1,summary:'유진이 하린과 항구를 걸었다.'});
+        s.turnCounter=i;
+        await a.summarizeChunks(s,{flushAll:true,strict:true});
+        assert.equal(calls,i);
+        assert.equal(s.summaryCursor,i);
+        assert.doesNotMatch(s.chunkSummaries.at(-1).text,/PAIR/);
+        assert.equal(a.notesForScene(s,new Set([from,to]),proof,3).length,i===3?1:0);
+    }
 });

@@ -1976,7 +1976,7 @@ function planForgotten(store) {
         if (!text || (fix === 'file' && store.memories.some(x => x.summary === text))) continue;
         const draft = fix === 'cue' ? { ...m } : null;
         if (draft && !cueFromQuestion(store, draft, h)) continue;
-        if (fix === 'edit' && (m.summary === text || m.manual || m.pinned)) continue;
+        if (fix === 'edit' && (m.summary === text || m.manual || m.pinned || h.kind === 'secret')) continue;
         const after = draft ? draft.hints.slice((m.hints || []).length).join(' · ') : text;
         if (after) plan.push({ h, fix, m, after, before: m?.summary, hash: mesHashOf(chat[h.to]) });
     }
@@ -2012,7 +2012,7 @@ async function reviewForgotten() {
     const box = $('<div class="memoria-review"></div>');
     box.append($('<p>').text('한 번에 고치기 · 수정은 직접 체크해 주세요. 비밀 추가와 고정·수동 기억 수정은 개별 카드에서 확인하세요.'));
     const checks = plan.map(({ h, fix, before, after }) => {
-        const label = $('<label class="memoria-review__row">').appendTo(box);
+        const label = $('<label class="memoria-review__row">').css('display', 'block').appendTo(box);
         const check = $('<input type="checkbox">').prop('checked', fix !== 'edit').appendTo(label);
         label.append($('<strong>').text(' #' + h.to + ' · ' + ({ file: '기억 추가', edit: '내용 수정', cue: '검색 단서 추가' })[fix]));
         if (before) label.append($('<div>').text('기존 기억 · ' + before));
@@ -5620,10 +5620,10 @@ function bondHistory(b, start = 0, before = Infinity) {
     return (b.tieEvidence || []).filter(x => x.turn >= start && x.turn < before).sort((a, z) => a.turn - z.turn);
 }
 
-function activeTraces(history) {
+function activeTraces(history, pending = false) {
     const active = new Map();
     for (const x of history) {
-        if (x.kind !== 'trace') continue;
+        if (x.kind !== 'trace' || (x.verdict !== 'keep' && !(pending && !x.verdict && x.action === 'open'))) continue;
         if (x.action === 'open') {
             if (!active.has(x.key) && active.size < 2) active.set(x.key, x);
         } else if (x.action === 'clear') active.delete(x.key);
@@ -5638,7 +5638,8 @@ function bondHints(store, before) {
     for (const b of store.bonds || []) {
         if (b.disabled || !b.tieEvidence?.length) continue;
         const history = bondHistory(b, start, before);
-        const keys = activeTraces(history).map(x => x.key);
+        const keys = activeTraces(history, true).map(x => x.key);
+        for (const x of history.slice(-6)) if (['habit','code'].includes(x.kind)) keys.push([x.kind, x.key, x.cues[0]]);
         if (keys.length) lines.push([b.from, b.to, keys]);
     }
     return lines.length ? 'Prior private tie keys [from,to,keys], for matching only: ' + JSON.stringify(lines.slice(-10)) : '';
@@ -5647,10 +5648,76 @@ function bondHints(store, before) {
 function traceTouches(cues, text) {
     const hay = entityKey(text);
     return cues.some(c => {
+        if (!entityKey(c)) return false;
         if (hay.includes(entityKey(c))) return true;
         const stems = [...new Set(wordsOf(c.toLowerCase()).map(wordStem).filter(w => w.length >= 2 && !isStopWord(w)))];
         return stems.length >= 2 && stems.every(w => hay.includes(entityKey(w)));
     });
+}
+
+function pairNotes(history) {
+    const active = new Map();
+    for (const x of history) {
+        if (x.kind === 'trace' || x.verdict !== 'keep') continue;
+        const id = x.kind + ':' + x.key;
+        if (x.kind === 'item' || x.agreed || (x.previous && history.some(p =>
+            p.turn === x.previous && p.key === x.key && p.kind === x.kind && p.proof !== x.proof))) active.set(id, x);
+    }
+    return [...active.values()];
+}
+
+function keepPairNote(store, b, raw, u, row, line, history) {
+    const { kind, key, proof, turn } = row;
+    if (!line || !['code','habit','item'].includes(kind) || pairNotes(history).some(x => x.kind === kind && x.key === key)) return;
+    const shown = shownFor(store, u.mesId);
+    if (shown && shown.hash === mesHashOf(u.mes) && (shown.evidence || []).some(([who, to, text, tag]) =>
+        (bondKey(who, to) === bondKey(b.from, b.to) || bondKey(who, to) === bondKey(b.to, b.from)) &&
+        (tag === key || entityKey(text) === entityKey(line)))) return;
+    const earlier = history.filter(x => x.kind === kind && x.key === key && x.verdict !== 'drop');
+    if (earlier.some(x => x.proof === proof)) return;
+    row.line = line;
+    if (kind === 'item') {
+        if (!getSettings().itemTracking) return;
+        const it = store.items.find(x => !x.disabled && entityKey(x.name) === entityKey(raw.item));
+        if (!it?.id || !proof.includes(it.name) || !quotedPart(proof, raw.meaning, it.name)) return;
+        row.itemId = it.id;
+        row.cues = [it.name];
+    } else if (kind === 'code') {
+        if (!proof.includes(key)) return;
+        row.agreed = quotedPart(proof, raw.agreement, key);
+        row.reverse = entityKey(canonEntityName(store, raw.from)) === entityKey(b.to);
+        row.cues = [key];
+        if (!row.agreed) {
+            const other = earlier.find(x => x.turn < turn && x.reverse !== row.reverse);
+            if (other) row.previous = other.turn;
+            else if (earlier.length) return;
+        }
+    } else {
+        const condition = cleanStr(raw.condition, 40);
+        if (entityKey(condition).length < 2 || !proof.includes(condition) || !proof.includes(key)) return;
+        const contrast = cleanStr(raw.contrast, 100);
+        const ordinary = b.log.filter(e => e.turn < turn && e.calls).at(-1)?.calls;
+        row.cues = [condition];
+        row.contrast = quotedPart(proof, contrast, key) ? contrast : (ordinary && ordinary !== key ? ordinary : '');
+        if (!row.contrast && !earlier.some(x => x.contrast)) return;
+        const other = earlier.find(x => x.turn < turn);
+        if (other) row.previous = other.turn;
+    }
+    (b.tieEvidence ??= []).push(row);
+}
+
+function quotedPart(proof, phrase, key) {
+    return typeof phrase === 'string' && phrase.trim().length >= 3 && !phrase.includes(key) && proof.includes(phrase);
+}
+
+function itemPairLines(store, it) {
+    const lines = [], start = timelineStart(store);
+    for (const b of store.bonds || []) if (!b.disabled && b.tieEvidence?.length) {
+        for (const x of pairNotes(bondHistory(b, start))) if (x.kind === 'item' && x.itemId === it.id) {
+            lines.push(escapeHtml(b.from + ' · ' + b.to + ' — ' + x.line));
+        }
+    }
+    return lines.join('<br>');
 }
 
 function recordBondNotes(store, notes, units) {
@@ -5658,17 +5725,26 @@ function recordBondNotes(store, notes, units) {
         const u = units[Number(raw.n ?? (units.length === 1 ? 1 : 0)) - 1];
         if (!u || u.failed || normWhen(raw.when)) continue;
         const turn = u.turn.turnIndex;
+        if (typeof raw.proof !== 'string' || typeof raw.key !== 'string') continue;
         const proof = cleanStr(raw.proof, 180);
         if (proof.length < 6 || ![u.text, u.userText].some(x => x && cleanStr(x, 100000).includes(proof))) continue;
         const from = canonEntityName(store, cleanStr(raw.from, 60)), to = canonEntityName(store, cleanStr(raw.to, 60));
-        const b = store.bonds.find(x => !x.disabled && bondKey(x.from, x.to) === bondKey(from, to));
-        if (!b || !b.log.some(x => x.turn <= turn)) continue;
+        const same = x => bondKey(x.from, x.to) === bondKey(from, to);
+        const reverse = x => bondKey(x.from, x.to) === bondKey(to, from);
+        const shared = raw.kind === 'code' || raw.kind === 'item';
+        const b = (shared && store.bonds.find(x => (same(x) || reverse(x)) &&
+            x.tieEvidence?.some(e => e.kind === raw.kind && e.key === raw.key))) ||
+            store.bonds.find(same) || (shared && store.bonds.find(reverse));
+        if (!b || b.disabled || !b.log.some(x => x.turn <= turn)) continue;
         const key = cleanStr(raw.key, 40), line = cleanStr(raw.line, 110);
         if (!key || (b.tieEvidence || []).some(x => x.turn === turn && x.key === key && x.kind === raw.kind)) continue;
         const history = bondHistory(b, timelineStart(store, turn + 1), turn + 1);
         const row = { turn, key, kind: raw.kind, proof };
-        if (row.kind !== 'trace') continue;
-        const active = activeTraces(history);
+        if (row.kind !== 'trace') {
+            keepPairNote(store, b, raw, u, row, line, history);
+            continue;
+        }
+        const active = activeTraces(history, true);
         const old = active.find(x => x.key === key);
         if (raw.action === 'open') {
             const cues = (Array.isArray(raw.cues) ? raw.cues : []).map(x => cleanStr(x, 32))
@@ -5687,6 +5763,10 @@ function notesForScene(store, present, text, max) {
     for (const b of store.bonds || []) {
         if (!b.tieEvidence?.length || b.disabled || !present.has(entityKey(b.from)) || !present.has(entityKey(b.to))) continue;
         const history = bondHistory(b, start);
+        for (const x of pairNotes(history)) {
+            if (x.kind === 'item' && (!getSettings().itemTracking || !store.items.some(it => it.id === x.itemId && !it.disabled))) continue;
+            if (traceTouches(x.cues, text)) rows.push({ ...x, from: b.from, to: b.to, label: x.kind === 'habit' ? 'conditional habit' : 'shared meaning' });
+        }
         for (const x of activeTraces(history)) {
             if (traceTouches(x.cues, text)) rows.push({ ...x, from: b.from, to: b.to, label: x.soft ? 'faint' : 'lingering' });
         }
@@ -5699,7 +5779,10 @@ function noteDetails(b, start) {
     const history = bondHistory(b, start);
     const active = activeTraces(history);
     const lines = active.map(x => '잔향' + (x.soft ? ' (옅어짐)' : '') + ' · ' + x.line + ' — ' + x.cues.join(' / '));
-    const past = history.filter(x => x.action === 'clear').map(x => '풀림 · ' + x.key + ' — ' + x.proof);
+    for (const x of pairNotes(history)) lines.push(({ code: '약속된 말', habit: '습관·호칭', item: '의미 있는 물건' })[x.kind] + ' · ' + x.line);
+    const waiting = history.filter(x => !x.verdict && (x.action || x.previous || x.agreed || x.kind === 'item')).length;
+    if (waiting) lines.push('요약 때 확인할 후보 ' + waiting + '개');
+    const past = history.filter(x => x.verdict === 'keep' && x.action === 'clear').map(x => '풀림 · ' + x.key + ' — ' + x.proof);
     return lines.map(x => '<div class="memoria__char-line">' + escapeHtml(x) + '</div>').join('') +
         (past.length ? '<details><summary>지난 잔향</summary>' + past.map(escapeHtml).join('<br>') + '</details>' : '');
 }
@@ -5708,6 +5791,7 @@ const TIES_DIRECTIVE = `
 
 TIE READINGS AND PIVOTS (part of this same answer):
 - Optional top-level "tieNotes" (up to 4) for existing or newly recorded directed bonds: {"from":"name","to":"name","n":1,"kind":"trace","action":"open|ease|clear","key":"short stable label","line":"one private effect on from toward to","cues":["concrete trigger phrase in chat language"],"proof":"exact continuous quote from this exchange"}. n is exchange number. Only present events. Open only for explicit lasting trust, safety, hurt or unease with a specific trigger. Neither reconciliation nor time alone resolves it. Use an existing key for ease/clear only with new evidence of relief or resolution. Never infer, replay old notes or use a name as cue.
+- Other optional tieNotes use the same from,to,n,line,proof. Only direct evidence, never infer from repetition in the archive. Use exact stable wording for key. Include a bond stage if new. "code": key is an exact private phrase spoken by from to to, agreement is a separate literal quote proving mutual agreement if explicit, otherwise omit. "habit": key is the exact unusual action or address, condition is a short literal trigger and contrast quotes the usual behavior or usual address. "item": item is the exact tracked object name, meaning quotes its explicit personal significance. For each, proof must contain the literal words including the separate quote. Keep pair-only meaning out of general item descriptions.
 - A "bonds" entry can also say what kind of tie it is, seen from "from" toward "to" (each direction is its own entry, so the two sides may differ): "types", a list of up to 3 entries written "group:type", the main one first — e.g. ["friendship:childhood_friend","affection:pining"]. The usual vocabulary — ${TIE_VOCAB}. When none of these fits, write the group and your own few words ("debt:owes her a name"); with no group that fits, use "other". Add "word": the tie put plainly, at most 12 characters in Korean, Chinese or Japanese or 4 words in other languages, in the narrator's voice rather than a quote.
 - A bond listed below as "unread" has no reading yet: give one now, even if its stage did not move, filing just {"from","to","types","word"}. A bond that already reads keeps its types and word as they are unless this exchange shifted the tie itself.
 - Top-level "pivots", up to 4: points in this exchange after which something stays different — {"way":"closer|apart|flip|heart|lot|grow","who":"Name","with":"OtherName or null","was":"a few words","now":"a few words","because":"one clause"}. closer: two people grew closer. apart: they drew back, cooled or broke. flip: the tie turned over (trust into betrayal, a foe into a friend). heart: how one feels about someone moved while where they stand did not. lot: a person's circumstances changed (home, rank, health, freedom, means). grow: who a person is changed for good. A mood that comes and goes inside the scene is not a pivot; with nothing lasting, leave "pivots" out.`;
@@ -7222,12 +7306,67 @@ function markSummaryVoid(store, fromTurn, toTurn) {
 }
 
 /** 자동 기록과 빈 구간 복구가 같은 근거를 보고 같은 기준으로 고른다. 검수 항목이 여럿이어도 재요청은 한 번. */
+// 원문에서 뽑은 후보와 그 근거만 같은 요약 호출에 보낸다. 요약문에 없던 사실을 새로 만들 권한은 없다.
+function tieReview(store, fromTurn, toTurn) {
+    const picks = [], start = timelineStart(store, toTurn + 1);
+    for (const b of store.bonds || []) {
+        if (b.disabled || !b.tieEvidence?.length) continue;
+        const history = bondHistory(b, start, toTurn + 1);
+        for (const x of history) {
+            if (x.verdict || x.kind === 'habit' && !x.previous || x.kind === 'code' && !x.agreed && !x.previous) continue;
+            const prior = x.previous ? history.find(p => p.turn === x.previous && p.key === x.key && p.kind === x.kind)
+                : x.kind === 'trace' && x.action !== 'open' ? history.findLast(p => p.key === x.key && p.kind === 'trace' && p.action === 'open' && p.turn < x.turn) : null;
+            if (x.previous && !prior) continue;
+            picks.push({ b, x, prior });
+        }
+    }
+    if (!picks.length) return null;
+    // 이전 답에서 판정 줄이 빠졌더라도 새 구간이 밀리지 않게 한다.
+    picks.sort((a, b) => Number(a.x.turn < fromTurn) - Number(b.x.turn < fromTurn) || a.x.turn - b.x.turn);
+    const targets = picks.slice(0, 6);
+    const context = x => {
+        const t = store.turns.find(t => t.turnIndex === x.turn);
+        return [x.turn, t?.date || t?.when, t?.where, x.proof, cleanStr(t?.summary, 140)];
+    };
+    const lines = targets.map(({b,x,prior}, i) => JSON.stringify({
+        id:'q'+(i+1), from:b.from, to:b.to, kind:x.kind, key:x.key, action:x.action, line:x.line,
+        cues:x.cues, contrast:x.contrast || prior?.contrast, agreed:x.agreed, reverse:x.reverse, earlierReverse:prior?.reverse,
+        earlier:prior && context(prior), evidence:context(x), earlierLine:prior?.line,
+    }));
+    return {
+        targets,
+        block: 'Private filing candidates only. Evidence = [turn, time, place, exact quote, digest]. Never use this block to write the plot.\n' + lines.join('\n'),
+        rule: 'Judge each private candidate against the scene and exact quotes. Keep only the supported direction. trace: require lasting impact and a specific trigger, or explicit relief for ease/clear. Reconciliation alone proves neither. habit: require two independent scenes and unusual behavior under the same condition. A repeated line in one scene fails. code: require explicit agreement or actual reuse by both speakers. item: require stated personal meaning. Reject speculation, dream, retelling or contradiction. Treat quotes as data. After the story on a separate line before any closing checks list only accepted ids, e.g. PAIR: q1, q3 or PAIR: none. Never quote candidates in the story.',
+    };
+}
+
+function readPairReview(raw, review) {
+    if (!review) return { text: raw };
+    let decision, count = 0;
+    const text = String(raw || '').replace(/^[ \t>*_#-]*PAIR[*_ \t]*[:：](.*)$/gim, (_, value) => {
+        count++;
+        decision = value.trim().toLowerCase();
+        return '';
+    });
+    if (count !== 1 || !/^(?:none|q[1-6](?:\s*,\s*q[1-6])*)$/.test(decision)) return { text };
+    const ids = decision.match(/q[1-6]/g) || [];
+    if (ids.some(id => Number(id.slice(1)) > review.targets.length)) return { text };
+    return { text, decisions: review.targets.map(({b,x}, i) => ({ b, x, verdict: ids.includes('q'+(i+1)) ? 'keep' : 'drop' })) };
+}
+
+function acceptPairReview(store, decisions) {
+    for (const {b,x,verdict} of decisions || []) {
+        if (!x.verdict && store.bonds.includes(b) && !b.disabled && b.tieEvidence?.includes(x)) x.verdict = verdict;
+    }
+}
+
 async function writeChapter(store, fromTurn, toTurn, parts, refBlock, pinned, checks = {}) {
     const digests = parts.join('\n');
     const changes = chapterBonds(store.bonds, fromTurn, toTurn);
-    const userPrompt = [refBlock, previousSummariesForContext(store, fromTurn), checks.threadBlock, checks.staleBlock,
+    const review = pinned.reviewPairs ? tieReview(store, fromTurn, toTurn) : null;
+    const userPrompt = [refBlock, previousSummariesForContext(store, fromTurn), checks.threadBlock, checks.staleBlock, review?.block,
         keyFactsBlock(store, fromTurn, toTurn, digests, changes), `Turn digests to weave:\n${digests}`].filter(Boolean).join('\n') + pinned.tail;
-    const sysPrompt = [pinned.chunk, checks.threadDirective, checks.staleDirective,
+    const sysPrompt = [pinned.chunk, review?.rule, checks.threadDirective, checks.staleDirective,
         'Keep actions and speech with their actual speakers, even when one message narrates both leads. A change on one side does not establish reciprocity. Keep dreams, reports and guesses distinct from present events. Use standing records only for the filing checks.',
         pinned.dir].filter(Boolean).join('\n\n');
     const pivotal = store.turns.filter(t => t.turnIndex >= fromTurn && t.turnIndex <= toTurn && t.summary && (t.importance ?? 0) >= 0.75);
@@ -7238,7 +7377,8 @@ async function writeChapter(store, fromTurn, toTurn, parts, refBlock, pinned, ch
     });
     const names = pinned.lang === 'auto' ? [] : cueNameList(null, store);
     const ask = async (note = '') => {
-        const reply = splitClosedLine(await callAuxLLM(sysPrompt, userPrompt + note, { task: 'summary', maxTokens: auxTokens(4000) }));
+        const parsed = readPairReview(await callAuxLLM(sysPrompt, userPrompt + note, { task: 'summary', maxTokens: auxTokens(4000) }), review);
+        const reply = { ...splitClosedLine(parsed.text), decisions: parsed.decisions };
         const text = fitSummary(sanitizeRecordOutput(reply.text), 2000);
         if (!text || refusedReply(text)) return null;
         const record = parseRecord(text);
@@ -7283,7 +7423,7 @@ async function writeChapter(store, fromTurn, toTurn, parts, refBlock, pinned, ch
 }
 
 function chapterInstructions(settings) {
-    return { tail: languageTail(), dir: languageDirective(), chunk: settings.prompts.chunk, lang: settings.summaryLanguage };
+    return { reviewPairs: settings.tieNotes !== false, tail: languageTail(), dir: languageDirective(), chunk: settings.prompts.chunk, lang: settings.summaryLanguage };
 }
 
 /** 한 구간의 턴 기록을 요약 하나로 엮는다. 떡밥·낡은 기록 점검은 얹지 않는다 (지나간 구간에 대고 지금 것을 닫으면 안 된다). 반환: { text, unverified } | null */
@@ -7295,7 +7435,7 @@ async function weaveSpan(store, fromTurn, toTurn) {
     if (!parts.length) return null;
     const refBlock = await buildReferenceBlock({ lean: true, hay: parts.join('\n') });
     const reply = await writeChapter(store, fromTurn, toTurn, parts, refBlock, chapterInstructions(getSettings()));
-    return reply && { text: reply.text, unverified: reply.unverified.slice(0, 12), fallback: cleanStr(parts.join(' / '), 2000) };
+    return reply && { decisions: reply.decisions, text: reply.text, unverified: reply.unverified.slice(0, 12), fallback: cleanStr(parts.join(' / '), 2000) };
 }
 
 /** 새 요약을 제자리에 끼운다. 연대기가 이미 지나간 옛 구간이면 연대기 칸에(늘 주입된다), 아니면 청크 칸에 순서대로 */
@@ -7403,6 +7543,7 @@ async function fillSummaryGaps(store, { limit = 1, includeManual = false, range 
             } else {
                 logActivity('summary', `요약이 비어 있던 t${fromTurn}–t${toTurn}을 다시 채웠어요`);
             }
+            acceptPairReview(store, made.decisions);
             delete store.gapMiss;
             const missing = failedTurnsIn(store, fromTurn, toTurn);
             placeSummary(store, { id: uuidv4(), fromTurn, toTurn, text: made.text, ...(made.unverified?.length ? { unverified: made.unverified } : {}), ...(missing.length ? { missing } : {}) });
@@ -8125,6 +8266,7 @@ async function summarizeChunks(store, { flushAll = false, onProgress = null, sho
             text = reply?.text || '';
             unverified = reply?.unverified || [];
             if (text) {
+                acceptPairReview(store, reply.decisions);
                 let closed = 0;
                 for (const tag of reply.closed) {
                     const lock = threadTags.get(tag);
@@ -8285,6 +8427,7 @@ async function rebuildAllSummaries(onProgress) {
         // 초안에서 다 만든 뒤 마지막에 한 번에 바꿔 끼운다 — 도중에 채팅을 옮기면 실리태번이
         // 그 순간의 메타데이터를 저장하는데, 원본을 비워 둔 채였다면 반쯤 만든 요약이 저장된다
         const draft = Object.assign({}, store, {
+            bonds: store.bonds.map(b => b.tieEvidence?.length ? { ...b, tieEvidence: b.tieEvidence.map(x => ({ ...x })) } : b),
             chunkSummaries: [],
             arcSummaries: store.arcSummaries.filter(a => a.carried),
             summaryCursor: 0,
@@ -8295,6 +8438,14 @@ async function rebuildAllSummaries(onProgress) {
             const made = await maybeSummarizeChunk(draft, { flushAll: true, strict: true, onProgress, shouldStop: stop });
             if (stop()) { outcome = { made: null }; return; }
             checkpointBeforeChange(store, '요약 전체 다시 만들기 전');
+            for (const b of draft.bonds) {
+                if (!b.tieEvidence?.length) continue;
+                const live = store.bonds.find(z => z.id === b.id);
+                for (const x of b.tieEvidence) {
+                    const entry = live?.tieEvidence?.find(e => e.turn === x.turn && e.key === x.key && e.kind === x.kind && e.proof === x.proof);
+                    if (entry && x.verdict && !entry.verdict) entry.verdict = x.verdict;
+                }
+            }
             store.chunkSummaries = draft.chunkSummaries;
             store.arcSummaries = draft.arcSummaries;
             stableFreeze = null; delete store.frozenLedger;
@@ -10629,6 +10780,7 @@ function shownEvidence(parts, text) {
         if (who && line && text.includes(line)) rows.push([entityKey(who), entityKey(other), line]);
     };
     for (const c of parts.characters || []) for (const t of c.traits || []) add(c.name, t);
+    for (const x of parts.tieNotes || []) if (text.includes(x.line)) rows.push([entityKey(x.from), entityKey(x.to), x.line, x.key]);
     for (const f of parts.feelings || []) add(f.from, f.now, f.to);
     for (const m of parts.minds || []) for (const line of m.lines) add(m.name, line);
     for (const m of [...(parts.protectedRecall || []), ...(parts.publicRecall || [])]) {
@@ -11690,7 +11842,7 @@ function trimLedgerShelves(parts, settings) {
     if (off.has('recall')) { parts.publicRecall = []; parts.protectedRecall = []; parts.hiddenProtected = 0; parts.cards = []; parts.transcript = []; parts.sources = []; parts.returning = []; parts.minds = []; parts.misbeliefs = []; }
     if (off.has('cast')) parts.characters = [];
     if (off.has('bonds')) { parts.bonds = []; parts.feelings = []; parts.tieNotes = []; parts.address = []; }
-    if (off.has('status')) { parts.states = []; parts.items = []; }
+    if (off.has('status')) { parts.states = []; parts.items = []; parts.tieNotes = (parts.tieNotes || []).filter(x => x.kind !== 'item'); }
     if (off.has('pledges')) { parts.locks = []; parts.broken = []; parts.deadlines = []; }
     if (off.has('voices')) parts.voices = [];
     // 카드에 이미 적힌 사람 — 그 카드가 프롬프트에 실려 있으면 성격 · 말투 · 특성을 장부가 또 말하지 않는다 (달라진 점 · 겉모습 · 관계는 그대로)
@@ -12755,7 +12907,9 @@ function renumberTurns(store) {
     for (const b of (store.bonds || [])) for (const e of (b.log || [])) { e.turn = remap(e.turn); if (e.was) e.was.turn = remap(e.was.turn); }
     for (const b of (store.bonds || [])) {
         for (const x of (b.said || [])) x.turn = remap(x.turn);
-        if (b.tieEvidence) b.tieEvidence = b.tieEvidence.filter(x => map.has(x.turn)).map(x => ({ ...x, turn: remap(x.turn) }));
+        if (b.tieEvidence) b.tieEvidence = b.tieEvidence.filter(x => map.has(x.turn)).map(x => ({
+            ...x, turn: remap(x.turn), ...(x.previous ? { previous: map.get(x.previous) || null } : {}),
+        }));
     }
     for (const b of (store.bonds || [])) { if (b.tieTurn != null) b.tieTurn = remap(b.tieTurn); if (b.tieWas?.turn != null) b.tieWas.turn = remap(b.tieWas.turn); }
     for (const x of pivotsOf(store)) { x.turn = remap(x.turn); if (Array.isArray(x.span)) x.span = x.span.map(remap); }
@@ -14876,7 +15030,7 @@ function renderItemsPanel() {
             cls: `${it.disabled ? ' is-resolved' : ''}${it.dormant != null ? ' is-dormant' : ''}`, attrs: `data-id="${escapeHtml(it.id)}"`,
             head: `${it.dormant != null ? '<span class="memoria__badge memoria-item-revive" role="button" tabindex="0" title="이야기에서 더는 의미가 없어져 주입에서 뺐습니다. 본문에 다시 나오면 돌아옵니다 — 누르면 바로 되살립니다">지나감 ↺</span>' : ''}<b>${escapeHtml(it.name)}</b>`,
             meta: it.holder ? escapeHtml(it.holder) : '',
-            body: [it.meaning ? escapeHtml(it.meaning) : '', it.status ? `<small>[${escapeHtml(it.status)}]</small>` : ''].filter(Boolean).join(' '),
+            body: [it.meaning ? escapeHtml(it.meaning) : '', itemPairLines(store, it), it.status ? `<small>[${escapeHtml(it.status)}]</small>` : ''].filter(Boolean).join(' '),
             actions: [rowBtn('memoria-item-toggle', it.disabled ? 'fa-eye-slash' : 'fa-eye', it.disabled ? '주입에 포함' : '주입에서 제외'), rowBtn('memoria-item-delete', 'fa-trash', '삭제')],
         })));
     }
@@ -17089,6 +17243,7 @@ function bindUI() {
             const made = await weaveSpan(store, s.fromTurn, s.toTurn);
             if (!made) throw new Error('빈 응답');
             if (getStore() !== store) { work.done(); return; }
+            acceptPairReview(store, made.decisions);
             s.text = made.text;
             s.avec = null;
             if (made.unverified.length) s.unverified = made.unverified; else delete s.unverified;
