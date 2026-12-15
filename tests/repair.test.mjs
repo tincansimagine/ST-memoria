@@ -22,3 +22,11 @@ test('한 번에 고치기는 선택한 수정만 적용하고 중복·비밀·�
     assert.equal(m.summary, '공원에서 만났다.');
     assert.equal(s.memories.length, 2);
 });
+
+test('긴 원문은 양끝만 보여 주고 짧은 원문과 이모지는 그대로 둔다', async t => {
+    const a = await runtime({ extra: ['reviewExcerpt'] });
+    t.after(() => rmSync(a.dir, { recursive: true, force: true }));
+    assert.equal(a.reviewExcerpt('첫 줄\n끝 줄'), '첫 줄\n끝 줄');
+    const head = '가'.repeat(299) + '🌙', tail = '끝'.repeat(300);
+    assert.equal(a.reviewExcerpt(head + '중간'.repeat(7000) + tail), head + '\n… 중간 생략 …\n' + tail);
+});

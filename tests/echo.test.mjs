@@ -13,7 +13,9 @@ test('주입 뒤 반복·이름·스와이프는 강화하지 않고 직접 꺼�
     score(''); score('mina');
     assert.equal(m.importance, .5);
     assert.equal(m.userEchoes, undefined);
-    score('amber compass'); score('amber compass');
+    score('amber compass'); score('mina amber compass');
+    assert.equal(m.importance, .5);
+    score('amber wooden compass'); score('amber wooden compass');
     assert.equal(m.importance, .52);
     assert.equal(m.userEchoes, 1);
     for (let i = 0; i < 4; i++) score('', 'the train arrived');
@@ -39,4 +41,16 @@ test('최종 장부의 특성·마음은 해당 답에만 적용하고 다른 �
     assert.deepEqual(run(), [['섬세함'],0,1]);
     mes.swipe_id = 1;
     assert.deepEqual(run(), [['다정함','섬세함'],1,2]);
+});
+
+test('한국어 직접 언급은 이름을 빼고 서로 다른 내용어 세 개를 확인한다', async t => {
+    const a = await runtime({ extra: ['scoreRecallUse'] });
+    t.after(() => rmSync(a.dir, { recursive: true, force: true }));
+    const s = a.getStore(), summary = '유진은 항구에서 은반지와 나침반을 발견했다.';
+    const m = memory('kr', { summary, entities: ['유진'] });
+    s.memories.push(m);
+    a.scoreRecallUse(s, ['kr'], summary, '유진은 항구에서 나침반을 나침반을', 1);
+    assert.equal(m.importance, .5);
+    a.scoreRecallUse(s, ['kr'], summary, '항구에서 은반지와 나침반을 찾았지?', 2);
+    assert.equal(m.importance, .52);
 });

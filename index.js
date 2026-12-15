@@ -2006,9 +2006,15 @@ async function applyForgotten(store, rows) {
     return count;
 }
 
+function reviewExcerpt(raw) {
+    const chars = Array.from(String(raw ?? ''));
+    if (chars.length <= 600) return chars.join('');
+    return chars.slice(0, 300).join('') + '\n… 중간 생략 …\n' + chars.slice(-300).join('');
+}
+
 async function reviewForgotten() {
     const store = getStore(), ctx = getContext(), plan = planForgotten(store);
-    if (!plan.length) return toastr.info('일괄 처리할 항목이 없어요. 남은 카드는 하나씩 확인해 주세요.');
+    if (!plan.length) return toastr.info('일괄 처리할 항목이 없어요. 남은 카드는 하나씩 확인해 주세요.', 'Memoria');
     const box = $('<div class="memoria-review"></div>');
     box.append($('<p>').text('한 번에 고치기 · 수정은 직접 체크해 주세요. 비밀 추가와 고정·수동 기억 수정은 개별 카드에서 확인하세요.'));
     const checks = plan.map(({ h, fix, before, after }) => {
@@ -2016,19 +2022,19 @@ async function reviewForgotten() {
         const check = $('<input type="checkbox">').prop('checked', fix !== 'edit').appendTo(label);
         label.append($('<strong>').text(' #' + h.to + ' · ' + ({ file: '기억 추가', edit: '내용 수정', cue: '검색 단서 추가' })[fix]));
         if (before) label.append($('<div>').text('기존 기억 · ' + before));
-        label.append($('<div>').text(after), $('<details>').append($('<summary>').text('원문 보기'), $('<p>').text(chat[h.to].mes)));
+        label.append($('<div>').text(after), $('<details>').append($('<summary>').text('원문 미리보기'), $('<p>').css({ maxHeight: '32vh', overflowY: 'auto' }).text(reviewExcerpt(chat[h.to].mes))));
         return check;
     });
     const ok = await scrollingPopup(ctx, box, ctx.POPUP_TYPE.CONFIRM, '', { okButton: '선택 적용', cancelButton: '취소', wide: true });
     if (!(ok === true || ok === ctx.POPUP_RESULT.AFFIRMATIVE) || store !== getStore() || auditBusy) return;
     const picked = plan.filter((_, i) => checks[i].prop('checked'));
     if (!picked.length) return;
-    if (!addCheckpoint(store, '한 번에 고치기 전', uuidv4())) return toastr.warning('복구 지점을 만들 수 없어 변경하지 않았어요. 개별 카드에서 확인해 주세요.');
+    if (!addCheckpoint(store, '한 번에 고치기 전', uuidv4())) return toastr.warning('복구 지점을 만들 수 없어 변경하지 않았어요. 개별 카드에서 확인해 주세요.', 'Memoria');
     foldCheckpoints(store);
     const n = await applyForgotten(store, picked);
     if (store !== getStore()) return;
     persistStore(); scheduleLocalSync(); renderMemoriesPanel(); updateInjection({ quiet: true }); renderAuditPanel();
-    toastr.info('선택 ' + picked.length + '개 중 ' + n + '개를 고쳤어요.');
+    toastr.info('선택 ' + picked.length + '개 중 ' + n + '개를 고쳤어요.', 'Memoria');
 }
 
 function forgotHtml(store, settings) {
@@ -5645,11 +5651,24 @@ function bondHints(store, before) {
     return lines.length ? 'Prior private tie keys [from,to,keys], for matching only: ' + JSON.stringify(lines.slice(-10)) : '';
 }
 
-function traceTouches(cues, text) {
+function traceCueAllowed(cue, from, to) {
+    const key = entityKey(cue);
+    if (!key || key === entityKey(from) || key === entityKey(to)) return false;
+    return [...key].length >= 3 || /^[\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]{2}$/u.test(key);
+}
+
+function traceTouches(cues, text, trace = true) {
     const hay = entityKey(text);
+    // 연락 자체와 연락 단절은 구분한다. 약속된 말이나 물건 이름에는 적용하지 않는다.
+    const loss = trace && cues.some(c => /^(?:연락)?(?:두절|끊김|단절)$/.test(entityKey(c)));
     return cues.some(c => {
-        if (!entityKey(c)) return false;
-        if (hay.includes(entityKey(c))) return true;
+        const key = entityKey(c);
+        if (!key) return false;
+        if (loss && (key === '연락' || /^연락(?:두절|끊김|단절)$/.test(key))) {
+            return /연락(?:이|은|도|마저|조차)?(?:갑자기|완전히|뚝)?(?:두절|단절|끊(?:겼|겨|긴|김|기고|기자|기면)|안(?:되|돼|됐)|닿지않)/.test(hay);
+        }
+        if (trace && /^[가-힣]{2}$/.test(key)) return String(text).normalize('NFKC').includes(key);
+        if (hay.includes(key)) return true;
         const stems = [...new Set(wordsOf(c.toLowerCase()).map(wordStem).filter(w => w.length >= 2 && !isStopWord(w)))];
         return stems.length >= 2 && stems.every(w => hay.includes(entityKey(w)));
     });
@@ -5747,8 +5766,9 @@ function recordBondNotes(store, notes, units) {
         const active = activeTraces(history, true);
         const old = active.find(x => x.key === key);
         if (raw.action === 'open') {
-            const cues = (Array.isArray(raw.cues) ? raw.cues : []).map(x => cleanStr(x, 32))
-                .filter(c => entityKey(c).length >= 3 && ![from, to].some(n => entityKey(n) === entityKey(c))).slice(0, 3);
+            const cues = [...new Set((Array.isArray(raw.cues) ? raw.cues : [])
+                .filter(x => typeof x === 'string').map(x => cleanStr(x, 32))
+                .filter(c => traceCueAllowed(c, from, to)))].slice(0, 3);
             if (!line || old || !cues.length || active.length >= 2 || active.some(x => x.line === line)) continue;
             Object.assign(row, { line, cues });
         } else if (!old || !['ease', 'clear'].includes(raw.action) || proof === old.proof || (old.soft && raw.action === 'ease')) continue;
@@ -5765,7 +5785,7 @@ function notesForScene(store, present, text, max) {
         const history = bondHistory(b, start);
         for (const x of pairNotes(history)) {
             if (x.kind === 'item' && (!getSettings().itemTracking || !store.items.some(it => it.id === x.itemId && !it.disabled))) continue;
-            if (traceTouches(x.cues, text)) rows.push({ ...x, from: b.from, to: b.to, label: x.kind === 'habit' ? 'conditional habit' : 'shared meaning' });
+            if (traceTouches(x.cues, text, false)) rows.push({ ...x, from: b.from, to: b.to, label: x.kind === 'habit' ? 'conditional habit' : 'shared meaning' });
         }
         for (const x of activeTraces(history)) {
             if (traceTouches(x.cues, text)) rows.push({ ...x, from: b.from, to: b.to, label: x.soft ? 'faint' : 'lingering' });
@@ -5790,7 +5810,7 @@ function noteDetails(b, start) {
 const TIES_DIRECTIVE = `
 
 TIE READINGS AND PIVOTS (part of this same answer):
-- Optional top-level "tieNotes" (up to 4) for existing or newly recorded directed bonds: {"from":"name","to":"name","n":1,"kind":"trace","action":"open|ease|clear","key":"short stable label","line":"one private effect on from toward to","cues":["concrete trigger phrase in chat language"],"proof":"exact continuous quote from this exchange"}. n is exchange number. Only present events. Open only for explicit lasting trust, safety, hurt or unease with a specific trigger. Neither reconciliation nor time alone resolves it. Use an existing key for ease/clear only with new evidence of relief or resolution. Never infer, replay old notes or use a name as cue.
+- Optional top-level "tieNotes" (up to 4) for existing or newly recorded directed bonds: {"from":"name","to":"name","n":1,"kind":"trace","action":"open|ease|clear","key":"short stable label","line":"one private effect on from toward to","cues":["short trigger","alternative wording"],"proof":"exact continuous quote from this exchange"}. n is exchange number. Only present events. Give 2–3 short alternative cues in the chat language. Each must independently signal the same situation, not one word of a longer condition. Use at least two characters for Korean, Japanese or Chinese, three otherwise. Open only for explicit lasting trust, safety, hurt or unease with a specific trigger. Neither reconciliation nor time alone resolves it. Use an existing key for ease/clear only with new evidence of relief or resolution. Never infer, replay old notes or use a name as cue.
 - Other optional tieNotes use the same from,to,n,line,proof. Only direct evidence, never infer from repetition in the archive. Use exact stable wording for key. Include a bond stage if new. "code": key is an exact private phrase spoken by from to to, agreement is a separate literal quote proving mutual agreement if explicit, otherwise omit. "habit": key is the exact unusual action or address, condition is a short literal trigger and contrast quotes the usual behavior or usual address. "item": item is the exact tracked object name, meaning quotes its explicit personal significance. For each, proof must contain the literal words including the separate quote. Keep pair-only meaning out of general item descriptions.
 - A "bonds" entry can also say what kind of tie it is, seen from "from" toward "to" (each direction is its own entry, so the two sides may differ): "types", a list of up to 3 entries written "group:type", the main one first — e.g. ["friendship:childhood_friend","affection:pining"]. The usual vocabulary — ${TIE_VOCAB}. When none of these fits, write the group and your own few words ("debt:owes her a name"); with no group that fits, use "other". Add "word": the tie put plainly, at most 12 characters in Korean, Chinese or Japanese or 4 words in other languages, in the narrator's voice rather than a quote.
 - A bond listed below as "unread" has no reading yet: give one now, even if its stage did not move, filing just {"from","to","types","word"}. A bond that already reads keeps its types and word as they are unless this exchange shifted the tie itself.
@@ -10831,7 +10851,7 @@ function auditRecallEcho(mes, mesId = chat.indexOf(mes)) {
 
 function scoreRecallUse(store, ids, replyLower, user, mesId, short = false) {
     const key = user && mesId + ':' + getStringHash(user);
-    let touched = false, replyScriptOf;
+    let touched = false, replyScriptOf, userStems;
     for (const id of new Set(ids)) {
         const m = store.memories.find(x => x.id === id);
         if (!m || m.pinned || m.manual || m.disabled) continue;
@@ -10859,7 +10879,9 @@ function scoreRecallUse(store, ids, replyLower, user, mesId, short = false) {
         const contentHits = toks.filter(t => !names.has(t) && replyLower.includes(t)).length;
         const echoed = contentHits >= 1 && hits >= 2 && hits / toks.length >= 0.25;
 
-        const direct = user && toks.filter(t => !names.has(t) && !isStopWord(t) && !koCommon(t) && user.includes(t)).length >= 2;
+        if (user) userStems ??= new Set(stems(user));
+        // 검색에 걸린 두 낱말이나 긴 단어 속 부분 문자열만으로 중요도를 올리지 않는다.
+        const direct = user && toks.filter(t => !names.has(t) && !isStopWord(t) && !koCommon(t) && userStems.has(t)).length >= 3;
         if (short && !direct) continue;
         m.shown = (m.shown || 0) + 1;
         if (direct && m.lastUserEcho !== key) {

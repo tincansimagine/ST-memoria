@@ -81,3 +81,25 @@ test('요약의 판정 누락·엉뚱한 번호는 보류하고 다음 요약 �
         assert.equal(a.notesForScene(s,new Set([from,to]),proof,3).length,i===3?1:0);
     }
 });
+
+test('두 글자 한글·가나·한자는 저장하고 이름·한 글자·짧은 영문은 버린다', async t => {
+    const a = await setup(t), s = a.getStore();
+    const b = {from,to,log:[{turn:1}]};
+    s.bonds.push(b);
+    for (const cues of [['연락','이별','재회'], ['ゆめ','ユメ','失联']]) {
+        b.tieEvidence = [];
+        a.recordBondNotes(s,[{...trace,cues:[from,to,'비','雨','go',null,...cues]}],[{turn:{turnIndex:1},text:proof}]);
+        assert.deepEqual(b.tieEvidence[0].cues,cues);
+        a.acceptPairReview(s,a.readPairReview('PAIR: q1',a.tieReview(s,1,1)).decisions);
+        for (const cue of cues) assert.equal(a.notesForScene(s,new Set([from,to]),cue,3).length,1);
+    }
+});
+
+test('연락 두절은 표현이 바뀌어도 찾고 안부와 평범한 데이트는 거른다', async t => {
+    const a = await runtime({extra:['traceTouches']});
+    t.after(() => rmSync(a.dir,{recursive:true,force:true}));
+    const cues = ['연락 두절','잠적'];
+    for (const text of ['연락 두절','갑자기 연락이 끊겼다','연락이 안 돼','또 잠적했다']) assert.ok(a.traceTouches(cues,text),text);
+    for (const text of ['연락이 잘 된다','집에 도착하면 연락해','카페에서 함께 차를 마셨다','연락이 끊기지 않았다']) assert.ok(!a.traceTouches(cues,text),text);
+    assert.equal(a.traceTouches(['연락 두절'],'연락이 끊겼다',false),false);
+});
