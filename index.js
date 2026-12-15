@@ -1900,7 +1900,7 @@ function sweepForgotten(who = '') {
 }
 
 /** 잊은 사실을 그 장면의 기억으로 적는다 (약속 · 비밀 · 관계는 그 종류로) */
-async function fileForgotten(h) {
+async function fileForgotten(h, localOnly = false) {
     const store = getStore();
     const summary = cleanStr(h.note || h.fact, 300);
     if (!summary) return false;
@@ -1917,7 +1917,7 @@ async function fileForgotten(h) {
     store.memories.push(m);
     h.src = { kind: 'memory', id: m.id };
     h.done = 'filed';
-    await attachApiEmbeddings([m]);
+    if (!localOnly) await attachApiEmbeddings([m]);
     return true;
 }
 
@@ -1965,6 +1965,72 @@ async function mendForgotten(h) {
     return fileForgotten(h); // 기록 안 됨 · 요약에서 빠짐, 또는 가리키던 기억이 사라진 것
 }
 
+function planForgotten(store) {
+    const plan = [];
+    for (const h of store.forgot?.holes || []) {
+        if (h.done || !chat[h.to]) continue;
+        const fix = FORGOT_CAUSE[h.cause]?.fix;
+        const m = h.src?.kind === 'memory' && store.memories.find(x => x.id === h.src.id && !x.disabled);
+        if (!fix || (fix !== 'file' && !m) || (fix === 'file' && h.kind === 'secret')) continue;
+        const text = cleanStr(h.note || h.fact, 300);
+        if (!text || (fix === 'file' && store.memories.some(x => x.summary === text))) continue;
+        const draft = fix === 'cue' ? { ...m } : null;
+        if (draft && !cueFromQuestion(store, draft, h)) continue;
+        if (fix === 'edit' && (m.summary === text || m.manual || m.pinned)) continue;
+        const after = draft ? draft.hints.slice((m.hints || []).length).join(' · ') : text;
+        if (after) plan.push({ h, fix, m, after, before: m?.summary, hash: mesHashOf(chat[h.to]) });
+    }
+    return plan;
+}
+
+async function applyForgotten(store, rows) {
+    let count = 0;
+    for (const { h, fix, m, after, before, hash } of rows) {
+        if (store !== getStore() || h.done || !store.forgot.holes.includes(h) || !chat[h.to] || mesHashOf(chat[h.to]) !== hash) continue;
+        if (m && (!store.memories.includes(m) || m.disabled || m.summary !== before)) continue;
+        if (fix === 'file') {
+            if (store.memories.some(x => x.summary === after) || !await fileForgotten(h, true)) continue;
+        } else if (fix === 'cue') {
+            if (!cueFromQuestion(store, m, h)) continue;
+            h.done = 'cued';
+        } else {
+            if (m.manual || m.pinned) continue;
+            m.summary = after;
+            m.vec = encodeVec(embedText(memoryIndexText(m, store)));
+            m.cvec = memoryCueText(m).length >= 4 ? encodeVec(embedText(memoryCueText(m))) : '';
+            m.avec = m.acvec = null;
+            h.done = 'edited';
+        }
+        count++;
+    }
+    return count;
+}
+
+async function reviewForgotten() {
+    const store = getStore(), ctx = getContext(), plan = planForgotten(store);
+    if (!plan.length) return toastr.info('일괄 처리할 항목이 없어요. 남은 카드는 하나씩 확인해 주세요.');
+    const box = $('<div class="memoria-review"></div>');
+    box.append($('<p>').text('한 번에 고치기 · 수정은 직접 체크해 주세요. 비밀 추가와 고정·수동 기억 수정은 개별 카드에서 확인하세요.'));
+    const checks = plan.map(({ h, fix, before, after }) => {
+        const label = $('<label class="memoria-review__row">').appendTo(box);
+        const check = $('<input type="checkbox">').prop('checked', fix !== 'edit').appendTo(label);
+        label.append($('<strong>').text(' #' + h.to + ' · ' + ({ file: '기억 추가', edit: '내용 수정', cue: '검색 단서 추가' })[fix]));
+        if (before) label.append($('<div>').text('기존 기억 · ' + before));
+        label.append($('<div>').text(after), $('<details>').append($('<summary>').text('원문 보기'), $('<p>').text(chat[h.to].mes)));
+        return check;
+    });
+    const ok = await scrollingPopup(ctx, box, ctx.POPUP_TYPE.CONFIRM, '', { okButton: '선택 적용', cancelButton: '취소', wide: true });
+    if (!(ok === true || ok === ctx.POPUP_RESULT.AFFIRMATIVE) || store !== getStore() || auditBusy) return;
+    const picked = plan.filter((_, i) => checks[i].prop('checked'));
+    if (!picked.length) return;
+    if (!addCheckpoint(store, '한 번에 고치기 전', uuidv4())) return toastr.warning('복구 지점을 만들 수 없어 변경하지 않았어요. 개별 카드에서 확인해 주세요.');
+    foldCheckpoints(store);
+    const n = await applyForgotten(store, picked);
+    if (store !== getStore()) return;
+    persistStore(); scheduleLocalSync(); renderMemoriesPanel(); updateInjection({ quiet: true }); renderAuditPanel();
+    toastr.info('선택 ' + picked.length + '개 중 ' + n + '개를 고쳤어요.');
+}
+
 function forgotHtml(store, settings) {
     const st = store.forgot || null, busy = !!auditBusy;
     const people = forgotPeople(store);
@@ -1975,7 +2041,6 @@ function forgotHtml(store, settings) {
     const who = people.length ? `<select class="memoria-au-input memoria-au-who" id="memoria_fg_who" aria-label="훑을 장면">
             <option value="">모든 장면</option>${people.map(p => `<option value="${escapeHtml(p.name)}"${p.name === forgotWho ? ' selected' : ''}>${escapeHtml(p.name)}이(가) 나온 장면</option>`).join('')}</select>` : '';
     const open = (st?.holes || []).filter(h => !h.done), done = (st?.holes || []).filter(h => h.done);
-    const auto = open.filter(h => FORGOT_CAUSE[h.cause]?.fix !== 'edit');
     let line;
     if (!total) line = forgotWho ? '이 사람이 나온 옛 장면이 아직 없어요.' : '아직 원문이 다 보이는 채팅이에요.';
     else if (!st) line = `옛 장면 ${total}곳 · 누를 때마다 ${FORGOT_SCENES}곳씩 이어서 봐요`;
@@ -1983,7 +2048,7 @@ function forgotHtml(store, settings) {
     let h = `<div class="memoria-au-box">
         <div class="memoria-au-prog-top"><span>${escapeHtml(line)}</span>${total ? `<span class="memoria-au-pill${open.length ? ' is-warn' : swept ? ' is-ok' : ''}">${pct}%</span>` : ''}</div>
         ${total ? `<div class="memoria-au-pbar"><i style="width:${pct}%"></i></div>` : ''}
-        <div class="memoria-au-toolbar">${who}<button type="button" class="memoria-au-btn is-primary"${settings.enabled && !busy && total ? '' : ' disabled'} id="memoria_fg_sweep" title="안 훑은 옛 장면 ${FORGOT_SCENES}곳을 서고만으로 기억하는지 봐요 · 호출 약 ${forgotCalls(FORGOT_SCENES)}번">찾기</button>${auto.length > 1 ? '<button type="button" class="memoria-au-btn is-ghost memoria-fg-all" title="고치기 말고는 한 번에 메워요">모두 메우기</button>' : ''}</div>
+        <div class="memoria-au-toolbar">${who}<button type="button" class="memoria-au-btn is-primary"${settings.enabled && !busy && total ? '' : ' disabled'} id="memoria_fg_sweep" title="안 훑은 옛 장면 ${FORGOT_SCENES}곳을 서고만으로 기억하는지 봐요 · 호출 약 ${forgotCalls(FORGOT_SCENES)}번">찾기</button>${open.length && !busy ? '<button type="button" class="memoria-au-btn is-ghost memoria-fg-all" title="원문과 변경 내용을 확인하고 골라요">한 번에 고치기</button>' : ''}</div>
     </div>`;
     const q = st?.quiz;
     if (q) {
@@ -2077,13 +2142,7 @@ function bindAuditPanel() {
         persistStore(); scheduleLocalSync(); renderMemoriesPanel(); updateInjection({ quiet: true });
         renderAuditPanel();
     });
-    $root.on('click', '.memoria-fg-all', async function () {
-        const list = (getStore().forgot?.holes || []).filter(h => !h.done && FORGOT_CAUSE[h.cause]?.fix !== 'edit');
-        for (const h of list) await mendForgotten(h);
-        persistStore(); scheduleLocalSync(); renderMemoriesPanel(); updateInjection({ quiet: true });
-        if (list.length) toastr.success(`${list.length}개를 메웠어요 — 다음에 찾기를 누르면 함께 확인해요`, 'Memoria');
-        renderAuditPanel();
-    });
+    $root.on('click', '.memoria-fg-all', reviewForgotten);
     $root.on('click', '.memoria-fg-skip', function () {
         const st = getStore().forgot, h = holeOf(this);
         if (!st || !h) return;
