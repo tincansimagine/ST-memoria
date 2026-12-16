@@ -3729,6 +3729,9 @@ function usageLine() {
     return `오늘 서고가 쓴 양 — 호출 ${t.calls}회 (${by}) · 읽은 양 약 ${koCount(t.in)}토큰 · 쓴 양 약 ${koCount(t.out)}토큰 (글자 수로 어림)`;
 }
 
+// 지금 보내고 있는 사서 호출의 지시문 — 원문 부족 알림이 이 호출을 본 채팅으로 잘못 보지 않게
+const auxPromptsInFlight = new Set();
+
 async function callAuxLLMRaw(systemPrompt, userPrompt, { maxTokens, task = 'record', profile = '' } = {}) {
     const settings = getSettings();
     const tokens = maxTokens || settings.responseTokens;
@@ -3782,12 +3785,15 @@ async function callAuxLLMRaw(systemPrompt, userPrompt, { maxTokens, task = 'reco
 
     // generateQuietPrompt는 Generate('quiet')를 거치며 전송 버튼을 잠가
     // 기록이 끝날 때까지 다음 채팅을 막는다. generateRaw는 잠금 없이 백그라운드로 돈다.
-    return await generateRaw({
-        prompt: [{ role: 'user', content: userPrompt }],
-        systemPrompt,
-        responseLength: tokens,
-        trimNames: false,
-    });
+    auxPromptsInFlight.add(systemPrompt);
+    try {
+        return await generateRaw({
+            prompt: [{ role: 'user', content: userPrompt }],
+            systemPrompt,
+            responseLength: tokens,
+            trimNames: false,
+        });
+    } finally { auxPromptsInFlight.delete(systemPrompt); }
 }
 
 /* ============================================================
@@ -16257,25 +16263,38 @@ async function openEchoFinder() {
  * 모델은 자기 최근 답변을 보고 같은 말을 또 쓴다 — 장부에서만 빼서는 그 고리가 끊기지 않는다.
  * 이어쓰기일 때 이어 쓰는 마지막 답변은 건드리지 않는다 (글이 끊긴다).
  */
-let lastStarveWarnAt = 0;
+let lastStarveWarnAt = 0, starveStreak = 0;
+// 원문 대조용 — 태그 · 꾸밈 기호 · 따옴표 · 띄어쓰기를 걷어 낸다. 정규식 스크립트나 프리셋이 서식을 바꿔도 같은 글로 본다
+function starveKey(t) { return String(t || '').replace(/<[^>]*>/g, '').replace(/[\s*_~`"'“”‘’「」『』《》()\[\]{}#>|\\-]+/g, '').toLowerCase(); }
+const promptText = (m) => typeof m?.content === 'string' ? m.content : Array.isArray(m?.content) ? m.content.map(p => p?.text || '').join('\n') : '';
+
+/**
+ * 최근 메시지 원문이 보낼 프롬프트에 들어 있나. 판단할 글이 없으면 null.
+ * 역할로만 보지 않는다 — 대화를 한 덩어리 user 메시지로 합치거나 매크로로 싣는 프리셋은 assistant 역할이 없어도 원문이 들어 있다.
+ * 메시지마다 앞 · 가운데 · 뒤 세 군데를 본다 — 정규식이 상태창 같은 한 부분만 바꿔도 다른 곳은 그대로 남는다.
+ */
+function chatVisibleIn(recent, sentChat) {
+    if (sentChat.some(m => m?.role === 'assistant')) return true;
+    const texts = recent.map(m => starveKey(m.mes)).filter(t => t.length >= 24);
+    if (!texts.length) return null;
+    const sent = starveKey(sentChat.map(promptText).join('\n'));
+    return texts.some(t => [0, Math.floor(t.length / 2) - 8, t.length - 16].some(at => sent.includes(t.slice(Math.max(0, at), Math.max(0, at) + 16))));
+}
 function warnIfChatStarved(data) {
     const settings = getSettings();
     if (!settings.enabled || data?.dryRun || !Array.isArray(data?.chat) || !(lastPacketTokens > 0)) return;
+    // 본 채팅의 답을 만들 때만 본다 — 사서 · 요약 같은 백그라운드 호출(이 확장이나 다른 확장의 것)도 같은 신호를 보내는데, 거기엔 원래 채팅 원문이 없다
+    if (!chatGenerating || !['', 'normal', 'continue', 'swipe', 'regenerate'].includes(lastGenerationType)) return;
+    if (data.chat.some(m => auxPromptsInFlight.has(promptText(m)))) return;
     if (Date.now() - lastStarveWarnAt < 10000) return;
-    const end = activeChatEnd();
-    const hasVisibleAssistant = chat.slice(0, end).some(m => m && !m.is_user && !m.is_system && String(m.mes || '').trim());
-    if (!hasVisibleAssistant) return;
-    // 역할로만 보지 않는다 — 대화를 한 덩어리 user 메시지로 합치거나 매크로로 싣는 프리셋은 assistant 역할이 없어도 원문이 들어 있다
-    const textOf = (m) => typeof m?.content === 'string' ? m.content : Array.isArray(m?.content) ? m.content.map(p => p?.text || '').join('\n') : '';
-    const sent = data.chat.map(textOf).join('\n');
-    const recent = chat.slice(0, end).filter(m => m && !m.is_system && String(m.mes || '').trim()).slice(-4)
-        .map(m => String(m.mes).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()).filter(t => t.length >= 12);
-    const seen = recent.some(t => { const mid = Math.max(0, Math.floor(t.length / 2) - 15); return sent.replace(/\s+/g, ' ').includes(t.slice(mid, mid + 30)); });
-    if (!seen && !data.chat.some(m => m?.role === 'assistant')) {
-        lastStarveWarnAt = Date.now();
-        logActivity('error', `컨텍스트 여유 부족으로 최근 채팅 원문이 프롬프트에서 빠졌어요 (장부 ${lastPacketTokens.toLocaleString()}토큰) — 실리태번 최대 응답 길이(Max Response)를 줄이거나 컨텍스트 크기 상향 · Memoria 토큰 예산 축소를 확인해 주세요`);
-        toastr.warning('컨텍스트 여유가 부족해 최근 채팅 원문이 프롬프트에서 통째로 빠졌어요! 실리태번 최대 응답 길이(Max Response)를 줄이거나, 컨텍스트 크기를 올리거나, Memoria 토큰 예산을 낮춰 주세요.', 'Memoria', { timeOut: 12000 });
-    }
+    const recent = chat.slice(0, activeChatEnd()).filter(m => m && !m.is_system && !isSideMessage(m) && String(m.mes || '').trim()).slice(-6);
+    const seen = chatVisibleIn(recent, data.chat);
+    if (seen !== false) { starveStreak = 0; return; }
+    // 한 번은 넘긴다 — 정말 컨텍스트가 모자라면 다음 답에도 그대로라 두 번 연달아일 때만 알린다
+    if (++starveStreak < 2) return;
+    lastStarveWarnAt = Date.now();
+    logActivity('error', `최근 채팅 원문이 프롬프트에 안 보여요 (장부 ${lastPacketTokens.toLocaleString()}토큰) — 실리태번 최대 응답 길이(Max Response)를 줄이거나 컨텍스트 크기 상향 · Memoria 토큰 예산 축소를 확인해 주세요`);
+    toastr.warning('최근 채팅 원문이 두 번 연달아 프롬프트에 안 보여요. 실리태번 최대 응답 길이(Max Response)를 줄이거나, 컨텍스트 크기를 올리거나, Memoria 토큰 예산을 낮춰 보세요.', 'Memoria', { timeOut: 12000 });
 }
 function hideBannedPhrases(data) {
     warnIfChatStarved(data);
