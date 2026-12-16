@@ -16050,6 +16050,12 @@ function contextLimits() {
     };
 }
 
+function fitEstimate(plan) {
+    const count = plan.values.keepTurns;
+    if (plan.level === 'short') return `최근 원문 ${count}개를 남기면 예상 사용량이 컨텍스트 한도를 넘을 수 있어요. 실제 전송량은 프리셋과 대화 길이에 따라 달라요.`;
+    return `최근 원문 ${count}개와 기억 예산 ${plan.values.tokenBudget.toLocaleString()}토큰을 권장해요. 실제 전송량은 달라질 수 있어요.`;
+}
+
 async function openFitDialog() {
     const ctx = getContext();
     const settings = getSettings();
@@ -16069,12 +16075,8 @@ async function openFitDialog() {
         if (!plan) {
             note = `<div class="memoria-fit__note is-short"><i aria-hidden="true"></i><span>${lengths.replies < 3 ? '답이 3개 이상 쌓이면 맞출 수 있어요.' : '컨텍스트 크기를 읽지 못했어요. 실리태번의 컨텍스트 설정을 확인해 주세요.'}</span></div>`;
         } else {
-            const text = {
-                ok: `최근 원문 ${plan.values.keepTurns}개와 기억 ${n(plan.values.tokenBudget)}토큰이 컨텍스트 안에 들어가요.`,
-                snug: `답이 길어서 원문은 최근 ${plan.values.keepTurns}개만 두고, 그 앞은 기억이 이어 줘요.`,
-                short: `컨텍스트가 모자라요. 최근 원문 ${plan.values.keepTurns}개도 다 들어가지 않아요. 컨텍스트를 늘리거나 최대 응답 길이를 줄여 주세요.`,
-            }[plan.level];
-            note = `<div class="memoria-fit__note is-${plan.level}"><i aria-hidden="true"></i><span>${text}</span></div>`;
+            const text = fitEstimate(plan);
+            note = `<div class="memoria-fit__note"><span>${text}</span></div>`;
             if (settings.embedApi?.mode === 'off' && (getStore()?.turnCounter || 0) > 500) {
                 note += '<div class="memoria-fit__note is-snug"><i aria-hidden="true"></i><span>대화가 길어요. 「의미 검색 임베딩」에서 실리태번 내장 임베딩(무료)을 켜면 옛 기억을 더 잘 찾아요.</span></div>';
             }
@@ -16082,14 +16084,14 @@ async function openFitDialog() {
         const rows = changes.length
             ? `<div class="memoria-fit__rows">${changes.map(c => `
                 <label class="memoria-fit__row"><input type="checkbox" data-key="${c.key}" checked><span class="memoria-fit__name">${FIT_LABELS[c.key]}</span><span class="memoria-fit__val"><s>${n(c.from)}</s><i class="fa-solid fa-arrow-right" aria-hidden="true"></i><b>${n(c.to)}</b></span></label>`).join('')}</div>`
-            : plan ? '<p class="memoria__hint">지금 설정이 이 채팅에 이미 맞아요.</p>' : '';
+            : plan ? '<p class="memoria__hint">지금 설정이 추천값과 같아요.</p>' : '';
         const scope = !changes.length ? ''
             : active ? `<p class="memoria__hint">지금 쓰는 세트 「${escapeHtml(active)}」에 적용돼요.</p>`
             : owner.key ? `<label class="memoria-fit__row memoria-fit__scope"><input type="checkbox" class="memoria-fit-owner"><span class="memoria-fit__name">${escapeHtml(owner.label)}에만 적용<small>이 채팅들을 열 때만 바뀌고, 다른 채팅은 지금 설정 그대로예요.</small></span></label>` : '';
         const undo = settings.fitUndo ? '<div class="menu_button memoria-fit-undo"><i class="fa-solid fa-rotate-left"></i><span>지난번으로 되돌리기</span></div>' : '';
         $dlg.html(`
             <h3>환경에 맞추기</h3>
-            <p class="memoria__hint">이 채팅의 글 길이와 컨텍스트 크기를 보고 기억 예산과 원문으로 둘 메시지 수를 골랐어요.</p>
+            <p class="memoria__hint">대화 길이와 컨텍스트 설정으로 계산한 예상치예요. 카드·프리셋·로어북에는 합쳐서 10,000토큰을 가정했어요.</p>
             ${basis ? `<div class="memoria-fit__basis">${basis}</div><small class="memoria-fit__unit">토큰 · 최근 메시지 40개 중앙값</small>` : ''}
             ${note}${rows}${scope}
             ${changes.length || undo ? `<div class="memoria__button-row">${changes.length ? '<div class="menu_button memoria-fit-apply"><i class="fa-solid fa-check"></i><span>적용</span></div>' : ''}${undo}</div>` : ''}
@@ -16258,14 +16260,10 @@ async function openEchoFinder() {
     updateInjection({ quiet: true });
 }
 
-/**
- * AI에게 보내는 최근 대화에서도 금지 표현을 뺀다 (저장된 채팅은 그대로).
- * 모델은 자기 최근 답변을 보고 같은 말을 또 쓴다 — 장부에서만 빼서는 그 고리가 끊기지 않는다.
- * 이어쓰기일 때 이어 쓰는 마지막 답변은 건드리지 않는다 (글이 끊긴다).
- */
-let lastStarveWarnAt = 0, starveStreak = 0;
+// 문자열 비교만으로 컨텍스트 초과 여부를 알 수 없다. 열린 채팅당 한 번만 일지에 남긴다.
+let notedUnmatchedChat = false;
 // 원문 대조용 — 태그 · 꾸밈 기호 · 따옴표 · 띄어쓰기를 걷어 낸다. 정규식 스크립트나 프리셋이 서식을 바꿔도 같은 글로 본다
-function starveKey(t) { return String(t || '').replace(/<[^>]*>/g, '').replace(/[\s*_~`"'“”‘’「」『』《》()\[\]{}#>|\\-]+/g, '').toLowerCase(); }
+function starveKey(t) { return String(t || '').normalize('NFKC').replace(/<[^>]*>/g, '').replace(/[\s\p{P}\p{S}]+/gu, '').toLowerCase(); }
 const promptText = (m) => typeof m?.content === 'string' ? m.content : Array.isArray(m?.content) ? m.content.map(p => p?.text || '').join('\n') : '';
 
 /**
@@ -16274,30 +16272,37 @@ const promptText = (m) => typeof m?.content === 'string' ? m.content : Array.isA
  * 메시지마다 앞 · 가운데 · 뒤 세 군데를 본다 — 정규식이 상태창 같은 한 부분만 바꿔도 다른 곳은 그대로 남는다.
  */
 function chatVisibleIn(recent, sentChat) {
-    if (sentChat.some(m => m?.role === 'assistant')) return true;
     const texts = recent.map(m => starveKey(m.mes)).filter(t => t.length >= 24);
     if (!texts.length) return null;
     const sent = starveKey(sentChat.map(promptText).join('\n'));
     return texts.some(t => [0, Math.floor(t.length / 2) - 8, t.length - 16].some(at => sent.includes(t.slice(Math.max(0, at), Math.max(0, at) + 16))));
 }
-function warnIfChatStarved(data) {
-    const settings = getSettings();
-    if (!settings.enabled || data?.dryRun || !Array.isArray(data?.chat) || !(lastPacketTokens > 0)) return;
-    // 본 채팅의 답을 만들 때만 본다 — 사서 · 요약 같은 백그라운드 호출(이 확장이나 다른 확장의 것)도 같은 신호를 보내는데, 거기엔 원래 채팅 원문이 없다
-    if (!chatGenerating || !['', 'normal', 'continue', 'swipe', 'regenerate'].includes(lastGenerationType)) return;
+function noteChatCoverage(data) {
+    if (notedUnmatchedChat || !chatGenerating || !getSettings().enabled || data?.dryRun || !Array.isArray(data?.chat)) return;
+    if (!['', 'normal', 'continue', 'swipe', 'regenerate'].includes(lastGenerationType)) return;
     if (data.chat.some(m => auxPromptsInFlight.has(promptText(m)))) return;
-    if (Date.now() - lastStarveWarnAt < 10000) return;
-    const recent = chat.slice(0, activeChatEnd()).filter(m => m && !m.is_system && !isSideMessage(m) && String(m.mes || '').trim()).slice(-6);
-    const seen = chatVisibleIn(recent, data.chat);
-    if (seen !== false) { starveStreak = 0; return; }
-    // 한 번은 넘긴다 — 정말 컨텍스트가 모자라면 다음 답에도 그대로라 두 번 연달아일 때만 알린다
-    if (++starveStreak < 2) return;
-    lastStarveWarnAt = Date.now();
-    logActivity('error', `최근 채팅 원문이 프롬프트에 안 보여요 (장부 ${lastPacketTokens.toLocaleString()}토큰) — 실리태번 최대 응답 길이(Max Response)를 줄이거나 컨텍스트 크기 상향 · Memoria 토큰 예산 축소를 확인해 주세요`);
-    toastr.warning('최근 채팅 원문이 두 번 연달아 프롬프트에 안 보여요. 실리태번 최대 응답 길이(Max Response)를 줄이거나, 컨텍스트 크기를 올리거나, Memoria 토큰 예산을 낮춰 보세요.', 'Memoria', { timeOut: 12000 });
+    // 장부가 붙은 요청만 검사하고 장부 속 인용은 원문에서 제외한다.
+    const sent = data.chat.map(promptText).join('\n');
+    if (!sent.includes(PACKET_HEADER) && !sent.includes(NOW_HEADER)) return;
+    const body = sent.replace(/<memoria_(ledger|now)>[\s\S]*?<\/memoria_\1>/g, '');
+    const recent = [];
+    for (let i = activeChatEnd() - 1; i >= 0 && recent.length < 6; i--) {
+        const m = chat[i];
+        if (m && !m.is_system && !isSideMessage(m) && String(m.mes || '').trim()) recent.push(m);
+    }
+    if (chatVisibleIn(recent, [{ content: body }]) !== false) return;
+    notedUnmatchedChat = true;
+    logActivity('info', '전송 문구에서 최근 원문을 확인하지 못했어요. 번역이나 서식 변경으로도 생길 수 있어요.');
+    return true;
 }
+
+/**
+ * AI에게 보내는 최근 대화에서도 금지 표현을 뺀다 (저장된 채팅은 그대로).
+ * 모델은 자기 최근 답변을 보고 같은 말을 또 쓴다 — 장부에서만 빼서는 그 고리가 끊기지 않는다.
+ * 이어쓰기일 때 이어 쓰는 마지막 답변은 건드리지 않는다 (글이 끊긴다).
+ */
 function hideBannedPhrases(data) {
-    warnIfChatStarved(data);
+    noteChatCoverage(data);
     const settings = getSettings();
     if (!settings.enabled || !settings.banInChat || data?.dryRun || !Array.isArray(data?.chat)) return;
     const banned = bannedPhrases();
@@ -19566,6 +19571,7 @@ function bindEvents() {
             }
         } catch { /* 다음에 연다 */ }
         setChatGenerating(false);
+        notedUnmatchedChat = false;
         for (const t of updateTimers.values()) clearTimeout(t);
         updateTimers.clear();
         stableFreeze = null;
