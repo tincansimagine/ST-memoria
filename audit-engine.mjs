@@ -306,7 +306,11 @@ export function repairBad(before, after, weak = false) {
     const b = String(before || '').trim(), a = String(after || '').trim();
     if (!a) return 'empty';
     if (seemsRefusal(a) && !/(?:^|\n)\s*(?:WHEN|PLOT|SHIFTS|OPEN)\s*[:：]/i.test(a)) return 'refused';
-    if (weak) return a.length >= Math.max(80, b.length) ? '' : 'shrunk';
+    // 잘리거나 짧았던 요약: 고친 글이 맺는 줄까지 다 갖췄으면 조금 짧아도 받는다 (잘린 글은 상한을 꽉 채운 채 끝이 없다)
+    if (weak) {
+        const whole = /(?:^|\n)\s*(?:SHIFTS|OPEN)\s*[:：]/i.test(a) && !/(?:^|\n)\s*(?:SHIFTS|OPEN)\s*[:：]/i.test(b);
+        return a.length >= Math.max(80, b.length * (whole ? 0.6 : 0.85)) ? '' : 'shrunk';
+    }
     if (a.length < b.length * 0.7) return 'shrunk';
     const was = parseRecord(b), now = parseRecord(a);
     if (was.structured && (!now.structured || (was.when && !now.when) || (was.beats.length && now.beats.length < Math.ceil(was.beats.length * 0.7)) || (was.shifts.length >= 2 && !now.shifts.length))) return 'fields';

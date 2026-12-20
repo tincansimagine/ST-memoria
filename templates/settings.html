@@ -2,7 +2,7 @@
     <!-- Memoria — Copyright (c) 2026 tincansimagine. All rights reserved. 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고. -->
     <div class="inline-drawer">
         <div class="inline-drawer-toggle inline-drawer-header">
-            <b class="memoria__brand"><span class="memoria__moon" aria-hidden="true"></span><span class="memoria__brand-text"><small>MEMORIA</small><span>장기기억 서고</span></span><span class="memoria__stars" aria-hidden="true">✦ ✧</span><span class="memoria__version" title="© 2026 tincansimagine · All rights reserved · 수정 · 재배포 금지">v2.31.122</span></b>
+            <b class="memoria__brand"><span class="memoria__moon" aria-hidden="true"></span><span class="memoria__brand-text"><small>MEMORIA</small><span>장기기억 서고</span></span><span class="memoria__stars" aria-hidden="true">✦ ✧</span><span class="memoria__version" title="© 2026 tincansimagine · All rights reserved · 수정 · 재배포 금지">v2.31.123</span></b>
             <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content">
@@ -746,6 +746,16 @@
                         <div class="memoria__field">
                             <label for="memoria_reasoning_headroom" title="추론 모델은 '생각'에 쓴 토큰도 출력 상한을 함께 먹습니다. 이 값만큼 여유를 얹어 응답이 잘리지 않게 합니다.">사고 토큰 여유분</label>
                             <input type="number" id="memoria_reasoning_headroom" min="0" max="32768" step="1000">
+                        </div>
+                        <div class="memoria__field">
+                            <label for="memoria_aux_timeout" title="사서 답이 이 시간 안에 안 오면 그만 기다려요. 기록은 실패로 남아 다음에 다시 적고, 요약은 턴 기록을 이어 붙여 두었다가 다시 만들 수 있어요">응답 기다리기 상한</label>
+                            <select id="memoria_aux_timeout">
+                                <option value="0">끝까지 기다림</option>
+                                <option value="180">3분</option>
+                                <option value="300">5분</option>
+                                <option value="600">10분 (기본)</option>
+                                <option value="1200">20분</option>
+                            </select>
                         </div>
                     </div>
                     <p class="memoria__hint" data-dev-only="1">Gemini Thinking·GPT o 시리즈처럼 <b>생각하는 모델</b>을 사서로 쓰면, 사고에 쓴 토큰이 출력 상한을 함께 먹어 응답이 중간에 잘립니다(<code>finishReason: MAX_TOKENS</code>). 서고 정리·요약이 "모델 응답 오류"로 실패한다면 이 값을 12000~16000으로 올려 보세요. 상한일 뿐이라 실제로 쓴 만큼만 과금됩니다. 생각하지 않는 모델을 쓴다면 0으로 둬도 됩니다. (기본 8000)</p>
