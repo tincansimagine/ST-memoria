@@ -3061,3 +3061,6 @@ body[data-memoria-paper="dark"] :is(#memoria_settings, .memoria-pop) :is(.memori
 #memoria_album .mm-frame { background:radial-gradient(circle at 90% 19%,#ffe4be 0 10px,transparent 11px),linear-gradient(150deg,#252444,#764864); color:#fffbef; border-radius:14px; margin:10px auto; padding:22px; touch-action:pan-y pinch-zoom; }
 #memoria_album .mm-frame small { display:block; color:#ffe4be; width:83%; }
 #memoria_album .mm-frame p { font:1.08em/1.85 serif; white-space:pre-wrap; margin:24px 0; }
+#memoria_today { border-left:3px solid #b896d2; padding:8px 14px; margin:8px 0; background:#9667ad14; border-radius:4px 12px 12px 4px; }
+#memoria_today summary { cursor:pointer; }
+#memoria_today div { font:1.08em/1.75 serif; overflow-wrap:anywhere; padding:10px 0; }

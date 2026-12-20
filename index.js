@@ -15066,6 +15066,7 @@ function refreshStatusCounts(store = getStore(), chatOpen = Boolean(getCurrentCh
 }
 
 function refreshPacketPreview() {
+    refreshToday();
     refreshSimpleBudget();
     renderRecallDiagnostics();
     const el = $('#memoria_packet_preview');
@@ -15785,11 +15786,16 @@ function renderBondMap() {
 const albumState = new WeakMap();
 const albumViews = { paths: '이야기 갈림길', things: '물건 진열장', calls: '부르는 말', eyes: '인물의 시야', photo: '장면 현상실' };
 
+const albumProse = new WeakMap();
 function albumSource(t) {
     const msg = chat[t?.mesId];
-    if (!msg || !t.mesHash || mesHashOf(msg) !== t.mesHash || isSideMessage(msg)
-        || (msg.is_system && !msg.extra?.memoria_hidden)) return '';
-    return visibleProse(msg.mes || '');
+    if (!msg || !t.mesHash || isSideMessage(msg) || (msg.is_system && !msg.extra?.memoria_hidden)) return '';
+    const hit = albumProse.get(msg);
+    if (hit && hit.raw === msg.mes && hit.hash === t.mesHash) return hit.text;
+    const text = visibleProse(msg.mes || '');
+    if ((getStringHash(text) >>> 0) !== t.mesHash) return '';
+    albumProse.set(msg,{raw:msg.mes,hash:t.mesHash,text});
+    return text;
 }
 
 function albumPhotos(s) {
@@ -15798,6 +15804,26 @@ function albumPhotos(s) {
         && !(m.tags || []).includes('episode_raw') && !(m.unaware?.length || m.owner)
         && !(s.recallMute || []).some(w => w && (m.summary + m.excerpt).toLowerCase().includes(w.toLowerCase())))
         .sort((a,b) => b.turnIndex - a.turnIndex);
+}
+
+function todayPhoto(s, date = new Date()) {
+    const photos = albumPhotos(s);
+    if (!photos.length) return null;
+    const day = Math.floor(Date.UTC(date.getFullYear(),date.getMonth(),date.getDate()) / 86400000);
+    const turns = new Map(s.turns.filter(t=>!t.failed).map(t=>[t.turnIndex,t]));
+    for (let i=0; i<photos.length; i++) {
+        const m = photos[(day+i)%photos.length];
+        const t = turns.get(m.turnIndex);
+        if (t && t.mesId === m.mesId && albumSource(t).includes(m.excerpt)) return m;
+    }
+    return null;
+}
+
+function refreshToday() {
+    const box = $('#memoria_today');
+    if (!box.length || !box.prop('open')) return;
+    const m = getCurrentChatId() && todayPhoto(getStore());
+    box.find('div').html(m ? escapeHtml(m.excerpt)+'　'+auditJump(m.mesId) : '원문이 확인된 공개 사건이 생기면 여기에 담겨요.');
 }
 
 function albumRows(s, state) {
@@ -15902,7 +15928,7 @@ function albumPrint(row) {
     toastr.warning('한 장에 담기엔 원문이 길어요.', 'Memoria');
 }
 
-function showAlbum(action = '', value = '') {
+function showAlbum(action = '') {
     const s = getStore();
     const state = albumState.get(s) || { view: 'photo', n: 0 };
     albumState.set(s,state);
@@ -15935,6 +15961,7 @@ function showAlbum(action = '', value = '') {
 }
 
 function bindAlbum(root) {
+    root.find('#memoria_today').on('toggle',refreshToday);
     root.find('#memoria_album').on('toggle',function(){ if (this.open) showAlbum(); });
     root.on('click','[data-album]',function(){ showAlbum(this.dataset.album); });
     let start;

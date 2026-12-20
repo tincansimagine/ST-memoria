@@ -111,3 +111,16 @@ test('지윤이 있어도 지도는 단서로 남고 외자 이름은 조사까�
     s.memories=['공항에서 지도를 누군가에게 선물했다.','공항에서 수첩을 건넸다.','식당에서 지도를 펼쳤다.'].map((summary,i)=>memory('x'+i,{summary,turnIndex:i+1,entities:['서윤']}));
     assert.ok((await a.retrieveMemories('공항에서 지도를 남에게 준 날로 회귀했다.',[])).trace.has('x0'));
 });
+
+test('오늘의 한 장은 같은 날 같은 공개 원문을 보여주며 원문 변경 시 제외',async t=>{
+    const {a,s}=await run(t,['todayPhoto','mesHashOf']);
+    a.context.chat.splice(0,Infinity,{mes:'눈이 왔다.'},{mes:'해가 떴다.'});
+    s.memories=a.context.chat.map((m,i)=>{
+        s.turns[i].mesHash=a.mesHashOf(m);
+        return memory('m'+i,{turnIndex:i+1,mesId:i,excerpt:m.mes,summary:m.mes});
+    });
+    const shot=a.todayPhoto(s);
+    assert.equal(shot,a.todayPhoto(s));
+    a.context.chat[shot.mesId].mes='수정';
+    assert.notEqual(shot,a.todayPhoto(s));
+});
