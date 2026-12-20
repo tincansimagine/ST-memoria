@@ -15770,7 +15770,7 @@ function renderBondMap() {
 }
 
 const albumState = new WeakMap();
-const albumViews = { things: '물건 진열장', calls: '부르는 말', eyes: '인물의 시야', photo: '장면 현상실' };
+const albumViews = { paths: '이야기 갈림길', things: '물건 진열장', calls: '부르는 말', eyes: '인물의 시야', photo: '장면 현상실' };
 
 function albumSource(t) {
     const msg = chat[t?.mesId];
@@ -15831,6 +15831,17 @@ function albumRows(s, state) {
                 back:moves.map(x=>['t'+(x.turn ?? '?'),x.holder,x.status,x.meaning].filter(Boolean).join(' · ')).join('\n↓\n'),
                 mes:albumSource(t) ? t.mesId : null};
         });
+    }
+    if (state.view === 'paths') {
+        const ordered = [...turns.values()].sort((a,b)=>a.turnIndex-b.turnIndex);
+        for (const [i,t] of ordered.entries()) {
+            if (!t.rewind) continue;
+            const prev = ordered[i-1];
+            rows.push({head:'↶　회귀 · t'+t.turnIndex,line:'돌아간 뒤\n'+(t.summary || '미기록'),
+                back:prev ? '회귀 전 · t'+prev.turnIndex+'\n'+(prev.summary || '미기록') : '',
+                mes:albumSource(t) ? t.mesId : null});
+        }
+        return rows.reverse();
     }
     const photos = albumPhotos(s).filter(m => !state.stars || m.albumStar);
     for (const m of photos) {

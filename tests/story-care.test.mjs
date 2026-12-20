@@ -94,3 +94,11 @@ test('물건의 이전 소지자와 지금 소지자 순서를 보존',async t=>
     s.items=[{name:'반지',holder:'민',valueTurn:3,hist:[{turn:1,holder:'린'}]}];
     assert.match(a.albumRows(s,{view:'things'})[0].back,/린.*민/s);
 });
+
+test('갈림길은 회귀 직전과 회귀 뒤를 다른 면에 담는다',async t=>{
+    const {a,s}=await run(t,['albumRows']);
+    Object.assign(s.turns[3],{rewind:true,summary:'되돌아왔다.'});
+    const [r]=a.albumRows(s,{view:'paths'});
+    assert.match(r.line,/되돌아/);
+    assert.doesNotMatch(r.back,/되돌아/);
+});
