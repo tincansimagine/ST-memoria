@@ -139,3 +139,10 @@ test('장문 끝에서 다시 묻는 사건은 앞 지문에만 반복된 소품
     const p=await a.buildPacketWithinBudget(input);
     assert.equal(p.diagnostics.rows.find(r=>r.included)?.id,'x0');
 });
+
+test('다음 장과 낱말이 전혀 겹치지 않아도 한 번뿐인 사건은 참고문에 남긴다',async t=>{
+    const {a,s}=await run(t,['previousSummariesForContext']);
+    const text='PLOT:\n- 새벽\n- 창틀에 열쇠를 숨겼다.\n- '+'산책을 했다. '.repeat(80)+'\n- 귀가\nOPEN: 미정';
+    s.chunkSummaries=[{fromTurn:1,toTurn:3,text},{fromTurn:4,toTurn:7,text:text.replace('창틀에 열쇠를 숨겼다.','새 신발을 샀다.')}];
+    assert.match(a.previousSummariesForContext(s,8,'밤에 돌아왔다.'),/열쇠/);
+});

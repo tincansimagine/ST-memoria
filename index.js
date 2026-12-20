@@ -7269,7 +7269,7 @@ function queueCommit(mesId, opts) {
 
 /** 일관성 유지를 위해 참조할 이전 요약들 (설정: 0 = 안 함, -1 = 전체, N = 최근 N개) */
 // 요약을 쓸 때의 참고 사본만 줄인다. 원본·직전 장·다른 언어·회귀·이어받기는 보존한다.
-function chapterReference(text, current) {
+function chapterReference(text, current, repeated) {
     if (!current || text.length < 500 || mainScript(current) !== mainScript(text)
         || !/^PLOT:\s*$/m.test(text) || !/^(SHIFTS|OPEN):/m.test(text)
         || /회귀|시간선|rewind|timeline|回帰|回溯/i.test(text + current)) return text;
@@ -7282,7 +7282,8 @@ function chapterReference(text, current) {
         if (/^[A-Z]+:/.test(line)) plot = line.startsWith('PLOT:');
         if (!plot || !/^-\s/.test(line) || i===rows[0] || i===rows.at(-1)) return true;
         if (/[★“「"0-9]|처음|약속|비밀|단서|발각|고백|거절|죽음|사망|오해|금지|지 않|못했|first|never|secret|promise|death|初め|秘密|约定/i.test(line)) return true;
-        return [...contentWords(line)].some(w => w.length>=2 && words.has(w));
+        // 처음 등장하는 사건은 남긴다. 같은 시간선의 뒤쪽 참고문에 그대로 실리는 줄만 접는다.
+        return !repeated.has(line.trim()) || [...contentWords(line)].some(w => w.length>=2 && words.has(w));
     }).join('\n');
 }
 
@@ -7298,7 +7299,23 @@ function previousSummariesForContext(store, beforeTurn = Infinity, current = '')
     if (beforeTurn !== Infinity) all.sort((a, b) => (a.carried ? 0 : 1) - (b.carried ? 0 : 1) || a.fromTurn - b.fromTurn);
     const picked = count < 0 ? all : all.slice(-count);
     if (!picked.length) return '';
-    return `Previous summaries (for continuity of names, time, place, relationships — do not restate their events):\n${picked.map((s,i) => `[${s.tag}${!s.carried && s.toTurn < timelineStart(store, beforeTurn + 1) ? ' · prior timeline' : ''}] ${count < 0 || i === picked.length-1 || s.carried || s.manual || s.edited ? s.text : chapterReference(s.text, current)}`).join('\n')}\n`;
+    const cut = timelineStart(store, beforeTurn + 1);
+    const repeated = new Set();
+    const references = picked.map((s,i) => {
+        const prior = !s.carried && s.toTurn < cut;
+        const full = count < 0 || i === picked.length-1 || s.carried || s.manual || s.edited
+            || prior || (cut && s.fromTurn < cut);
+        return { s, prior, full };
+    });
+    const blocks = [];
+    for (const {s,prior,full} of references.reverse()) {
+        const text = full ? s.text : chapterReference(s.text, current, repeated);
+        blocks.unshift(`[${s.tag}${prior ? ' · prior timeline' : ''}] ${text}`);
+        if (current && !prior && !s.carried && !s.manual && !s.edited) {
+            for (const line of String(text).split('\n')) if (/^-\s/.test(line)) repeated.add(line.trim());
+        }
+    }
+    return `Previous summaries (for continuity of names, time, place, relationships — do not restate their events):\n${blocks.join('\n')}\n`;
 }
 
 /** 기록이 있는 턴 번호 — 요약 둘이 이어져 있는지 볼 때 쓴다 */
@@ -7429,7 +7446,8 @@ function chapterPlan(store, from, to, digests, template) {
     }
     const count = Math.max(6, key.length + Math.ceil((turns.length-key.length)/3));
     const prompt = template === DEFAULT_CHUNK_PROMPT
-        ? template.replace('3-6 bullets', 'Up to ' + count + ' bullets (use fewer for routine exchanges)')
+        ? template.replace('the tags themselves, and any turn numbers, must never appear in your output.', 'keep turn numbers out of prose. Only the requested filing suffix may contain a turn number.')
+            .replace('3-6 bullets', 'Up to ' + count + ' bullets (use fewer for routine exchanges)')
             .replace('Dry, clear declarative sentences.', 'Keep a revealing gesture, exact address or brief line where it explains a decision or change. Do not infer motives from it. Summarize repeated actions once. Never invent prior familiarity or a first meeting.')
         : template;
     return { prompt, key, cap: Math.max(2000, Math.min(4000, count*310)),
@@ -7465,7 +7483,7 @@ async function writeChapter(store, fromTurn, toTurn, parts, refBlock, pinned, ch
         const reply = { ...splitClosedLine(parsed.text), decisions: parsed.decisions };
         const sources = new Map();
         const clean = reply.text.split('\n').map(line => {
-            const body = line.replace(/\s*\{src:\s*\d+\}/gi, '').trimEnd();
+            const body = checkSources ? line.replace(/\s*\{src:\s*\d+\}/gi, '').trimEnd() : line;
             const tag = line.match(/\{src:\s*(\d+)\}\s*$/i);
             if (tag && /^\s*[-•*]\s+.{5}/u.test(body)) sources.set(Number(tag[1]), body.trim());
             return body;
