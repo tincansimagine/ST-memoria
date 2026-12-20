@@ -82,3 +82,9 @@ test('시야에서 모르는 내용과 추측은 본문을 감춘다',async t=>{
     assert.match(owner.line,/비밀/);
     assert.ok(others.length===2 && others.every(r=>!r.line.includes('비밀')));
 });
+
+test('부르는 말은 방향별로 같은 호칭을 한 번만 표시',async t=>{
+    const {a,s}=await run(t,['albumRows']);
+    s.bonds=[{from:'린',to:'민',log:['선배','선배','민아'].map(calls=>({calls}))}];
+    assert.deepEqual(a.albumRows(s,{view:'calls'}).map(r=>r.line),['선배','선배  →  민아']);
+});

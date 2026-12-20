@@ -15770,7 +15770,7 @@ function renderBondMap() {
 }
 
 const albumState = new WeakMap();
-const albumViews = { eyes: '인물의 시야', photo: '장면 현상실' };
+const albumViews = { calls: '부르는 말', eyes: '인물의 시야', photo: '장면 현상실' };
 
 function albumSource(t) {
     const msg = chat[t?.mesId];
@@ -15805,6 +15805,21 @@ function albumRows(s, state) {
             }
             rows.push({head:name+'의 시야',line:'알고 있음 '+known.length+'　모름 '+dark+'　미확인·짐작 '+unclear.length
                 +'\n\n'+(known.slice(-4).reverse().join('\n\n') || '확인된 내용이 없어요.')});
+        }
+        return rows;
+    }
+    if (state.view === 'calls') {
+        for (const b of s.bonds.filter(b=>!b.disabled)) {
+            let last = '';
+            for (const step of b.log || []) {
+                if (!step.calls || step.calls === last || step.backstory) continue;
+                const t = turns.get(step.turn);
+                const line = albumSource(t).split(/\r?\n/).find(l=>l.includes(step.calls));
+                rows.push({head:b.from+' → '+b.to, line:[last,step.calls].filter(Boolean).join('  →  '),
+                    back:line ? '원문에서 찾은 줄\n'+line : '관계 기록 · '+(step.basis || step.stage || '원문 미확인'),
+                    mes:line ? t.mesId : null});
+                last = step.calls;
+            }
         }
         return rows;
     }
