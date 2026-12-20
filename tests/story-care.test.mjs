@@ -22,13 +22,16 @@ test('회귀를 한 묶음에 넣지 않고 접을 때도 경계를 지킨다',a
     assert.match(prompts.at(-1),/Time rewinds/);
 });
 
-test('참고 사본만 줄이고 직전 장·관련 단서·별표·미해결과 원본은 보존',async t=>{
+test('참고 사본만 줄이고 직전 장·관련 단서·무게 있는 사건·미해결과 원본은 보존',async t=>{
     const {a,s}=await run(t,['previousSummariesForContext']);
-    const text='WHEN: 밤\nPLOT:\n- 첫 장면\n- '+ '평범한 식사였다. '.repeat(70)+'\n- 나침반을 발견했다\n- ★ 사과했다\n- 마지막 장면\nSHIFTS: 변화\nOPEN: 행방';
+    const text='WHEN: 밤\nPLOT:\n- 첫 장면\n- '+ '평범한 식사였다. '.repeat(70)+'\n- 나침반을 발견했다\n- ★ 사과했다\n- 시장을 걸었다\nSHIFTS: 변화\nOPEN: 행방';
     s.chunkSummaries=[1,4].map(fromTurn=>({fromTurn,toTurn:fromTurn+2,text}));
-    const reduced=a.previousSummariesForContext(s,8,'나침반을 열었다.');
+    const reduced=a.previousSummariesForContext(s,8,'나침반을 열어 다시 발견했다.');
+    // 앞 요약은 평범한 줄을 접고, 직전 요약은 전문
     assert.equal(reduced.split('평범한').length,71);
-    for(const word of ['나침반','★','행방']) assert.equal(reduced.split(word).length,3);
+    for(const word of ['나침반','★','행방','변화','첫 장면']) assert.equal(reduced.split(word).length,3);
+    assert.equal(reduced.split('시장을').length,2);
+    assert.match(reduced,/routine bullets omitted/);
     assert.equal(s.chunkSummaries[0].text,text);
     assert.equal(a.previousSummariesForContext(s,8,'회귀했다'),a.previousSummariesForContext(s,8));
 });
@@ -140,11 +143,16 @@ test('장문 끝에서 다시 묻는 사건은 앞 지문에만 반복된 소품
     assert.equal(p.diagnostics.rows.find(r=>r.included)?.id,'x0');
 });
 
-test('다음 장과 낱말이 전혀 겹치지 않아도 한 번뿐인 사건은 참고문에 남긴다',async t=>{
+test('서로 다른 요약 셋에서도 참고량이 실제로 줄고 약속·남은 변화는 남는다',async t=>{
     const {a,s}=await run(t,['previousSummariesForContext']);
-    const text='PLOT:\n- 새벽\n- 창틀에 열쇠를 숨겼다.\n- '+'산책을 했다. '.repeat(80)+'\n- 귀가\nOPEN: 미정';
-    s.chunkSummaries=[{fromTurn:1,toTurn:3,text},{fromTurn:4,toTurn:7,text:text.replace('창틀에 열쇠를 숨겼다.','새 신발을 샀다.')}];
-    assert.match(a.previousSummariesForContext(s,8,'밤에 돌아왔다.'),/열쇠/);
+    const chapter=(n,extra)=>'WHEN: '+n+'일째\nPLOT:\n'+['아침에 '+n+'번째 골목을 지나 빵집에 들렀다.','점심엔 '+n+'층 창가에서 국수를 먹었다.','오후에 '+n+'번 버스를 타고 도서관에 갔다.','저녁에 '+n+'호실 앞에서 우산을 털었다.',extra].map(x=>'- '+x+' 그 뒤로 한참 동안 별일 없이 시간이 흘렀고, 하늘은 내내 흐렸으며 바람이 조금 불었고, 거리에는 사람이 드문드문 지나갔으며 가게들은 하나둘 불을 켰다.').join('\n')+'\nSHIFTS: '+n+'일째 변화\nOPEN: '+n+'일째 남은 일';
+    s.chunkSummaries=[1,4,7].map((fromTurn,i)=>({fromTurn,toTurn:fromTurn+2,text:chapter(i+1,i===0?'창틀에 열쇠를 숨기기로 약속했다.':'라디오를 고쳤다.')}));
+    const full=s.chunkSummaries.map(c=>c.text).join('').length;
+    const reduced=a.previousSummariesForContext(s,10,'밤에 돌아와 차를 끓였다.');
+    assert.ok(reduced.length < full*0.75, reduced.length+' / '+full);
+    assert.match(reduced,/열쇠를 숨기기로 약속/);
+    for(const n of [1,2,3]) assert.match(reduced,new RegExp(n+'일째 변화'));
+    assert.equal(reduced.split('3번 버스').length,2);
 });
 
 test('시점 뒤에 드문 행동이 이어진 기억은 주변 장면보다 먼저 장부에 실린다',async t=>{
@@ -195,4 +203,17 @@ test('현상실의 별표 상태와 원문 바로가기는 키보드와 화면 �
     assert.match(a.albumJump(0),/data-mes="0"/);
     assert.equal(a.albumJump(-1),'');
     assert.equal(a.albumJump(null),'');
+});
+
+test('시야는 그 사람을 직접 짚은 기록만 세고 상관없는 비밀은 세지 않는다',async t=>{
+    const {a,s}=await run(t,['albumRows']);
+    const note=(id,summary,extra)=>({id,summary,kind:'secret',visibility:'private',turnIndex:1,...extra});
+    s.memories.push(note('a','미나가 반지를 숨겼다',{owner:'미나',unaware:['준']}),note('b','준의 형이 돌아왔다',{knowers:['준']}),
+        note('c','서윤의 일기장',{owner:'서윤',guessers:['미나']}),note('d','다른 비밀',{owner:'하람'}),note('e','또 다른 비밀',{owner:'하람'}));
+    const rows=a.albumRows(s,{view:'eyes'});
+    const of=n=>rows.find(r=>r.head===n+'의 시야');
+    assert.match(of('준').line,/^알고 있음 1　모름 1\n/);
+    assert.match(of('준').back,/미나가 반지를 숨겼다/);
+    assert.match(of('미나').line,/^알고 있음 1　모름 0　짐작 1\n/);
+    assert.doesNotMatch(rows.map(r=>r.line).join(''),/미확인/);
 });

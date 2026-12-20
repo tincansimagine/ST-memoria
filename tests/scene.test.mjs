@@ -63,3 +63,32 @@ test('기록 실패로 빠진 턴이 다시 기록되면 그 구간만 다시 �
     assert.doesNotMatch(seen.at(-1), /깨진 기록/);
     assert.deepEqual(store.chunkSummaries.find(x => x.fromTurn === 9).missing, [12]);
 });
+
+test('회귀 앞뒤가 섞인 옛 요약을 찾아 경계대로 다시 만들고, 실패하면 원래 요약을 둔다', async t => {
+    const a = await runtime({ extra: ['rewindMixed', 'resplitAtRewind', 'summaryIssues'] });
+    t.after(() => rmSync(a.dir, { recursive: true, force: true }));
+    const store = a.getStore(), chat = a.context.chat;
+    Object.assign(a.getSettings(), { chunkTurns: 8, summaryLanguage: 'auto' });
+    for (let i = 1; i <= 10; i++) {
+        chat.push({ mes: '파도가 쳤다.' });
+        store.turns.push({ turnIndex: ++store.turnCounter, mesId: i - 1, summary: `턴${i} 기록`, ...(i === 6 ? { rewind: true } : {}) });
+    }
+    const old = { id: 'old', fromTurn: 1, toTurn: 10, text: '회귀 전후가 섞인 요약' };
+    store.chunkSummaries.push(old);
+    store.summaryCursor = 10;
+    const found = a.rewindMixed(store);
+    assert.deepEqual(found.map(x => [x.sum, x.turn, x.fix]), [['old', 6, 'resplit']]);
+    assert.ok(a.summaryIssues(store).list.some(i => i.type === 'rewind'));
+    // 모델이 답하지 않으면 원래 요약을 되돌린다
+    a.llm = () => '';
+    assert.equal(await a.resplitAtRewind(store, 'old'), 0);
+    assert.deepEqual(store.chunkSummaries.map(x => x.id), ['old']);
+    a.llm = () => 'PLOT:\n- 유진은 등대지기에게 편지를 맡기고 마지막 배를 기다렸다.\nCLOSED: none';
+    assert.equal(await a.resplitAtRewind(store, 'old'), 2);
+    assert.deepEqual(store.chunkSummaries.map(x => [x.fromTurn, x.toTurn]), [[1, 5], [6, 10]]);
+    assert.deepEqual(a.rewindMixed(store), []);
+    // 직접 고친 요약은 걷어 내지 않는다
+    store.chunkSummaries = [{ ...old, edited: true }];
+    assert.equal(a.rewindMixed(store)[0].fix, '');
+    assert.equal(await a.resplitAtRewind(store, 'old'), 0);
+});

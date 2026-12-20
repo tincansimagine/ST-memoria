@@ -1414,8 +1414,26 @@ function summaryIssues(store = getStore()) {
     const skip = new Set(store.audit?.skip || []);
     let strays = [];
     try { strays = strayPeople(peopleMem(store)); } catch { /* 이름 점검은 빼고 본다 */ }
-    const all = sumChecks(store, chat, { strays, known: knownNamesForAudit(), mentions });
+    const all = [...sumChecks(store, chat, { strays, known: knownNamesForAudit(), mentions }), ...rewindMixed(store)];
     return { list: all.filter(i => !skip.has(i.key)), skipped: all.filter(i => skip.has(i.key)).length };
+}
+
+/**
+ * 회귀 앞뒤를 한 글에 담은 요약 — 회귀를 구간 경계로 쓰기 전에 만들어진 것. 묶음 요약은 걷어 내고 경계대로 다시 만들 수 있다.
+ * 연대기(여러 묶음을 합친 것)는 「전체 다시 만들기」로만 나눈다.
+ */
+function rewindMixed(store, secs = null) {
+    const cuts = store.turns.filter(t => t.rewind && !t.failed).map(t => t.turnIndex);
+    if (!cuts.length) return [];
+    const spans = new Map((secs || sumSecs(store, chat)).map(x => [x.s.id, x]));
+    const out = [];
+    for (const [s, arc] of [...store.chunkSummaries.map(s => [s, false]), ...store.arcSummaries.filter(a => !a.carried).map(a => [a, true])]) {
+        const at = cuts.find(i => s.fromTurn < i && i <= s.toTurn);
+        if (at == null) continue;
+        const x = spans.get(s.id);
+        out.push({ key: `rewind:${s.id}:${at}`, type: 'rewind', fix: arc || s.manual || s.edited ? '' : 'resplit', arc, sum: s.id, turn: at, from: x ? x.from : -1, to: x ? x.to : -1 });
+    }
+    return out;
 }
 function summaryCount(store) { return store.chunkSummaries.length + store.arcSummaries.length; }
 /** 다음 채점이 볼 요약 — 점검에 걸린 것 먼저, 그다음 아직 채점하지 않은 최근 것 (넷까지). force: 채점한 적 있어도 최근 것부터 */
@@ -1596,12 +1614,13 @@ function auditIssueText(i) {
         case 'short': return `덮는 분량에 비해 요약이 너무 짧아요 (${i.n}자)`;
         case 'date': return `요약 머리에는 ${i.said}일째, 이야기 시계로는 ${i.real}일째예요`;
         case 'name': return `‘${i.name}’ — 인물 목록에 없는 이름이 요약에 나와요`;
+        case 'rewind': return `회귀(t${i.turn}) 앞뒤가 ${i.arc ? '연대기' : '요약'} 하나에 섞여 있어요`;
         default: return i.type;
     }
 }
-const AUDIT_FIX_LABEL = { sort: '순서대로 놓기', clamp: '범위 맞추기', trim: '겹친 범위 정리' };
-const AUDIT_FIX_TITLE = { sort: '요약을 범위 순서대로 다시 놓아요', clamp: '요약의 끝 번호를 마지막 기록에 맞춰요', trim: '뒤 요약의 시작을 앞 요약 끝 다음으로 옮겨요 (요약 글은 그대로)' };
-const AUDIT_ISSUE_HINT = { date: '채점으로 확인해 보세요', name: '세계 탭 인물 도감에서 확인해 보세요', empty: '‘고쳐 달라고 보내기’에 함께 실려요', short: '‘고쳐 달라고 보내기’에 함께 실려요', cut: '‘고쳐 달라고 보내기’에 함께 실려요' };
+const AUDIT_FIX_LABEL = { sort: '순서대로 놓기', clamp: '범위 맞추기', trim: '겹친 범위 정리', resplit: '회귀에서 나눠 다시 만들기' };
+const AUDIT_FIX_TITLE = { resplit: '이 요약을 걷어 내고 회귀 앞뒤로 나눠 턴 기록에서 다시 만들어요 (호출 1~2회)', sort: '요약을 범위 순서대로 다시 놓아요', clamp: '요약의 끝 번호를 마지막 기록에 맞춰요', trim: '뒤 요약의 시작을 앞 요약 끝 다음으로 옮겨요 (요약 글은 그대로)' };
+const AUDIT_ISSUE_HINT = { rewind: '이야기 탭 「전체 다시 만들기」로 나눌 수 있어요', date: '채점으로 확인해 보세요', name: '세계 탭 인물 도감에서 확인해 보세요', empty: '‘고쳐 달라고 보내기’에 함께 실려요', short: '‘고쳐 달라고 보내기’에 함께 실려요', cut: '‘고쳐 달라고 보내기’에 함께 실려요' };
 const auditBoxHead = (step, title, pill = '', tone = '') => `<div class="memoria-au-box-h"><span class="memoria-au-step">${step}</span><b>${title}</b>${pill ? `<span class="memoria-au-pill${tone ? ` is-${tone}` : ''}">${pill}</span>` : ''}</div>`;
 
 function renderAuditPanel() {
@@ -2095,8 +2114,20 @@ function bindAuditPanel() {
     $root.on('click', '.memoria-au-fine', function () { dismissDrift(String($(this).data('id')), true); renderAuditPanel(); });
     $root.on('click', '.memoria-au-unfine', function () { dismissDrift(String($(this).data('id')), false); renderAuditPanel(); });
     $root.on('click', '#memoria_audit_recheck', function () { renderAuditPanel(); });
-    $root.on('click', '.memoria-au-fix', function () {
+    $root.on('click', '.memoria-au-fix', async function () {
         const store = getStore(), key = String($(this).data('key')), issue = summaryIssues(store).list.find(i => i.key === key);
+        if (issue?.fix === 'resplit') {
+            if (auditBusy || $(this).prop('disabled')) return;
+            $(this).prop('disabled', true);
+            const work = workToast('회귀 앞뒤로 나눠 요약을 다시 만드는 중이에요…');
+            let made = 0;
+            try { made = await resplitAtRewind(store, issue.sum); } catch (e) { console.error(`[${MODULE_NAME}] 회귀 요약 나누기`, e); }
+            if (getStore() !== store) { work.done(); return; }
+            if (made) { persistStore(); renderSummariesPanel(); updateInjection({ quiet: true }); logActivity('summary', `회귀 앞뒤가 섞인 요약을 ${made}개로 나눠 다시 만들었어요`); }
+            work.done(made ? 'success' : 'error', made ? `요약 ${made}개로 나눠 다시 만들었어요.` : '다시 만들지 못했어요. 원래 요약을 그대로 뒀어요.');
+            renderAuditPanel();
+            return;
+        }
         const ok = !!issue && applySumFix(store, issue);
         if (ok) { persistStore(); renderSummariesPanel(); updateInjection({ quiet: true }); logActivity('summary', `요약 점검: ${AUDIT_FIX_LABEL[issue.fix]}`); }
         toastr[ok ? 'success' : 'info'](ok ? '고쳤어요' : '고칠 것이 없었어요', 'Memoria');
@@ -7269,22 +7300,26 @@ function queueCommit(mesId, opts) {
 
 /** 일관성 유지를 위해 참조할 이전 요약들 (설정: 0 = 안 함, -1 = 전체, N = 최근 N개) */
 // 요약을 쓸 때의 참고 사본만 줄인다. 원본·직전 장·다른 언어·회귀·이어받기는 보존한다.
-function chapterReference(text, current, repeated) {
+// 요약을 쓸 때 보는 옛 참고 사본만 줄인다 (저장된 요약은 그대로). 직전 장은 전문, 그 앞은 시간 · 남은 변화 · 미해결과
+// 무게 있는 사건(★ · 약속 · 비밀 · 첫 일 · 죽음 …), 이번 구간과 낱말이 겹치는 사건만 남긴다.
+// 다른 언어 · 회귀가 걸린 글은 낱말로 가려낼 수 없어 전문으로 둔다.
+const WEIGHTY_LINE = /★|처음|첫 |약속|맹세|비밀|정체|발각|고백|거절|이별|죽음|죽었|사망|회귀|배신|오해|first|promise|vow|secret|confess|betray|death|died|初め|約束|秘密|死|第一次|约定/i;
+function chapterReference(text, current) {
     if (!current || text.length < 500 || mainScript(current) !== mainScript(text)
         || !/^PLOT:\s*$/m.test(text) || !/^(SHIFTS|OPEN):/m.test(text)
         || /회귀|시간선|rewind|timeline|回帰|回溯/i.test(text + current)) return text;
     const words = contentWords(current);
     const lines = text.split('\n');
-    const rows = lines.map((l,i)=> /^-\s/.test(l) ? i : -1).filter(i=>i>=0);
-    if (rows.length < 4) return text;
-    let plot = false;
-    return lines.filter((line,i)=>{
+    if (lines.filter(l => /^-\s/.test(l)).length < 4) return text;
+    let plot = false, dropped = 0;
+    const kept = lines.filter(line => {
         if (/^[A-Z]+:/.test(line)) plot = line.startsWith('PLOT:');
-        if (!plot || !/^-\s/.test(line) || i===rows[0] || i===rows.at(-1)) return true;
-        if (/[★“「"0-9]|처음|약속|비밀|단서|발각|고백|거절|죽음|사망|오해|금지|지 않|못했|first|never|secret|promise|death|初め|秘密|约定/i.test(line)) return true;
-        // 처음 등장하는 사건은 남긴다. 같은 시간선의 뒤쪽 참고문에 그대로 실리는 줄만 접는다.
-        return !repeated.has(line.trim()) || [...contentWords(line)].some(w => w.length>=2 && words.has(w));
-    }).join('\n');
+        if (!plot || !/^-\s/.test(line)) return true;
+        if (WEIGHTY_LINE.test(line) || [...contentWords(line)].filter(w => w.length >= 2 && words.has(w)).length >= 2) return true;
+        dropped++;
+        return false;
+    });
+    return dropped ? kept.join('\n').replace(/^PLOT:\s*$/m, `PLOT: (${dropped} routine bullets omitted)`) : text;
 }
 
 function previousSummariesForContext(store, beforeTurn = Infinity, current = '') {
@@ -7300,7 +7335,6 @@ function previousSummariesForContext(store, beforeTurn = Infinity, current = '')
     const picked = count < 0 ? all : all.slice(-count);
     if (!picked.length) return '';
     const cut = timelineStart(store, beforeTurn + 1);
-    const repeated = new Set();
     const references = picked.map((s,i) => {
         const prior = !s.carried && s.toTurn < cut;
         const full = count < 0 || i === picked.length-1 || s.carried || s.manual || s.edited
@@ -7308,12 +7342,9 @@ function previousSummariesForContext(store, beforeTurn = Infinity, current = '')
         return { s, prior, full };
     });
     const blocks = [];
-    for (const {s,prior,full} of references.reverse()) {
-        const text = full ? s.text : chapterReference(s.text, current, repeated);
-        blocks.unshift(`[${s.tag}${prior ? ' · prior timeline' : ''}] ${text}`);
-        if (current && !prior && !s.carried && !s.manual && !s.edited) {
-            for (const line of String(text).split('\n')) if (/^-\s/.test(line)) repeated.add(line.trim());
-        }
+    for (const {s,prior,full} of references) {
+        const text = full ? s.text : chapterReference(s.text, current);
+        blocks.push(`[${s.tag}${prior ? ' · prior timeline' : ''}] ${text}`);
     }
     return `Previous summaries (for continuity of names, time, place, relationships — do not restate their events):\n${blocks.join('\n')}\n`;
 }
@@ -7643,6 +7674,21 @@ function reopenMendedSummaries(store) {
     store.chunkSummaries = store.chunkSummaries.filter(c => !stale.includes(c));
     for (const c of stale) logActivity('summary', `t${c.fromTurn}–t${c.toTurn}에서 빠졌던 턴이 다시 기록돼 그 요약을 새로 만들어요`);
     return stale.length;
+}
+
+/** 회귀가 섞인 묶음 요약 하나를 걷어 내고 그 자리를 회귀 경계대로 다시 만든다. 하나도 못 만들면 원래 요약을 되돌린다. 반환: 새로 만든 수 */
+async function resplitAtRewind(store, id) {
+    const at = store.chunkSummaries.findIndex(s => s.id === id);
+    const old = store.chunkSummaries[at];
+    if (at < 0 || old.manual || old.edited) return 0;
+    store.chunkSummaries.splice(at, 1);
+    let made = 0;
+    try { made = await fillSummaryGaps(store, { limit: 50, range: { fromTurn: old.fromTurn, toTurn: old.toTurn } }); }
+    finally {
+        const covered = store.chunkSummaries.some(s => s.fromTurn >= old.fromTurn && s.toTurn <= old.toTurn);
+        if (!made && !covered) { store.chunkSummaries.splice(Math.min(at, store.chunkSummaries.length), 0, old); store.chunkSummaries.sort((a, b) => a.fromTurn - b.fromTurn); }
+    }
+    return made;
 }
 
 async function fillSummaryGaps(store, { limit = 1, includeManual = false, range = null } = {}) {
@@ -15998,16 +16044,17 @@ function albumRows(s, state) {
             && (m.owner || m.knowers?.length || m.unaware?.length || m.guessers?.length));
         const names = [...new Set(notes.flatMap(m=>[m.owner,...(m.knowers||[]),...(m.unaware||[]),...(m.guessers||[])]).filter(Boolean))];
         for (const name of names) {
-            const known = [], unclear = [];
-            let dark = 0;
+            // 기록이 그 사람을 직접 짚은 것만 센다 — 그 사람과 상관없는 비밀은 "모름"도 "미확인"도 아니다
+            const known = [], dark = [], guess = [];
             for (const m of notes) {
-                if (m.unaware?.includes(name)) { dark++; continue; }
-                if (m.guessers?.includes(name)) unclear.push('짐작만 함');
+                if (m.unaware?.includes(name)) dark.push(m.summary);
+                else if (m.guessers?.includes(name)) guess.push(m.summary);
                 else if (m.owner === name || m.knowers?.includes(name)) known.push(m.summary);
-                else unclear.push('미확인');
             }
-            rows.push({head:name+'의 시야',line:'알고 있음 '+known.length+'　모름 '+dark+'　미확인·짐작 '+unclear.length
-                +'\n\n'+(known.slice(-4).reverse().join('\n\n') || '확인된 내용이 없어요.')});
+            const part = (label, list) => list.length ? label + '\n' + list.slice(-3).reverse().join('\n') : '';
+            rows.push({ head: name + '의 시야', line: ['알고 있음 ' + known.length, '모름 ' + dark.length, guess.length ? '짐작 ' + guess.length : ''].filter(Boolean).join('　')
+                + '\n\n' + (known.slice(-4).reverse().join('\n\n') || '확인된 내용이 없어요.'),
+                back: [part('모르는 일', dark), part('짐작만 하는 일', guess)].filter(Boolean).join('\n\n') });
         }
         return rows;
     }
@@ -16138,7 +16185,7 @@ function showAlbum(action = '') {
             +'<p aria-live="polite">'+escapeHtml(back || r.line)+'</p>'
             +'<div class="mm-paging">'+(count>1?b('prev','이전',null,true):'')
             +albumJump(r.mes)+(count>1?b('next','다음',null,true):'')+'</div></div>';
-        html += '<div class="mm-actions">'+(r.back ? b('flip',back?'앞면 보기':({photo:'요약 보기',calls:'근거 보기',paths:'회귀 전 보기',things:'이력 보기'})[state.view]):'')
+        html += '<div class="mm-actions">'+(r.back ? b('flip',back?'앞면 보기':({photo:'요약 보기',eyes:'모르는 일 보기',calls:'근거 보기',paths:'회귀 전 보기',things:'이력 보기'})[state.view]):'')
             +(r.photo ? b('print','원문 이미지 저장'):'')+'</div>';
     } else {
         const empty = { photo:state.stars?'장면 오른쪽 별을 눌러 담아 보세요.':'원문이 남아 있는 공개 사건이 아직 없어요.',
