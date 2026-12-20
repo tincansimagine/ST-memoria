@@ -124,3 +124,18 @@ test('오늘의 한 장은 같은 날 같은 공개 원문을 보여주며 원�
     a.context.chat[shot.mesId].mes='수정';
     assert.notEqual(shot,a.todayPhoto(s));
 });
+
+test('장문 끝에서 다시 묻는 사건은 앞 지문에만 반복된 소품보다 앞선다',async t=>{
+    const {a,s}=await run(t,['buildPacketWithinBudget']);
+    s.characters=['소희','지윤'].map(name=>({name}));
+    s.turnCounter=1200;
+    s.turns=Array.from({length:1200},(_,i)=>({turnIndex:i+1,mesId:i+1,summary:'일상'}));
+    a.context.chat.splice(0,Infinity,...Array(1201).fill(null));
+    const input='창문에 비가 내리고 있었다. 조용히 식어 가는 찻잔을 내려두었다. '.repeat(30)+'소희가 상점에서 지도를 망가진 채로 찾아낸 때 기억나?';
+    a.context.chat.push({is_user:true,mes:input});
+    s.memories=Array.from({length:50},(_,i)=>memory('x'+i,{turnIndex:i+1,mesId:i+1,importance:i===0?.4:.8,
+        summary:['소희가 상점에서 지도를 고장 난 채로 발견했다.','소희가 작업실에서 찻잔을 고장 난 채로 발견했다.','소희가 세탁소에서 찻잔을 분실물로 신고했다.'][i]||'지윤은 정원에서 노래했다.',
+        entities:[i<3?'소희':'지윤']}));
+    const p=await a.buildPacketWithinBudget(input);
+    assert.equal(p.diagnostics.rows.find(r=>r.included)?.id,'x0');
+});

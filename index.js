@@ -10499,6 +10499,35 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
     }
 
     candidates.sort((a, b) => b.score - a.score);
+    // 지문에서 반복한 배경보다 마지막에 직접 되물은 사건을 먼저 본다.
+    // 이미 통과한 후보 중 같은 지식 범위에서만, 서로 다른 단서 둘 이상이 한 사건을 가리킬 때만.
+    if (tune && pastQuery && !continuing && question.length >= 300 && candidates.length > 1 && /[?？]["'”’」』\s]*$/u.test(question)) {
+        const tail = question.trim().split(/[.!。！\n?？]+/u).filter(x => /\p{L}/u.test(x)).at(-1) || '';
+        const words = contentWords(tail);
+        const clues = topicByWord.filter(([w]) => words.has(w) && w.length >= 2 && !isTemporalMeta(w)
+            && !COMMON_VERB_STEM.has(w) && !BROAD_CUE.has(w));
+        if (tail.length <= 180 && clues.length >= 2) {
+            const leader = candidates[0];
+            const hits = candidates.filter(c => !c.m.retired && c.topicHit && sameKnowledgeScope(c.m,leader.m)).map(c=>{
+                const doc = lexW.docs.get(c.m.id)?.words;
+                const matched = new Set();
+                for (const forms of clues) {
+                    const token = forms.find(f=>f.length>=2 && !f.startsWith('~') && doc?.has(f)
+                        && lexW.wordDf.get(f) <= Math.max(2,lexW.n*.08));
+                    if (token) matched.add(token);
+                }
+                return {c,n:matched.size};
+            }).sort((a,b)=>b.n-a.n);
+            const best = hits[0];
+            if (best?.n >= 2 && best.n > (hits[1]?.n || 0) && best.c !== leader && !leader.m.retired
+                && best.c.score >= leader.score*.6) {
+                best.c.score = leader.score + .01;
+                const tr = trace.get(best.c.m.id);
+                if (tr) { tr.score = best.c.score; tr.reason = '끝 물음의 단서가 함께 맞음 · '+tr.reason; }
+                candidates.sort((a,b)=>b.score-a.score);
+            }
+        }
+    }
     // 앞뒤 턴 함께 보기:
     // 최상위 앵커 사건이 잡혔을 때, 같은 인물·같은 지식 경계의 인접 턴(±1~2턴)에서 원인("왜")·직전("전에")·직후("뒤에") 기억을 함께 끌어올린다.
     if (candidates.length && (whyQuery || beforeQuery || afterQuery)) {
