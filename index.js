@@ -15770,7 +15770,7 @@ function renderBondMap() {
 }
 
 const albumState = new WeakMap();
-const albumViews = { calls: '부르는 말', eyes: '인물의 시야', photo: '장면 현상실' };
+const albumViews = { things: '물건 진열장', calls: '부르는 말', eyes: '인물의 시야', photo: '장면 현상실' };
 
 function albumSource(t) {
     const msg = chat[t?.mesId];
@@ -15822,6 +15822,15 @@ function albumRows(s, state) {
             }
         }
         return rows;
+    }
+    if (state.view === 'things') {
+        return s.items.filter(it=>!it.disabled).map(it=>{
+            const moves = [...(it.hist||[]),{...it,turn:it.valueTurn ?? it.updatedTurn ?? it.firstTurn}];
+            const t = turns.get(moves.at(-1).turn);
+            return {head:'◇　'+it.name,line:[it.holder,it.status,it.meaning].filter(Boolean).join(' · ') || '상태 미상',
+                back:moves.map(x=>['t'+(x.turn ?? '?'),x.holder,x.status,x.meaning].filter(Boolean).join(' · ')).join('\n↓\n'),
+                mes:albumSource(t) ? t.mesId : null};
+        });
     }
     const photos = albumPhotos(s).filter(m => !state.stars || m.albumStar);
     for (const m of photos) {

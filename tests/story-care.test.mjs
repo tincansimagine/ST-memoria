@@ -88,3 +88,9 @@ test('부르는 말은 방향별로 같은 호칭을 한 번만 표시',async t=
     s.bonds=[{from:'린',to:'민',log:['선배','선배','민아'].map(calls=>({calls}))}];
     assert.deepEqual(a.albumRows(s,{view:'calls'}).map(r=>r.line),['선배','선배  →  민아']);
 });
+
+test('물건의 이전 소지자와 지금 소지자 순서를 보존',async t=>{
+    const {a,s}=await run(t,['albumRows']);
+    s.items=[{name:'반지',holder:'민',valueTurn:3,hist:[{turn:1,holder:'린'}]}];
+    assert.match(a.albumRows(s,{view:'things'})[0].back,/린.*민/s);
+});
