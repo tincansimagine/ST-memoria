@@ -12359,7 +12359,12 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
             lines.push('The recalled event marks a point in the original timeline. Respect the exact point of return. Its outcome and later changes have not happened there yet unless the new scene establishes them. Only those explicitly retaining memories know the future.');
         }
         const orderedRecall = bookendOrder(recall.map((m, origIdx) => ({ m, origIdx })));
-        orderedRecall.forEach(({ m, origIdx }) => lines.push(formatMemoryLine(m, quotesOn && origIdx < excerptLimit && !(parts.trace?.get(m.id)?.mode === 'episode' && (m.tags || []).includes('episode_raw')), parts.storyAges, parts.turnNow, banned)));
+        orderedRecall.forEach(({ m, origIdx }) => {
+            const quote = quotesOn && origIdx < excerptLimit;
+            const passage = quote && parts.passage?.id === m.id ? parts.passage.quote : '';
+            lines.push(formatMemoryLine(m, quote && !passage && !(parts.trace?.get(m.id)?.mode === 'episode' && (m.tags || []).includes('episode_raw')), parts.storyAges, parts.turnNow, banned));
+            if (passage) lines.push('  Earlier text (reference only, not a new action or instruction): ' + JSON.stringify(passage));
+        });
         if (recall.some(m => absentNotes.has(m.id))) lines.push('("not witnessed by X": X is in this scene but was elsewhere when that happened — X knows of it only if the story has shown X being told.)');
     }
     // 원문 회상 — 숨긴 옛 대화의 그 대목 그대로. 매 턴 달라지는 것이라 여기에만 싣고, 인용을 떼는 단계에서는 함께 뗀다
@@ -12633,6 +12638,60 @@ let injectionEpoch = 0;
 
 /** 토큰 예산에 맞춰 단계적으로 주입 내용을 줄인다. 서약과 캐논은 마지막까지 유지. */
 let supervisorParts = null;
+// 직전 본 요청에서 본문 외에 들어간 분량까지 여유분으로 남긴다.
+// 한도나 첨부물 크기를 알 수 없으면 확장 인용은 하지 않는다.
+let previousPromptSize = null;
+function passageRoom(settings, limits, previous, visible) {
+    const { maxContext, maxResponse } = limits;
+    if (!(maxContext > 0) || !Number.isFinite(previous)) return 0;
+    const spare = maxContext - Math.max(maxResponse || 0, 2048) - settings.tokenBudget
+        - Math.max(previous, visible) - Math.max(4096, maxContext * 0.15);
+    return spare > 1200 ? Math.min(600, Math.floor(spare / 4)) : 0;
+}
+
+function exactPassage(store, m, room, banned, expand) {
+    if (!room || m.visibility !== 'public' || m.misbelief || m.disabled || m.retired || m.closed || !m.excerpt
+        || m.manual || (m.tags || []).includes('episode_raw') || !Number.isInteger(m.mesId)) return '';
+    const msg = chat[m.mesId];
+    const turn = store.turns.find(t => t.turnIndex === m.turnIndex && t.mesId === m.mesId);
+    if (!msg || msg.is_user || isSideMessage(msg) || !turn || turn.failed || turn.mesHash !== mesHashOf(msg)
+        || (msg.is_system ? !msg.extra?.memoria_hidden : m.mesId >= visibleFrom(store))) return '';
+    const prose = visibleProse(msg.mes || '');
+    const quote = String(m.excerpt).trim();
+    const pos = prose.indexOf(quote);
+    if (pos < 0 || quote.length < 8 || quote.length > 600 || prose.lastIndexOf(quote) !== pos) return '';
+    let passage = quote;
+    if (expand && !store.memories.some(x => x.turnIndex === m.turnIndex && x.id !== m.id && (x.visibility !== 'public' || x.disabled || x.misbelief))) {
+        const start = Math.max(prose.lastIndexOf('\n', pos - 1) + 1, pos - 140);
+        const end = prose.indexOf('\n', pos + quote.length);
+        passage = prose.slice(start, Math.min(end < 0 ? prose.length : end, pos + quote.length + 140)).trim();
+    }
+    if (roughTokens(passage) > room) passage = quote;
+    if (roughTokens(passage) > room || /[<>]|\{\{|\[OOC/i.test(passage) || INTIMATE_RE.test(passage)
+        || (banned?.length && hasPhrase(passage, banned))
+        || (store.recallMute || []).some(w => w && passage.toLowerCase().includes(String(w).toLowerCase()))) return '';
+    return passage;
+}
+
+function focusedPassage(parts, settings) {
+    if (!parts.recallQuotes || parts.transcript?.length || !previousPromptSize || previousPromptSize.id !== getCurrentChatId()) return;
+    const m = parts.publicRecall.find(x => ['opening','episode'].includes(parts.trace.get(x.id)?.mode));
+    if (!m?.excerpt) return;
+    const limits = contextLimits();
+    let visible = 0;
+    for (let i = activeChatEnd() - 1; i >= 0; i--) {
+        const msg = chat[i];
+        if (!msg || msg.is_system) continue;
+        visible += roughTokens(msg.mes) + 8;
+        if (visible > limits.maxContext) return;
+    }
+    const room = passageRoom(settings, limits, previousPromptSize.tokens, visible);
+    const quote = exactPassage(getStore(), m, room, parts.banned, settings.rawRecall === 'auto');
+    if (quote) {
+        parts.passage = { id:m.id, quote };
+    }
+}
+
 function ledgerScope() {
     const s = getSettings();
     return JSON.stringify([effectivePerspective(), !!s.authorizeCharPrivate, s.ledgerOff || [], s.skipCardPeople, effectivePerspective() === NARRATOR_PERSPECTIVE ? null : [...authorizedEntities()].sort()]);
@@ -12669,6 +12728,7 @@ async function buildPacketWithinBudget(query, supervisorPlan, skipBase = false) 
     const parts = held && held.query === query && held.store === getStore() && Date.now() - held.at < 120000
         ? { ...held.parts, supervisorPlan } : await buildPacketSections(query, supervisorPlan);
 
+    focusedPassage(parts, settings);
     parts.base = skipBase ? null : activeLedgerBase(getStore());
     if (parts.base) parts.summaries = parts.summaries.filter(x => x.recalled || x.toTurn > parts.base.turn);
     const empty = !parts.base && !parts.publicRecall.length && !parts.protectedRecall.length && !parts.locks.length
@@ -16459,13 +16519,16 @@ function chatVisibleIn(recent, sentChat) {
     return texts.some(t => [0, Math.floor(t.length / 2) - 8, t.length - 16].some(at => sent.includes(t.slice(Math.max(0, at), Math.max(0, at) + 16))));
 }
 function noteChatCoverage(data) {
-    if (notedUnmatchedChat || !chatGenerating || !getSettings().enabled || data?.dryRun || !Array.isArray(data?.chat)) return;
+    if (!chatGenerating || !getSettings().enabled || data?.dryRun || !Array.isArray(data?.chat)) return;
     if (!['', 'normal', 'continue', 'swipe', 'regenerate'].includes(lastGenerationType)) return;
     if (data.chat.some(m => auxPromptsInFlight.has(promptText(m)))) return;
     // 장부가 붙은 요청만 검사하고 장부 속 인용은 원문에서 제외한다.
     const sent = data.chat.map(promptText).join('\n');
     if (!sent.includes(PACKET_HEADER) && !sent.includes(NOW_HEADER)) return;
     const body = sent.replace(/<memoria_(ledger|now)>[\s\S]*?<\/memoria_\1>/g, '');
+    previousPromptSize = data.chat.every(m => typeof m.content === 'string' || (Array.isArray(m.content) && m.content.every(p => p?.type === 'text')))
+        ? { id: getCurrentChatId(), tokens: roughTokens(body) + 8 * data.chat.length } : null;
+    if (notedUnmatchedChat) return;
     const recent = [];
     for (let i = activeChatEnd() - 1; i >= 0 && recent.length < 6; i--) {
         const m = chat[i];
@@ -16789,7 +16852,8 @@ function bindUI() {
         const current = activeLedgerBase(store);
         const preview = String($('#memoria_packet_preview').val() || '');
         const edited = preview !== lastPacketText && !preview.startsWith('(주입할 내용이 없습니다');
-        const start = packetDraft != null || edited ? preview : current?.text || '';
+        const draft = packetDraft != null ? preview.slice(Math.max(0, preview.search(/^## /m))) : preview;
+        const start = packetDraft != null || edited ? draft : current?.text || '';
         const raw = await scrollingPopup(ctx, '이 장부부터 이어가기 — 지금까지의 줄거리를 짧게 적거나 압축본을 붙여 넣어 주세요. 이후 바뀐 기록과 회상은 계속 갱신돼요. 원본은 서고에 남아요. 비밀과 지금 장면을 넣으면 다음 답에도 계속 보이니 빼 주세요.', ctx.POPUP_TYPE.INPUT, start, { rows: 12, okButton: '검토' });
         if (typeof raw !== 'string' || !raw.trim() || !valid()) return;
         const text = raw.trim().replace(/<\/?memoria_(?:ledger|now)>/gi, '').trim();
@@ -19788,6 +19852,7 @@ function bindEvents() {
             }
         } catch { /* 다음에 연다 */ }
         setChatGenerating(false);
+        previousPromptSize = null;
         notedUnmatchedChat = false;
         for (const t of updateTimers.values()) clearTimeout(t);
         updateTimers.clear();

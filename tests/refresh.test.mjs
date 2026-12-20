@@ -70,3 +70,27 @@ test('직접 압축한 구간은 중복하지 않고 그 뒤의 줄거리는 유
     a.removeDerivedForTurn(s,90);
     assert.equal(s.ledgerBase,undefined);
 });
+
+test('인용은 여유가 있고 같은 원문일 때만, 한 턴에 비밀이 있으면 주변 문장 제외',async t=>{
+    const {a,s}=await setup(t,['passageRoom','exactPassage','mesHashOf']);
+    const settings={tokenBudget:20000};
+    const limits={maxContext:80000,maxResponse:4000};
+    assert.equal(a.passageRoom(settings,limits,70000,20000),0);
+    assert.equal(a.passageRoom(settings,limits,null,20000),0);
+    const room=a.passageRoom(settings,limits,34000,20000);
+    const msg={mes:'바람이 불었다. 오르골은 저 나무 밑에 두자. 은서는 한숨을 쉬었다.',is_system:true,extra:{memoria_hidden:true}};
+    a.context.chat.splice(0,Infinity,null,msg);
+    const m=s.memories[0];
+    m.excerpt='오르골은 저 나무 밑에 두자.';
+    s.turns=[{mesId:1,turnIndex:1,mesHash:a.mesHashOf(msg)}];
+    const get=()=>a.exactPassage(s,m,room,[],true);
+    assert.equal(get(),msg.mes);
+    assert.equal(a.exactPassage(s,m,room,[],false),m.excerpt);
+    s.memories.push(memory('p',{turnIndex:1,visibility:'private'}));
+    assert.equal(get(),m.excerpt);
+    msg.extra={};
+    assert.equal(get(),'');
+    msg.extra.memoria_hidden=true;
+    msg.mes+='수정';
+    assert.equal(get(),'');
+});
