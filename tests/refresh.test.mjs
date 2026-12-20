@@ -19,3 +19,12 @@ test('호명만으로 자리에 없던 사람의 사건을 꺼내지 않는다',
     }
     assert.equal((await a.retrieveMemories('은서, 정원에 숨긴 오르골 기억나?',[])).selected[0].id,'0');
 });
+
+test('장소가 같아도 행위가 다른 사건을 구별한다', async t => {
+    const {a,s}=await setup(t);
+    s.memories.push(memory('other',{turnIndex:90,entities:['은서'],summary:'은서가 정원에서 손수건을 선물했다.'}));
+    for(const [action,id] of [['숨겨 둔','0'],['남에게 준','other']]){
+        const r=await a.retrieveMemories('은서가 정원에서 '+action+' 물건이 뭐였더라?',[]);
+        assert.equal(r.selected[0]?.id,id);
+    }
+});

@@ -9733,12 +9733,28 @@ function centeredCosVec(C, q, v) {
 /** 평균을 빼고 보면 거의 닮지 않은 짝(흔한 결로만 닮음)은 의미 유사도를 덜 믿는다: 0 이하 → 0.4배, 0.1 이상 → 그대로 */
 const genericGate = (cc) => (cc == null ? 1 : cc <= 0 ? 0.4 : cc >= 0.1 ? 1 : 0.4 + 6 * cc);
 
+// 장소나 물건이 겹치는 사건끼리만 동작을 대조한다. 동작 하나로 사건을 불러오지 않는다.
+const EVENT_ACTIONS = [
+    /분실|잃어버|잃은|잃었|\blost\b|紛失|丢失/i,
+    /돌려[주준줬]|반납|반환|되돌려|gave back|returned to|返却|归还/i,
+    /숨[기긴겨겼]|감[추춘춰췄]|은닉|\b(?:hid|hidden|conceal\w*)\b|隠し|藏起/i,
+    /고장|망가[지진졌]|부서[지진졌]|깨[지진졌]|파손|broken|damaged|壊れ|损坏/i,
+    /선물|증정|건네[준줬]|건넨|에게\s*준|presented|gifted|贈っ|赠送/i,
+    /배신|뒤통수|등을\s*돌[리린렸]|betray|裏切|背叛/i,
+    /구조[했하]|구해|구한|살려[주준줬]|rescued|saved|救出|救了/i,
+    /도망|달아[나난났]|탈출|escaped|fled|逃走/i,
+    /화해|사이[가를]?\s*풀|reconcil|仲直り|和好/i,
+    /사과[했하한]|용서를?\s*빌|잘못을?\s*빌|apologi|謝っ|道歉/i,
+    /훔[치친쳤]|도둑|도난|절도|stole|盗/i,
+    /헤어[지진졌]|결별|이별|갈라[서선섰]|broke up|別れ|分手/i,
+];
 // 장면을 다시 짚는 물음에 한해 요지에 함께 나온 단서를 다시 센다.
 // 이름, 최근 지문, 검색 힌트만으로는 승격하지 않는다. 서고를 고치거나 추가 호출하지 않는다.
 function episodeFocus(text, eligible, { skip, stillSeen, named, keyOfEntity, before, first }) {
     const terms = [...contentWords(toSimp(text.toLowerCase()))].filter(w => w.length >= 2 && !skip(w)
         && !/^(?:기억|그날|사건|장면|회귀|직전|직후|때로|날로|돌아|되돌|뭐였|어떻게|무슨|remember|rewind|happened)/i.test(w)).slice(-16);
     if (!terms.length) return [];
+    const actions = EVENT_ACTIONS.filter(re => re.test(text));
     const matches = [], counts = new Map();
     for (const m of eligible) {
         if (m.visibility !== 'public' || m.retired || m.misbelief || m.trigger || m.pinned || !m.turnIndex
@@ -9758,10 +9774,11 @@ function episodeFocus(text, eligible, { skip, stillSeen, named, keyOfEntity, bef
     const ranked = [];
     for (const { m, hits, shared } of matches) {
         const cues = hits.filter(w => counts.get(w) <= Math.max(3, eligible.length * 0.12));
-        if (cues.length < 2 && !(cues.length === 1 && counts.get(cues[0]) === 1 && cues[0].length >= 3)) continue;
+        const sameAction = actions.length === 1 && actions[0].test(m.summary);
+        if (cues.length < 2 && !(sameAction && shared && cues.length) && !(cues.length === 1 && counts.get(cues[0]) === 1 && cues[0].length >= 3)) continue;
         // 옛일을 떠올린 기록보다 그 사건 자체를 우선한다.
         const retelling = /이전 시간선|기억을? (?:떠올|되찾)|회상했|회상하며|recalled how|earlier timeline/i.test(m.summary);
-        const weight = cues.reduce((sum, w) => sum + 1 / Math.sqrt(counts.get(w)), 0) + Math.min(shared, 2) * 0.3 - (retelling ? 0.15 : 0);
+        const weight = cues.reduce((sum, w) => sum + 1 / Math.sqrt(counts.get(w)), 0) + Math.min(shared, 2) * 0.3 + (sameAction ? 0.6 : 0) - (retelling ? 0.15 : 0);
         ranked.push({ m, cues, weight });
     }
     ranked.sort((a, b) => b.weight - a.weight || a.m.turnIndex - b.m.turnIndex);
