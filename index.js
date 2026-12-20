@@ -7280,7 +7280,7 @@ function previousSummariesForContext(store, beforeTurn = Infinity) {
     if (beforeTurn !== Infinity) all.sort((a, b) => (a.carried ? 0 : 1) - (b.carried ? 0 : 1) || a.fromTurn - b.fromTurn);
     const picked = count < 0 ? all : all.slice(-count);
     if (!picked.length) return '';
-    return `Previous summaries (for continuity of names, time, place, relationships — do not restate their events):\n${picked.map(s => `[${s.tag}] ${s.text}`).join('\n')}\n`;
+    return `Previous summaries (for continuity of names, time, place, relationships — do not restate their events):\n${picked.map(s => `[${s.tag}${!s.carried && s.toTurn < timelineStart(store, beforeTurn + 1) ? ' · prior timeline' : ''}] ${s.text}`).join('\n')}\n`;
 }
 
 /** 기록이 있는 턴 번호 — 요약 둘이 이어져 있는지 볼 때 쓴다 */
@@ -7393,7 +7393,11 @@ async function writeChapter(store, fromTurn, toTurn, parts, refBlock, pinned, ch
     const review = pinned.reviewPairs ? tieReview(store, fromTurn, toTurn) : null;
     const userPrompt = [refBlock, previousSummariesForContext(store, fromTurn), checks.threadBlock, checks.staleBlock, review?.block,
         keyFactsBlock(store, fromTurn, toTurn, digests, changes), `Turn digests to weave:\n${digests}`].filter(Boolean).join('\n') + pinned.tail;
-    const sysPrompt = [pinned.chunk, review?.rule, checks.threadDirective, checks.staleDirective,
+    const boundary = timelineStart(store, toTurn + 1);
+    const resetNote = boundary && boundary >= fromTurn
+        ? 'Time rewinds within the first turn. Distinguish what caused it from what is true after it. Older summaries are the former timeline. Mark who remembers what only where established; later bonds and outcomes do not carry over by default.'
+        : boundary ? 'Treat any reference marked prior timeline as background only.' : '';
+    const sysPrompt = [pinned.chunk, resetNote, review?.rule, checks.threadDirective, checks.staleDirective,
         'Keep actions and speech with their actual speakers, even when one message narrates both leads. A change on one side does not establish reciprocity. Keep dreams, reports and guesses distinct from present events. Use standing records only for the filing checks.',
         pinned.dir].filter(Boolean).join('\n\n');
     const pivotal = store.turns.filter(t => t.turnIndex >= fromTurn && t.turnIndex <= toTurn && t.summary && (t.importance ?? 0) >= 0.75);
@@ -7496,13 +7500,26 @@ function sceneOpening(raw) {
     return /^(?:(?:다음\s*날|이튿날|그날\s*밤|(?:몇|한|두|세|\d+)\s*시간\s*(?:뒤|후))(?:[,.，…。\s]|$)|(?:the next (?:morning|day)|(?:a few|several|\d+) hours later)(?:[.,…\s]|$)|(?:翌日|翌朝|数時間後|第二天|次日|几小时后)(?:[、，。…\sのはに]|$))/i.test(line);
 }
 
-function sceneWindows(indexes, size, opening, flush) {
+// 이미 기록된 회귀만 경계로 쓴다. 앞뒤 어느 쪽의 턴도 버리지 않는다.
+function timelineRuns(store, rows) {
+    const cuts = store.turns.filter(t => t.rewind && !t.failed).map(t => t.turnIndex);
+    const result = [];
+    for (const row of rows) {
+        const end = result.at(-1)?.at(-1);
+        if (!end || cuts.some(i => (end.fromTurn < i && row.toTurn >= i) || (row.fromTurn < i && row.toTurn >= i))) result.push([]);
+        result.at(-1).push(row);
+    }
+    return result;
+}
+
+function sceneWindows(indexes, size, opening, flush, store) {
     const result = [], min = Math.ceil(size * .6);
+    const cuts = new Set((store?.turns || []).filter(t => t.rewind && !t.failed).map(t => t.turnIndex));
     for (let pos = 0; pos < indexes.length;) {
         let end = Math.min(pos + size, indexes.length);
         while (end > pos + 1 && indexes[end - 1] - indexes[pos] >= size) end--;
-        for (let k = pos + min; k < end; k++) {
-            if (opening(indexes[k])) { end = k; break; }
+        for (let k = pos + 1; k < end; k++) {
+            if (cuts.has(indexes[k]) || (k >= pos + min && opening(indexes[k]))) { end = k; break; }
         }
         if (!flush && end === indexes.length && end - pos < size) break;
         result.push(indexes.slice(pos, end));
@@ -7553,7 +7570,7 @@ async function fillSummaryGaps(store, { limit = 1, includeManual = false, range 
         if (gap.manual && !includeManual) continue;
         if (range && (gap.toTurn < range.fromTurn || gap.fromTurn > range.toTurn)) continue;
         const idx = store.turns.filter(t => t.summary && t.turnIndex >= gap.fromTurn && t.turnIndex <= gap.toTurn).map(t => t.turnIndex).sort((a, b) => a - b);
-        for (const win of sceneWindows(idx, size, opening ??= sceneLookup(store), true)) {
+        for (const win of sceneWindows(idx, size, opening ??= sceneLookup(store), true, store)) {
             if (filled >= limit) break;
             const fromTurn = win[0];
             const toTurn = win[win.length - 1];
@@ -7600,7 +7617,7 @@ async function maybeFoldEras(store) {
     const local = store.arcSummaries.filter(a => !a.carried).sort((a, b) => a.fromTurn - b.fromTurn);
     if (local.length <= keep) return false;
     // 이어진 것끼리만 접는다 — 사이 구간이 아직 묶음 요약으로 남아 있는데 그 앞뒤를 접으면 접은 글이 그 구간을 건너뛴 채 덮는다
-    const folding = adjoiningRuns(local.slice(0, Math.max(3, local.length - keep + 2)), recordedTurnIndexes(store))[0] || [];
+    const folding = adjoiningRuns(local.slice(0, Math.max(3, local.length - keep + 2)), recordedTurnIndexes(store)).flatMap(g => timelineRuns(store, g)).find(g => g.length >= 2) || [];
     if (folding.length < 2) return false;
     // 지난번에 줄어든 답만 와서 미뤄 둔 접기는 몇 턴 뒤에 다시 해 본다 (매 턴 같은 호출을 되풀이하지 않는다)
     const held = Number(store.eraFoldHeld) || 0;
@@ -8213,10 +8230,10 @@ async function summarizeChunks(store, { flushAll = false, onProgress = null, sho
     }
     let lastCovered = summaryCoveredTurn(store);
     const pending = store.turnCounter - lastCovered;
-    if (!made && (pending <= 0 || (!flushAll && pending <= Math.ceil(n * .6)))) return 0;
+    if (!made && pending <= 0) return 0;
     const indexes = Array.from({ length: pending }, (_, i) => lastCovered + i + 1);
     const byTurn = new Map(store.turns.map(t => [t.turnIndex, t]));
-    const windows = sceneWindows(indexes, n, away() ? () => false : sceneLookup(store, byTurn), flushAll);
+    const windows = sceneWindows(indexes, n, away() ? () => false : sceneLookup(store, byTurn), flushAll, store);
     const total = windows.length;
     let done = 0;
 
@@ -8365,7 +8382,7 @@ async function summarizeChunks(store, { flushAll = false, onProgress = null, sho
         try { await regroupChunksIntoArcs(store); } catch (e) { console.warn(`[${MODULE_NAME}] 안전 상한 재그룹핑 실패`, e); }
         while (store.chunkSummaries.length > cap && !shouldStop?.()) {
             // 사이에 연대기가 낀 묶음끼리는 합치지 않는다
-            const oldest = adjoiningRuns(store.chunkSummaries.slice(0, 4), recordedTurnIndexes(store))[0];
+            const oldest = timelineRuns(store, adjoiningRuns(store.chunkSummaries.slice(0, 4), recordedTurnIndexes(store))[0])[0];
             store.chunkSummaries = store.chunkSummaries.slice(oldest.length);
             // 혼자 남은 묶음(바로 뒤에 연대기가 있다)은 합칠 것이 없다 — 모델을 부르지 않고 그대로 연대기 칸으로 옮긴다
             if (oldest.length === 1) { const c = oldest[0]; store.arcSummaries.push({ id: uuidv4(), fromTurn: c.fromTurn, toTurn: c.toTurn, text: c.text, sourceChunks: [{ fromTurn: c.fromTurn, toTurn: c.toTurn, text: c.text }] }); continue; }
@@ -8623,7 +8640,7 @@ async function regroupChunksIntoArcs(store) {
     const remaining = [];
     // 사이에 다른 요약(연대기)이 낀 묶음끼리는 합치지 않는다 — 합친 글이 그 구간을 건너뛴 채 덮는다
     const recorded = recordedTurnIndexes(store);
-    for (const group of resolvedGroups.flatMap(g => adjoiningRuns(g, recorded))) {
+    for (const group of resolvedGroups.flatMap(g => adjoiningRuns(g, recorded)).flatMap(g => timelineRuns(store, g))) {
         if (group.length < 2) { remaining.push(group[0]); continue; }
         // 합친 글이 검수에 걸리면 묶음을 그대로 둔다
         if (await pushArcFromChunks(store, group, { keepOnFail: true })) mergedGroups++;
@@ -8713,7 +8730,7 @@ async function maybeConsolidateArcs(store) {
     const finalArcs = [];
     // 목록에서는 이웃이어도 사이 구간이 아직 묶음 요약으로 남아 있는 연대기끼리는 합치지 않는다
     const recorded = recordedTurnIndexes(store);
-    for (const group of resolvedGroups.flatMap(g => adjoiningRuns(g, recorded))) {
+    for (const group of resolvedGroups.flatMap(g => adjoiningRuns(g, recorded)).flatMap(g => timelineRuns(store, g))) {
         if (group.length < 2) { finalArcs.push(group[0]); continue; }
         const one = await mergeArcsIntoOne(store, group);
         if (one) { finalArcs.push(one); mergedCount++; } else finalArcs.push(...group);
@@ -17631,7 +17648,7 @@ function bindUI() {
         const withDigest = store.turns.filter(t => t.summary).length;
         if (!withDigest) return toastr.warning('턴 기록이 없어 요약을 만들 수 없습니다. 도구 탭에서 먼저 색인하세요.', 'Memoria');
         const n = Math.max(3, getSettings().chunkTurns);
-        const calls = sceneWindows(Array.from({ length: store.turnCounter }, (_, i) => i + 1), n, sceneLookup(store), true).length;
+        const calls = sceneWindows(Array.from({ length: store.turnCounter }, (_, i) => i + 1), n, sceneLookup(store), true, store).length;
         const ctx = getContext();
         const ok = await scrollingPopup(ctx, 
             `이 채팅의 요약·연대기를 모두 지우고, 턴 기록(${store.turnCounter}턴)에서 처음부터 다시 만듭니다.\n\n` +
