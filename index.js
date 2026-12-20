@@ -9733,6 +9733,45 @@ function centeredCosVec(C, q, v) {
 /** 평균을 빼고 보면 거의 닮지 않은 짝(흔한 결로만 닮음)은 의미 유사도를 덜 믿는다: 0 이하 → 0.4배, 0.1 이상 → 그대로 */
 const genericGate = (cc) => (cc == null ? 1 : cc <= 0 ? 0.4 : cc >= 0.1 ? 1 : 0.4 + 6 * cc);
 
+// 장면을 다시 짚는 물음에 한해 요지에 함께 나온 단서를 다시 센다.
+// 이름, 최근 지문, 검색 힌트만으로는 승격하지 않는다. 서고를 고치거나 추가 호출하지 않는다.
+function episodeFocus(text, eligible, { skip, stillSeen, named, keyOfEntity, before, first }) {
+    const terms = [...contentWords(toSimp(text.toLowerCase()))].filter(w => w.length >= 2 && !skip(w)
+        && !/^(?:기억|그날|사건|장면|회귀|직전|직후|때로|날로|돌아|되돌|뭐였|어떻게|무슨|remember|rewind|happened)/i.test(w)).slice(-16);
+    if (!terms.length) return [];
+    const matches = [], counts = new Map();
+    for (const m of eligible) {
+        if (m.visibility !== 'public' || m.retired || m.misbelief || m.trigger || m.pinned || !m.turnIndex
+            || m.turnIndex >= before || !['event', 'fact', 'promise', 'relationship'].includes(m.kind)
+            || INTIMATE_RE.test(m.summary)) continue;
+        const body = toSimp(String(m.summary || '').toLowerCase());
+        if (!terms.some(w => body.includes(w))) continue;
+        const words = contentWords(body);
+        const hits = terms.filter(w => words.has(w));
+        if (!hits.length) continue;
+        for (const w of hits) counts.set(w, (counts.get(w) || 0) + 1);
+        const people = new Set((m.entities || []).map(keyOfEntity));
+        const shared = [...named].filter(k => people.has(k)).length;
+        if (named.size && people.size && shared < Math.min(named.size, 2)) continue;
+        matches.push({ m, hits, shared });
+    }
+    const ranked = [];
+    for (const { m, hits, shared } of matches) {
+        const cues = hits.filter(w => counts.get(w) <= Math.max(3, eligible.length * 0.12));
+        if (cues.length < 2 && !(cues.length === 1 && counts.get(cues[0]) === 1 && cues[0].length >= 3)) continue;
+        // 옛일을 떠올린 기록보다 그 사건 자체를 우선한다.
+        const retelling = /이전 시간선|기억을? (?:떠올|되찾)|회상했|회상하며|recalled how|earlier timeline/i.test(m.summary);
+        const weight = cues.reduce((sum, w) => sum + 1 / Math.sqrt(counts.get(w)), 0) + Math.min(shared, 2) * 0.3 - (retelling ? 0.15 : 0);
+        ranked.push({ m, cues, weight });
+    }
+    ranked.sort((a, b) => b.weight - a.weight || a.m.turnIndex - b.m.turnIndex);
+    const best = ranked[0];
+    if (!best || stillSeen(best.m)) return [];
+    // 같은 단서를 가진 다른 시점이 여럿이면 원래 검색에 맡긴다.
+    if (!first && ranked.some(r => r.weight === best.weight && r.m.turnIndex !== best.m.turnIndex)) return [];
+    return [best];
+}
+
 async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { continuing = false, narratorMode = false } = {}) {
     // 아직 원문으로 보이는 기억인가 — 장부에는 싣지 않는다 (buildPacketSections 와 같은 잣대)
     const seenFrom = visibleFrom();
@@ -10636,23 +10675,58 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
     const reset = store.turns.find(t => t.rewind && !t.failed && currentTurn - t.turnIndex >= 0 && currentTurn - t.turnIndex <= 1 && opening.test(t.summary));
     const arrival = /(?:회귀|되감|돌아갔|돌아가|돌아왔|시간을 거슬러)/.test(queryText)
         && /(?:들이닥치|들어오|찾아오|방문하)기\s*(?:바로\s*)?(?:직전|전으로)/.test(queryText);
-    const request = opening.test(queryText) || arrival ? queryText : reset?.summary?.split(opening)[0];
+    const followReset = continuing || /^(?:그\s*뒤는|그다음|그래서|계속|응|continue|then)[?.!… ]*$/i.test(queryLower);
+    const request = opening.test(queryText) || arrival ? queryText : followReset && reset?.summary?.split(opening)[0];
     if (request && settings.topK > 0 && settings.recallTune !== false) {
         const names = new Set((store.characters || []).filter(c => !c.disabled && cardNamedIn(request.toLowerCase(), c)).map(c => keyOfEntity(c.name)));
         const pair = names.size === 2 ? names : names.size < 2 ? new Set([...names, ...onStageKeys]) : names;
-        const events = eligible.filter(m => m.turnIndex >= 1 && m.turnIndex <= 3 && m.kind === 'event' && m.visibility === 'public'
+        const events = eligible.filter(m => m.turnIndex >= 1 && (m.turnIndex <= 3 || opening.test(m.summary)) && m.kind === 'event' && m.visibility === 'public'
             && !m.retired && !m.misbelief && !m.trigger && !m.pinned && !stillSeen(m) && !INTIMATE_RE.test(m.summary)
             && !(m.tags || []).includes('episode_raw') && pair.size === 2 && [...pair].every(k => (m.entities || []).some(e => keyOfEntity(e) === k)))
             .sort((a, b) => a.turnIndex - b.turnIndex);
         const place = arrival && String(queryText).match(/([가-힣]{2,})(?:에|으로|의 문을)\s*(?:문을? 밀고\s*)?(?:들이닥치|들어오|찾아오)/)?.[1];
-        if (events[0]?.turnIndex === 1 && (!arrival || (place && events[0].summary.includes(place)))) {
+        const explicit = events.find(m => opening.test(m.summary) && !/회상|회귀|기억을 떠올|되돌아/.test(m.summary));
+        if (explicit && !arrival && events[0]?.turnIndex !== 1) events.splice(0, events.indexOf(explicit));
+        if ((events[0]?.turnIndex === 1 || (explicit && events[0] === explicit)) && (!arrival || (place && events[0].summary.includes(place)))) {
             const focus = [events[0]];
-            const next = !reset && !arrival && !/회귀|직전|되감|돌아가|돌아왔|rewind/i.test(request) && events.find(m => m.turnIndex > 1);
+            const next = !reset && !arrival && !/회귀|직전|되감|돌아가|돌아왔|rewind/i.test(request) && events.find(m => m.turnIndex > events[0].turnIndex && m.turnIndex <= events[0].turnIndex + 2);
             if (next && settings.topK > 1) focus.push(next);
             const rest = selected.filter(c => !focus.includes(c.m) && !(focus.some(m => m.turnIndex === c.m.turnIndex) && (c.m.tags || []).includes('episode_raw')));
             let slots = settings.topK - focus.length;
             selected.splice(0, selected.length, ...focus.map(m => ({ m })), ...rest.filter(c => stillSeen(c.m) || slots-- > 0));
             for (const m of focus) trace.set(m.id, { reason: '첫 만남 · 도입부 사건', mode: 'opening' });
+        }
+    }
+    const rewinding = /회귀|시간을?\s*되감|(?:직전|날|때|시점)(?:으로|로)\s*(?:되)?돌아|\b(?:rewind|time loop|went back in time)\b|時間を戻|回到过去/i;
+    const rewindNow = rewinding.test(queryLower);
+    const revisit = pastQuery || beforeQuery || afterQuery || rewindNow || /더라|였지|했지|했던\s*(?:일|날)|remember|what happened|覚えて|记得/i.test(question);
+    const recentReset = followReset && (!rewindNow || continuing)
+        && store.turns.find(t => t.rewind && !t.failed && currentTurn >= t.turnIndex && currentTurn - t.turnIndex <= 1);
+    // 직전·직후 자체를 물으면 앞뒤 사건을 고르는 기존 순서를 지킨다.
+    const adjacentAsk = (beforeQuery || afterQuery) && !rewindNow && !recentReset;
+    if (tune && settings.topK > 0 && !latestRaw && !adjacentAsk && (revisit || recentReset) && !selected.some(c => trace.get(c.m.id)?.mode === 'opening')) {
+        const resetText = String(recentReset?.summary || '').toLowerCase();
+        const text = recentReset ? (resetText.split(rewinding)[0].trim() || resetText) : queryLower;
+        const named = new Set((store.characters || []).filter(c => !c.disabled && cardNamedIn(text.toLowerCase(), c)).map(c => keyOfEntity(c.name)));
+        const [hit] = episodeFocus(text, eligible, {
+            skip: w => isTemporalMeta(w) || isNameBit(w) || koCommon(w) || BROAD_CUE.has(w) || FUNC_NOUN.has(w) || commonVerbForm(w) || isStopWord(w),
+            stillSeen, named, keyOfEntity, before: recentReset ? recentReset.turnIndex : Infinity,
+            first: /처음|최초|\bfirst\b|初めて|第一次/.test(text),
+        });
+        if (hit) {
+            const { m, cues } = hit;
+            const raw = (m.tags || []).includes('episode_raw');
+            const rest = selected.filter(c => c.m.id !== m.id && !(c.m.turnIndex === m.turnIndex && (raw || (c.m.tags || []).includes('episode_raw'))));
+            let slots = settings.topK - 1, kind = 1, turn = 1;
+            selected.splice(0, selected.length, { m }, ...rest.filter(c => {
+                if (stillSeen(c.m)) return true;
+                if (c.m.kind === m.kind && kind >= settings.maxPerKind && !c.state && !c.lastingKeep) return false;
+                if (c.m.turnIndex === m.turnIndex && turn >= settings.maxPerTurn) return false;
+                if (c.m.kind === m.kind) kind++;
+                if (c.m.turnIndex === m.turnIndex) turn++;
+                return slots-- > 0;
+            }));
+            trace.set(m.id, { ...trace.get(m.id), mode: 'episode', reason: '사건 단서 일치 · ' + cues.join(', '), rewind: !!recentReset || rewindNow });
         }
     }
     return { selected: selected.map(s => s.m), hiddenProtected, pinned, triggered, trace, intent, shortQ, centered: !!center };
@@ -11685,7 +11759,7 @@ async function buildPacketSections(query, supervisorPlan) {
     const chapterCovers = (m) => summaries.some(c => c.level === 'chunk' && !c.carried
         && m.turnIndex >= c.fromTurn && m.turnIndex <= c.toTurn && textOverlap(m.summary, c.text) >= 0.8);
     const publicRecallDeduped = publicRecall.filter(m =>
-        m.pinned || trace.get(m.id)?.mode === 'opening' || (m.excerpt && m.excerpt.length <= 160 && !(m.tags || []).includes('episode_raw'))
+        m.pinned || ['opening', 'episode'].includes(trace.get(m.id)?.mode) || (m.excerpt && m.excerpt.length <= 160 && !(m.tags || []).includes('episode_raw'))
         || !(milestoneTexts.some(t => textOverlap(m.summary, t) >= 0.6) || chapterCovers(m)));
 
     // 기록이 몇 답변 늦었는지 — 장면·상태는 그 시점 값이다 (묶어 기록·기록 지연 때문에 최근 답변은 아직 안 적혔다)
@@ -12253,8 +12327,11 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
         if (recall.some(m => parts.trace?.get(m.id)?.mode === 'opening')) {
             lines.push('Opening scene reference only: do not infer earlier visits, introductions or familiarity from later bonds or a mutual acquaintance. At a reset, later events are not shared history. Follow the current scene, including any explicitly retained memories. Do not replay the original outcome.');
         }
+        if (recall.some(m => parts.trace?.get(m.id)?.rewind)) {
+            lines.push('The recalled event marks a point in the original timeline. Respect the exact point of return. Its outcome and later changes have not happened there yet unless the new scene establishes them. Only those explicitly retaining memories know the future.');
+        }
         const orderedRecall = bookendOrder(recall.map((m, origIdx) => ({ m, origIdx })));
-        orderedRecall.forEach(({ m, origIdx }) => lines.push(formatMemoryLine(m, quotesOn && origIdx < excerptLimit, parts.storyAges, parts.turnNow, banned)));
+        orderedRecall.forEach(({ m, origIdx }) => lines.push(formatMemoryLine(m, quotesOn && origIdx < excerptLimit && !(parts.trace?.get(m.id)?.mode === 'episode' && (m.tags || []).includes('episode_raw')), parts.storyAges, parts.turnNow, banned)));
         if (recall.some(m => absentNotes.has(m.id))) lines.push('("not witnessed by X": X is in this scene but was elsewhere when that happened — X knows of it only if the story has shown X being told.)');
     }
     // 원문 회상 — 숨긴 옛 대화의 그 대목 그대로. 매 턴 달라지는 것이라 여기에만 싣고, 인용을 떼는 단계에서는 함께 뗀다
@@ -12555,6 +12632,7 @@ async function buildPacketWithinBudget(query, supervisorPlan) {
     if (empty && !parts.narratorMode) return finish('', 0, 0);
 
     // 예산 부족 시 자료실 대목부터 줄인다 (배경 참고는 우선순위 최하)
+    const focused = parts.publicRecall.find(m => ['opening', 'episode'].includes(parts.trace.get(m.id)?.mode));
     const ladder = [
         {},
         { excerptLimit: 3 },
@@ -12566,6 +12644,7 @@ async function buildPacketWithinBudget(query, supervisorPlan) {
         { withExcerpts: false, recallLimit: 3, protectedLimit: 2, compactArcs: true, summaryLimit: 4, charLimit: 6, extraLimit: 4, sourceLimit: 0 },
         { withExcerpts: false, recallLimit: 3, protectedLimit: 2, compactArcs: true, summaryLimit: 2, charLimit: 6, extraLimit: 4, sourceLimit: 0 },
         { withExcerpts: false, recallLimit: 2, protectedLimit: 1, summaryLimit: 1, stateLimit: 6, charLimit: 4, extraLimit: 3, sourceLimit: 0, includeSupervisorDetail: false },
+        ...(focused ? [{ withExcerpts: false, recallLimit: parts.publicRecall.indexOf(focused) + 1, protectedLimit: 0, summaryLimit: 0, stateLimit: 2, ruleLimit: 3, charLimit: 2, extraLimit: 0, sourceLimit: 0, includeSupervisorDetail: false }] : []),
         { withExcerpts: false, recallLimit: 0, protectedLimit: 0, summaryLimit: 1, stateLimit: 4, ruleLimit: 4, charLimit: 2, extraLimit: 2, sourceLimit: 0, includeSupervisorDetail: false },
         { withExcerpts: false, recallLimit: 0, protectedLimit: 0, summaryLimit: 0, stateLimit: 0, ruleLimit: 0, charLimit: 0, extraLimit: 0, sourceLimit: 0, includeSupervisorDetail: false },
     ];
