@@ -7303,7 +7303,7 @@ function queueCommit(mesId, opts) {
 // 요약을 쓸 때 보는 옛 참고 사본만 줄인다 (저장된 요약은 그대로). 직전 장은 전문, 그 앞은 시간 · 남은 변화 · 미해결과
 // 무게 있는 사건(★ · 약속 · 비밀 · 첫 일 · 죽음 …), 이번 구간과 낱말이 겹치는 사건만 남긴다.
 // 다른 언어 · 회귀가 걸린 글은 낱말로 가려낼 수 없어 전문으로 둔다.
-const WEIGHTY_LINE = /★|처음|첫 |약속|맹세|비밀|정체|발각|고백|거절|이별|죽음|죽었|사망|회귀|배신|오해|first|promise|vow|secret|confess|betray|death|died|初め|約束|秘密|死|第一次|约定/i;
+const WEIGHTY_LINE = /★|처음|첫 |약속|맹세|비밀|정체|발각|고백|거절|이별|헤어|결혼|약혼|청혼|임신|출산|태어|죽음|죽었|죽이|사망|살해|장례|다쳤|부상|상처를 입|쓰러|입원|수술|회귀|배신|오해|떠났|떠나기로|이사|가출|실종|납치|해고|퇴사|입학|졸업|체포|감옥|선물|반지|입맞|키스|\b(?:first|promise|vow|secret|confess|betray|death|died|killed|wedding|married|engaged|pregnan|born|injur|wounded|hospital|left for|moved|missing|kidnap|fired|arrest|gift|ring|kiss)|初め|約束|秘密|死|結婚|妊娠|怪我|入院|引っ越|第一次|约定|结婚|怀孕|受伤|住院|搬家/i;
 function chapterReference(text, current) {
     if (!current || text.length < 500 || mainScript(current) !== mainScript(text)
         || !/^PLOT:\s*$/m.test(text) || !/^(SHIFTS|OPEN):/m.test(text)

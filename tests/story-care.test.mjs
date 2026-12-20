@@ -217,3 +217,13 @@ test('시야는 그 사람을 직접 짚은 기록만 세고 상관없는 비밀
     assert.match(of('미나').line,/^알고 있음 1　모름 0　짐작 1\n/);
     assert.doesNotMatch(rows.map(r=>r.line).join(''),/미확인/);
 });
+
+test('결혼·이사·부상 같은 무게 있는 사건은 이번 구간과 겹치지 않아도 참고문에 남는다',async t=>{
+    const {a,s}=await run(t,['previousSummariesForContext']);
+    const pad=' 그날은 바람이 조금 불었고 거리엔 사람이 드물었으며 가게들이 일찍 문을 닫았고, 골목 끝 가로등이 하나둘 켜지기 시작했다.';
+    const text='WHEN: 밤\nPLOT:\n'+['시장에서 사과를 골랐다.','언니가 다음 달 결혼한다고 알렸다.','옆집이 이사를 갔다.','계단에서 넘어져 발목을 다쳤다.','강변을 오래 걸었다.','국수를 먹었다.'].map(x=>'- '+x+pad).join('\n')+'\nSHIFTS: 변화\nOPEN: 남은 일';
+    s.chunkSummaries=[1,4].map(fromTurn=>({fromTurn,toTurn:fromTurn+2,text}));
+    const reduced=a.previousSummariesForContext(s,8,'라디오를 켜고 차를 마셨다.');
+    for(const word of ['결혼','이사','다쳤다']) assert.equal(reduced.split(word).length,3,word);
+    for(const word of ['사과를','강변을','국수를']) assert.equal(reduced.split(word).length,2,word);
+});
