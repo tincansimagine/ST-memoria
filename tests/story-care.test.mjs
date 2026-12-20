@@ -102,3 +102,12 @@ test('갈림길은 회귀 직전과 회귀 뒤를 다른 면에 담는다',async
     assert.match(r.line,/되돌아/);
     assert.doesNotMatch(r.back,/되돌아/);
 });
+
+test('지윤이 있어도 지도는 단서로 남고 외자 이름은 조사까지 제외',async t=>{
+    const {a,s}=await run(t,['recallNamePart']);
+    assert.equal(a.recallNamePart('지도',['지윤']),false);
+    assert.equal(a.recallNamePart('린도',['린']),true);
+    s.characters=[{name:'지윤'},{name:'서윤'}];
+    s.memories=['공항에서 지도를 누군가에게 선물했다.','공항에서 수첩을 건넸다.','식당에서 지도를 펼쳤다.'].map((summary,i)=>memory('x'+i,{summary,turnIndex:i+1,entities:['서윤']}));
+    assert.ok((await a.retrieveMemories('공항에서 지도를 남에게 준 날로 회귀했다.',[])).trace.has('x0'));
+});

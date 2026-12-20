@@ -9873,6 +9873,13 @@ function episodeFocus(text, eligible, { skip, stillSeen, named, keyOfEntity, bef
     return [best];
 }
 
+function recallNamePart(w, names, titles = new Set()) {
+    const st = looseStem(w);
+    // '지도'의 '지'가 '지윤'에 들어간다고 지도까지 이름으로 빼지 않는다.
+    const single = /^[가-힣]$/.test(st) && st !== w;
+    return titles.has(w) || titles.has(st) || names.some(n => n.includes(w) || (single ? n === st : n.includes(st)));
+}
+
 async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { continuing = false, narratorMode = false } = {}) {
     // 아직 원문으로 보이는 기억인가 — 장부에는 싣지 않는다 (buildPacketSections 와 같은 잣대)
     const seenFrom = visibleFrom();
@@ -10094,7 +10101,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
             if (TITLE_SHAPE.test(st) || TITLE_SHAPE.test(next[1]) || ([...st].length >= 2 && noted.includes(st))) { titleAfterName.add(next[1]); titleAfterName.add(st); }
         }
     }
-    const isNameBit = (w) => { const st = looseStem(w); return titleAfterName.has(w) || titleAfterName.has(st) || allNames.some(n => n.includes(st) || n.includes(w)); };
+    const isNameBit = w => recallNamePart(w, allNames, titleAfterName);
     const rareWords = rareQueryWords(queryText, [...indexLower.values()]).filter(r => (lexW.wordDf.get(r.word) || 0) <= Math.max(2, lexW.n * 0.02) && !isNameBit(r.word) && !isTemporalMeta(r.word) && !verbStems(r.word).length && !koCommon(r.word) && !ONE_SYL_VERB_FORM.test(r.word) && !BROAD_CUE.has(r.word) && !BROAD_CUE.has(looseStem(r.word))
         // 한 글자 이름씨에 조사가 붙은 말("문을 · 손이")은 글자 조각으로 세면 딴 낱말("방문을 · 양손이")에 걸린다 — 한 글자 이름씨는 아래에서 따로, 더 엄하게 센다
         && !(/^[가-힣]{2}$/.test(r.word) && [...looseStem(r.word)].length === 1)
@@ -10154,6 +10161,12 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
                 seenKana.add(hk);
             }
             const forms = stemSet('', [w]);
+            if (/^[가-힣]{2}$/.test(w) && looseStem(w).length === 1) {
+                forms.delete(looseStem(w));
+                for (const raw of queryTokens) {
+                    if (raw.length === 3 && raw.startsWith(w) && contentWords(raw).has(w)) forms.add(raw);
+                }
+            }
             for (const c of conceptTags(forms)) forms.add(c);
             topicByWord.push([...forms].filter(f => !f.startsWith('~p:')));
         }
