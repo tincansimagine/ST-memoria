@@ -10057,6 +10057,12 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
             topicByWord.push([...forms].filter(f => !f.startsWith('~p:')));
         }
     }
+    // 문두에서 부른 이름은 상대를 지정할 뿐 그 사람의 과거를 묻는 단서는 아니다.
+    const addressed = new Set();
+    const leadName = queryLower.match(/^[\s"'“「]*([^,，!！?？:：\n]{1,40})[,，!！?？:：]/u)?.[1]?.trim();
+    if (leadName) for (const c of store.characters || []) {
+        if ([c.name, ...(c.aliases || [])].some(n => n && [leadName, leadName.replace(/(?:아|야|님|씨)$/, '').trim()].includes(String(n).toLowerCase()))) addressed.add(keyOfEntity(c.name));
+    }
     const isCasualChat = CASUAL_SMALLTALK_RE.test(queryLower);
     // 지금 장면이 살을 맞대는 장면인가(내 말 · 직전 답의 끝), 옛일을 짚거나 사실을 묻는 말인가 — 둘 다 아니면 그런 장면의 기억은 싣지 않는다
     const heatedNow = INTIMATE_RE.test(queryLower) || INTIMATE_RE.test(sceneTail(String(sceneText || ''), 600));
@@ -10366,8 +10372,8 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
             // 단서가 아직 안 붙은 옛 기억은 낱말로 찾을 길이 없다 — 내용이 있는 말일 때는 예전처럼 이름만 겹쳐도 남긴다 (단서가 붙으면 이 길은 닫힌다)
             // 어디에나 나오는 사람뿐이면 그 길도 닫는다 — 지문에 이름이 한 번 적힌 것만으로("도겸의 배에 뺨을 기댄다") 그 사람의 센 장면들이 딸려 왔다
             // 자리에 없는 사람을 이름으로 꺼냈으면("현우 형한테는 미안하긴 해") 부른 것이 아니라 그 사람 이야기를 하는 것이다 — 그 사람의 기억을 남긴다
-            const keep = allowNameOnlyFallback || c.situationalLasting || (!c.m.cueRev && !isCasualChat && (asks || substance >= 1) && c.whoKeys.some(k => !everywhereKey(k)))
-                || c.whoKeys.some(k => namedKeys.has(k) && !everywhereKey(k) && !onStageKeys.has(k));
+            const keep = allowNameOnlyFallback || c.situationalLasting || (!c.whoKeys.every(k => addressed.has(k)) && ((!c.m.cueRev && !isCasualChat && (asks || substance >= 1) && c.whoKeys.some(k => !everywhereKey(k)))
+                || c.whoKeys.some(k => namedKeys.has(k) && !everywhereKey(k) && !onStageKeys.has(k))));
             if (!keep) { candidates.splice(i, 1); trace.delete(c.m.id); steppedOut.add(c.m.id); continue; }
             if (c.whoKeys.some(k => solved.has(k))) {
                 c.score *= 0.85;
