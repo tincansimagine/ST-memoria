@@ -28,3 +28,45 @@ test('장소가 같아도 행위가 다른 사건을 구별한다', async t => {
         assert.equal(r.selected[0]?.id,id);
     }
 });
+
+test('압축본은 유지하고 새 회상을 이어 붙이며 시점 변경·해제 때 빠진다', async t => {
+    const {a,s}=await setup(t,['buildPacketWithinBudget','ledgerBaseFrom','replaceLedgerBase','activeLedgerBase']);
+    const q='은서의 오르골 기억나?';
+    a.context.chat.splice(0,Infinity,{is_user:true,mes:q});
+    const parts=await a.buildPacketSections(q);
+    const base=a.ledgerBaseFrom(parts,'두 사람은 항구를 떠났다.',s);
+    s.packetPin={text:'이전 고정'};
+    a.replaceLedgerBase(s,JSON.parse(JSON.stringify(base)));
+    assert.equal(s.packetPin,undefined);
+    s.turnCounter++;
+    s.memories.push(memory('new',{turnIndex:101,summary:'서준의 새 소식'}));
+    for(const splitInjection of [true,false]){
+        a.getSettings().splitInjection=splitInjection;
+        const packet=await a.buildPacketWithinBudget(q);
+        assert.match(packet.text,/항구를 떠났다/);
+        assert.match(packet.text,/오르골/);
+        assert.ok(packet.tokens <= a.getSettings().tokenBudget);
+    }
+    s.turnCounter=99;
+    assert.equal(a.activeLedgerBase(s),null);
+    s.turnCounter=101;
+    a.getSettings().ledgerOff=['story'];
+    assert.equal(a.activeLedgerBase(s),null);
+    a.replaceLedgerBase(s,null);
+    assert.equal(s.memories.length,31);
+    assert.doesNotMatch((await a.buildPacketWithinBudget(q)).text,/항구를 떠났다/);
+});
+
+test('직접 압축한 구간은 중복하지 않고 그 뒤의 줄거리는 유지한다', async t => {
+    const {a,s}=await setup(t,['buildPacketWithinBudget','ledgerBaseFrom','replaceLedgerBase','removeDerivedForTurn']);
+    const q='안녕';
+    a.context.chat.splice(0,Infinity,{is_user:true,mes:q});
+    s.turns=[{id:'old',turnIndex:90,mesId:90}];
+    const parts=await a.buildPacketSections(q);
+    a.replaceLedgerBase(s,a.ledgerBaseFrom(parts,'열쇠를 받았다.',s));
+    const r=a.renderPacket({...parts,base:s.ledgerBase,turnNow:120,summaries:[{fromTurn:101,toTurn:110,level:'chunk',text:'문을 열었다.'}]});
+    assert.match(r,/열쇠를 받았다/);
+    assert.match(r,/문을 열었다/);
+    a.removeDerivedForTurn(s,90);
+    assert.equal(s.ledgerBase,undefined);
+});

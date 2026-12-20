@@ -4804,6 +4804,7 @@ function rollbackOrDrop(list, turnIndex) {
 }
 
 function removeDerivedForTurn(store, turnIndex) {
+    if (store.ledgerBase?.turn >= turnIndex) delete store.ledgerBase;
     const turnId = store.turns.find(t => t.turnIndex === turnIndex)?.id;
     for (const b of (store.bonds || [])) if (b.said) b.said = b.said.filter(x => x.turn !== turnIndex);
     store.memories = store.memories.filter(m => m.pinned || m.manual
@@ -12219,8 +12220,12 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
 
     // ── 안정적인 섹션부터 (턴이 지나도 거의 안 바뀜 — 프롬프트 캐싱이 여기까지는 재사용되게)
     const stable = [];
+    if (parts.base) {
+        stable.push('## Story through turn ' + parts.base.turn + ' (background only; newer records and visible dialogue supersede this account)', clean(parts.base.text));
+    }
     const entry = (sec, id, line) => {
         const text = clean(line);
+        if (parts.base?.rows?.[sec + ':' + id] === getStringHash(text) && !['Pledges', 'Plan', 'Canon'].includes(sec)) return;
         stable.push(text);
         collect?.push({ sec, id: `${sec}:${id}`, line: text });
     };
@@ -12553,6 +12558,13 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
             ? '(End of archive. Standing rules: new user contributions and the latest visible scene take priority · novel co-writing may portray all characters · narrator knowledge never becomes shared character knowledge · honor viewpoint and disclosure boundaries.)'
             : '(End of archive. Standing rules: the latest user message and the visible chat outrank everything above · the user\'s character belongs to the user alone · private/secret knowledge stays unspoken · archived material informs the reply, never dictates it.)');
     }
+    if (parts.base) {
+        // 바뀐 줄이 없는 갈래의 빈 제목은 남기지 않는다.
+        for (let i = stable.length - 1; i >= 2; i--) {
+            if (stable[i].startsWith('(Traits and voice') && !stable[i+1]?.startsWith('- ')) stable.splice(i,1);
+            else if (stable[i].startsWith('## ') && (!stable[i+1] || stable[i+1].startsWith('## '))) stable.splice(i,1);
+        }
+    }
     if (split) return { head, stable, volatile };
     return [PACKET_HEADER, ...head, ...stable, ...volatile, PACKET_FOOTER].join('\n');
 }
@@ -12621,14 +12633,45 @@ let injectionEpoch = 0;
 
 /** 토큰 예산에 맞춰 단계적으로 주입 내용을 줄인다. 서약과 캐논은 마지막까지 유지. */
 let supervisorParts = null;
-async function buildPacketWithinBudget(query, supervisorPlan) {
+function ledgerScope() {
+    const s = getSettings();
+    return JSON.stringify([effectivePerspective(), !!s.authorizeCharPrivate, s.ledgerOff || [], s.skipCardPeople, effectivePerspective() === NARRATOR_PERSPECTIVE ? null : [...authorizedEntities()].sort()]);
+}
+
+function activeLedgerBase(store) {
+    const base = store.ledgerBase;
+    return base?.text && typeof base.text === 'string' && base.turn <= store.turnCounter
+        && base.scope === ledgerScope() && base.timeline === timelineStart(store) ? base : null;
+}
+
+function replaceLedgerBase(store, base) {
+    if (base) {
+        store.ledgerBase = base;
+        delete store.packetPin;
+    } else delete store.ledgerBase;
+    delete store.frozenLedger;
+    stableFreeze = null;
+    lastBuildKey = '';
+    packetDraft = packetOverrideOnce = null;
+}
+
+function ledgerBaseFrom(parts, text, store) {
+    const collect = [];
+    renderPacket(parts, { stableMode: getSettings().splitInjection === true, collect });
+    return { text, scope: ledgerScope(), turn: store.turnCounter, timeline: timelineStart(store),
+        rows: Object.fromEntries(collect.map(e => [e.id, getStringHash(e.line)])) };
+}
+
+async function buildPacketWithinBudget(query, supervisorPlan, skipBase = false) {
     const settings = getSettings();
     // 연출 계획을 받느라 방금 지은 것이 있으면 다시 짓지 않는다 — 회상(외부 임베딩 호출 포함)이 한 턴에 두 번 돌던 것. 계획은 장부의 한 칸일 뿐 회상을 바꾸지 않는다
     const held = supervisorParts; supervisorParts = null;
     const parts = held && held.query === query && held.store === getStore() && Date.now() - held.at < 120000
         ? { ...held.parts, supervisorPlan } : await buildPacketSections(query, supervisorPlan);
 
-    const empty = !parts.publicRecall.length && !parts.protectedRecall.length && !parts.locks.length
+    parts.base = skipBase ? null : activeLedgerBase(getStore());
+    if (parts.base) parts.summaries = parts.summaries.filter(x => x.recalled || x.toTurn > parts.base.turn);
+    const empty = !parts.base && !parts.publicRecall.length && !parts.protectedRecall.length && !parts.locks.length
         && !parts.rules.length && !parts.states.length && !parts.characters.length && !parts.scene?.any
         && !parts.milestones.length && !parts.items.length && !parts.summaries.length
         && !(parts.sources || []).length && !parts.supervisorPlan
@@ -12687,9 +12730,14 @@ async function buildPacketWithinBudget(query, supervisorPlan) {
         const done = finish(text, tokens, i, ladder[i]);
         if (splitMode) {
             const parted = await composeSplitPacket(parts, ladder[i], i);
-            if (parted) return { ...done, ...parted, diagnostics: { ...done.diagnostics, evidence: shownEvidence(parts, parted.text), sections: packetSections(parted.text), split: parted.split } };
+            if (parted && parted.tokens <= settings.tokenBudget) return { ...done, ...parted, diagnostics: { ...done.diagnostics, evidence: shownEvidence(parts, parted.text), sections: packetSections(parted.text), split: parted.split } };
         }
         return done;
+    }
+    if (parts.base) {
+        // 공간이 모자라면 압축본만 덜어내고 자동 장부로 계산한다.
+        logActivity('info', '이어가기 압축본이 예산을 넘어 이번에는 자동 장부를 써요.');
+        return buildPacketWithinBudget(query, supervisorPlan, true);
     }
     // 최소 장부도 넘치면 우선순위 높은 서약부터 온전한 항목만 담는다. 잘린 문장은 보내지 않는다.
     const header = parts.narratorMode
@@ -12736,7 +12784,7 @@ async function composeSplitPacket(parts, opts, level) {
     // 머리말 문구가 달라지는 조건이 바뀌면 얼려 둔 장부도 낡은 것이다
     // 꺼 둔 갈래 · 카드에 있는 인물 빼기 · 예산 · 날이 바뀌었는지 · 아는 사람이 갈리는지도 — 바꾼 설정이 얼린 장부에 스물네 턴 묻히지 않게
     const key = [effectivePerspective(), settings.styleGuard !== false, settings.authorizeCharPrivate, getStringHash(String(settings.bannedPhrases || '')), settings.recallVoice || '', settings.storyPace || '',
-        getStringHash(JSON.stringify(settings.ledgerOff || null)), !!settings.skipCardPeople, settings.addressTerms !== false, settings.tokenBudget || 0, settings.storyClock !== false, (parts.storyTotalDays || 0) >= 1, timelineStart(getStore()), storeHasAsymmetry(getStore())].join('|');
+        getStringHash(JSON.stringify(settings.ledgerOff || null)), !!settings.skipCardPeople, settings.addressTerms !== false, settings.tokenBudget || 0, settings.storyClock !== false, (parts.storyTotalDays || 0) >= 1, timelineStart(getStore()), storeHasAsymmetry(getStore())].join('|') + (parts.base ? '|base' + getStringHash(parts.base.text) : '');
     if (!stableFreeze && freezeRestorable) {
         const kept = getStore().frozenLedger;
         if (kept?.text && kept.key === key && Array.isArray(kept.entries)) stableFreeze = { chatId, key: kept.key, level: kept.level || 0, opts: kept.opts || {}, turn: kept.turn || 0, entries: kept.entries, text: kept.text, tokens: await getTokenCountAsync(kept.text) };
@@ -14868,6 +14916,9 @@ function refreshPacketPreview() {
     if (!el.length) return;
     if (el.is(':focus')) return; // 사용자가 수정 중인 내용을 자동 갱신이 덮어쓰지 않게
     const pin = getCurrentChatId() ? getStore().packetPin : null;
+    const base = getCurrentChatId() && getStore().ledgerBase;
+    $('#memoria_base_clear').toggle(!!base);
+    $('#memoria_base_status').text(!base ? '' : pin?.text ? '고정 중에는 이어가기가 쉬어요.' : activeLedgerBase(getStore()) ? 't' + base.turn + '까지 압축 · 이후 자동 갱신' : '시점이나 설정이 바뀌어 자동 장부를 쓰고 있어요.');
     const $banner = $('#memoria_packet_pin_banner');
     $('#memoria_packet_pin')
         .toggleClass('fa-thumbtack', !pin?.text)
@@ -14875,7 +14926,7 @@ function refreshPacketPreview() {
         .attr('title', pin?.text ? '고정 해제 — 자동 장부로 돌아갑니다' : '지금 미리보기 내용을 이 채팅에 계속 고정합니다');
     if (packetDraft != null) {
         el.val(packetDraft);
-        $banner.show().html('✨ <b>사서가 새로 쓴 초안</b>입니다 — 아직 주입되지 않았어요. 고칠 곳이 있으면 고친 뒤 <b>✏</b>(다음 응답 1회) 또는 <b>📌</b>(해제할 때까지 계속)로 적용하세요. <span class="memoria-packet-discard" style="text-decoration:underline; cursor:pointer;">초안 버리기</span>');
+        $banner.show().html('✨ <b>사서가 새로 쓴 초안</b>입니다 — 아직 주입되지 않았어요. 고칠 곳이 있으면 고친 뒤 <b>✏</b>(다음 응답 1회) 또는 <b>📌</b>(해제할 때까지 계속)로 적용하세요. 자동 갱신하려면 아래 「이 장부부터 이어가기」를 누르세요. <span class="memoria-packet-discard" style="text-decoration:underline; cursor:pointer;">초안 버리기</span>');
         $('#memoria_packet_tokens').text('초안');
         return;
     }
@@ -16731,6 +16782,41 @@ function bindUI() {
         await updateInjection();
         toastr.success('고정을 해제했습니다. 다시 매 턴 서고에서 장부를 만듭니다.', 'Memoria');
     };
+    $('#memoria_base_edit').on('click', async function () {
+        if (!getCurrentChatId()) return toastr.info('먼저 채팅을 열어 주세요.', 'Memoria');
+        const store = getStore(), turn = store.turnCounter, scope = ledgerScope(), ctx = getContext();
+        const valid = () => getCurrentChatId() && getStore() === store && turn === store.turnCounter && scope === ledgerScope();
+        const current = activeLedgerBase(store);
+        const preview = String($('#memoria_packet_preview').val() || '');
+        const edited = preview !== lastPacketText && !preview.startsWith('(주입할 내용이 없습니다');
+        const start = packetDraft != null || edited ? preview : current?.text || '';
+        const raw = await scrollingPopup(ctx, '이 장부부터 이어가기 — 지금까지의 줄거리를 짧게 적거나 압축본을 붙여 넣어 주세요. 이후 바뀐 기록과 회상은 계속 갱신돼요. 원본은 서고에 남아요. 비밀과 지금 장면을 넣으면 다음 답에도 계속 보이니 빼 주세요.', ctx.POPUP_TYPE.INPUT, start, { rows: 12, okButton: '검토' });
+        if (typeof raw !== 'string' || !raw.trim() || !valid()) return;
+        const text = raw.trim().replace(/<\/?memoria_(?:ledger|now)>/gi, '').trim();
+        const tokens = await getTokenCountAsync(text);
+        if (!text || tokens > getSettings().tokenBudget * 0.65) return toastr.warning('새 기억을 넣을 자리가 필요해요. 주입 예산의 65% 이내로 줄여 주세요.', 'Memoria');
+        if (!valid()) return;
+        const ok = await scrollingPopup(ctx, `약 ${tokens}토큰을 기준으로 저장할까요? 기존 고정과 1회 수정은 풀려요. 개요에서 해제하면 자동 장부로 돌아가요.`, ctx.POPUP_TYPE.CONFIRM, '', {okButton:'이어가기'});
+        if (!ok || !valid()) return;
+        const parts = await buildPacketSections(currentRecallQuery(), null);
+        if (!valid()) return;
+        const base = ledgerBaseFrom(parts, text, store);
+        if (!addCheckpoint(store, '장부 이어가기 전', uuidv4())) return toastr.warning('복구 지점을 만들 수 없어 취소했어요.', 'Memoria');
+        replaceLedgerBase(store, base);
+        persistStore();
+        $('#memoria_packet_preview').blur();
+        await updateInjection();
+        refreshPacketPreview();
+    });
+    $('#memoria_base_clear').on('click', async function () {
+        const store = getStore(), ctx = getContext();
+        if (!store.ledgerBase || !await scrollingPopup(ctx, '압축본을 해제하고 자동 장부로 돌아갈까요?', ctx.POPUP_TYPE.CONFIRM) || getStore() !== store) return;
+        if (!addCheckpoint(store, '장부 이어가기 해제 전', uuidv4())) return toastr.warning('복구 지점을 만들 수 없어 취소했어요.', 'Memoria');
+        replaceLedgerBase(store, null);
+        persistStore();
+        await updateInjection();
+        refreshPacketPreview();
+    });
     $('#memoria_packet_pin').on('click', async function () {
         if (!getCurrentChatId()) { toastr.warning('열린 채팅이 없습니다.', 'Memoria'); return; }
         const store = getStore();
@@ -19395,6 +19481,7 @@ async function executeRewindAfter(n, { label = '' } = {}) {
         store.items = store.items.filter(i =>
             i.manual || survivingTurns.has(i.firstTurn) || survivingTurns.has(i.updatedTurn));
     }
+    if (store.ledgerBase?.turn > plan.lastKeptTurn) delete store.ledgerBase;
     if (store.packetPin?.turn > plan.lastKeptTurn) {
         store.packetPin = null;
         toastr.info('되감은 지점 뒤에 고정했던 장부를 풀었습니다.', 'Memoria');

@@ -2,7 +2,7 @@
     <!-- Memoria — Copyright (c) 2026 tincansimagine. All rights reserved. 수정 · 재배포 · 재업로드 금지. 허락 범위는 LICENSE 참고. -->
     <div class="inline-drawer">
         <div class="inline-drawer-toggle inline-drawer-header">
-            <b class="memoria__brand"><span class="memoria__moon" aria-hidden="true"></span><span class="memoria__brand-text"><small>MEMORIA</small><span>장기기억 서고</span></span><span class="memoria__stars" aria-hidden="true">✦ ✧</span><span class="memoria__version" title="© 2026 tincansimagine · All rights reserved · 수정 · 재배포 금지">v2.31.102</span></b>
+            <b class="memoria__brand"><span class="memoria__moon" aria-hidden="true"></span><span class="memoria__brand-text"><small>MEMORIA</small><span>장기기억 서고</span></span><span class="memoria__stars" aria-hidden="true">✦ ✧</span><span class="memoria__version" title="© 2026 tincansimagine · All rights reserved · 수정 · 재배포 금지">v2.31.103</span></b>
             <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content">
@@ -112,6 +112,11 @@
                     </div>
                     <div id="memoria_packet_pin_banner" class="memoria__hint" style="display:none;"></div>
                     <textarea id="memoria_packet_preview" class="memoria__preview" rows="12"></textarea>
+                    <div class="memoria__button-row">
+                        <button type="button" class="menu_button" id="memoria_base_edit">이 장부부터 이어가기</button>
+                        <button type="button" class="menu_button" id="memoria_base_clear" style="display:none">이어가기 해제</button>
+                    </div>
+                    <p class="memoria__hint">직접 쓴 요약이나 사서 초안을 기준으로 새 기억을 이어 붙여요. 원래 기록은 남아요. <b id="memoria_base_status"></b></p>
                     <details class="memoria__details" data-dev-only="1">
                         <summary>회상 경로 · 무엇이 주입됐나요?</summary>
                         <div id="memoria_recall_diagnostics" aria-live="polite"></div>
