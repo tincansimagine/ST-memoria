@@ -3052,3 +3052,12 @@ body[data-memoria-paper="dark"] :is(#memoria_settings, .memoria-pop) :is(.memori
     #memoria_settings .mmv-bar { flex-wrap: wrap; justify-content: end; }
     #memoria_settings .mmv-views { flex-basis: 100%; }
 }
+
+#memoria_album { margin: 12px 0; overflow-wrap: anywhere; }
+#memoria_album summary { cursor: pointer; padding: 10px 0; }
+#memoria_album .mm-film-row { display:flex; flex-wrap:wrap; gap:6px; align-items:center; justify-content:center; margin:10px 0; }
+#memoria_album button { background:transparent; color:inherit; border:1px solid #9888b580; border-radius:16px; padding:6px 10px; cursor:pointer; }
+#memoria_album button:is(:hover,.is-lit) { background:#9583c74d; border-color:#bfb0ef; }
+#memoria_album .mm-frame { background:radial-gradient(circle at 90% 19%,#ffe4be 0 10px,transparent 11px),linear-gradient(150deg,#252444,#764864); color:#fffbef; border-radius:14px; margin:10px auto; padding:22px; touch-action:pan-y pinch-zoom; }
+#memoria_album .mm-frame small { display:block; color:#ffe4be; width:83%; }
+#memoria_album .mm-frame p { font:1.08em/1.85 serif; white-space:pre-wrap; margin:24px 0; }

@@ -61,3 +61,16 @@ test('번역한 요약에서 근거가 빠지면 다시 확인하고 번호는 �
     assert.deepEqual(result.unverified,[]);
     assert.doesNotMatch(result.text,/src/);
 });
+
+test('현상실은 공개 원문만 담고 수정·숨김·별표를 구분한다', async t=>{
+    const {a,s}=await run(t,['albumRows','mesHashOf']);
+    const msg={mes:'가방을 건넸다.'};
+    a.context.chat.splice(0,Infinity,msg);
+    s.turns[0].mesHash=a.mesHashOf(msg);
+    const m=memory('x',{mesId:0,summary:'건넴',excerpt:msg.mes});
+    s.memories=[m,{...m,visibility:'secret'},{...m,disabled:true}];
+    assert.equal(a.albumRows(s,{}).length,1);
+    assert.equal(a.albumRows(s,{stars:true}).length,0);
+    msg.mes+=' 바뀜';
+    assert.equal(a.albumRows(s,{}).length,0);
+});
