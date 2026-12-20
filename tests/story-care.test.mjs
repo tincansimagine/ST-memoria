@@ -146,3 +146,43 @@ test('다음 장과 낱말이 전혀 겹치지 않아도 한 번뿐인 사건은
     s.chunkSummaries=[{fromTurn:1,toTurn:3,text},{fromTurn:4,toTurn:7,text:text.replace('창틀에 열쇠를 숨겼다.','새 신발을 샀다.')}];
     assert.match(a.previousSummariesForContext(s,8,'밤에 돌아왔다.'),/열쇠/);
 });
+
+test('시점 뒤에 드문 행동이 이어진 기억은 주변 장면보다 먼저 장부에 실린다',async t=>{
+    const {a,s}=await run(t,['buildPacketWithinBudget']);
+    s.turnCounter=60;
+    s.memories=Array.from({length:45},(_,i)=>memory('e'+i,{
+        mesId:i,turnIndex:i+1,entities:['서윤'],cueRev:1,
+        summary: ['서윤이 오래된 비리를 폭로하며 떠났다.', '서윤이 마당에서 우산을 펼쳤다.',
+            '서윤이 출발 직전 숨긴 계약을 폭로하며 사표를 냈다.', '서윤이 퇴근 직전 전화를 걸었다.'][i] || '가게 문을 닫았다.'
+    }));
+    const q='직전 폭로하며 그때 무슨 일이 있었더라?';
+    a.context.chat.splice(0,Infinity,...Array(61).fill(null),{is_user:true,mes:q});
+    const packet=await a.buildPacketWithinBudget(q);
+    const included=packet.diagnostics.rows.filter(r=>r.included);
+    assert.equal(included[0]?.id,'e2');
+    assert.equal(included[0]?.mode,'direct');
+});
+
+test('시점과 행동은 같은 문장에서 같은 순서로 한 사건에만 맞아야 한다',async t=>{
+    const {a}=await run(t,['timedActionRecall']);
+    const q='직후 귀환하며 그때 무슨 일이 있었지?';
+    const match=(texts,question=q,df=1)=>a.timedActionRecall(question,[['귀환하며']],texts.map((summary,i)=>memory(i,{summary})),
+        {n:50,wordDf:new Map([['귀환',df],['귀환하',df]])});
+    const line='출항 직후 귀환하며 소식을 알렸다.';
+    assert.equal(match([line])?.id,0);
+    assert.equal(match([line,line]),null);
+    assert.equal(match([line],q,30),null);
+    assert.equal(match([line],'귀환하며 떠난 직후 그때 무슨 일이 있었지?'),null);
+    assert.equal(match(['출항 직후였다. 귀환하며 소식을 알렸다.']),null);
+    assert.equal(match(['출항 직전 귀환하며 소식을 알렸다.']),null);
+    assert.equal(match(['귀환하며 출항 직후 소식을 알렸다.']),null);
+});
+
+test('시점과 행동이 맞아도 다른 인물·비공개·오해·지난 사실에는 적용하지 않는다',async t=>{
+    const {a}=await run(t,['timedActionRecall']);
+    const match=extra=>a.timedActionRecall('전날 도망쳤던 거 기억나?', [['도망쳤던']],
+        [memory('x',{summary:'전날 도망쳤던 사람이다.',entities:['린'],...extra})],
+        {n:50,wordDf:new Map([['도망',1],['도망치',1]])},new Set(['린']));
+    assert.equal(match({})?.id,'x');
+    for(const extra of [{entities:['민']},{visibility:'secret'},{misbelief:true},{retired:true}]) assert.equal(match(extra),null);
+});

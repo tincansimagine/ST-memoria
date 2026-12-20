@@ -9891,6 +9891,44 @@ function episodeFocus(text, eligible, { skip, stillSeen, named, keyOfEntity, bef
     return [best];
 }
 
+// 시점이나 활용형 하나만으로는 부족해도, 같은 문장에 함께 나온 조합은 사건을 특정할 수 있다.
+function timedActionRecall(question, topics, active, lexW, named = new Set(), keyOf = String) {
+    if (question.length > 180 || !/직전|직후|전날|이튿날|다음날|당일/.test(question)) return null;
+    const time = /^(직전|직후|전날|이튿날|다음날|당일)(?:에|의|에는|에도)?$/u;
+    const anchors = wordsOf(question).map(w => w.match(time)?.[1]).filter(Boolean);
+    if (anchors.length !== 1) return null;
+    const actions = new Set();
+    for (const [word] of topics) {
+        if (!/^[가-힣]{3,}$/.test(word) || commonVerbForm(word)) continue;
+        for (const stem of verbStems(word)) {
+            if (stem.length < 2 || COMMON_VERB_STEM.has(stem) || LEX_FUNC_LOW.has(stem)
+                || BROAD_CUE.has(stem) || KO_FILLER_RE.test(stem)) continue;
+            const df = lexW.wordDf.get(stem);
+            // 원문 쪽에 현재 질문과 같은 사건도 잡힐 수 있으므로 짧은 서고에서는 세 건까지 본다.
+            if (df && df <= Math.max(3, lexW.n * .02)) actions.add(stem);
+        }
+    }
+    if (!actions.size) return null;
+    const near = (text, allowed) => new Set(text.split(/[.!?。！？\n]/u).flatMap(sentence => {
+        const words = wordsOf(sentence);
+        const at = words.findIndex(w => w.match(time)?.[1] === anchors[0]);
+        if (at < 0) return [];
+        // “출발 직전”은 출발보다 앞선 사건을 묻는다. 시점 뒤의 행동만 묶는다.
+        return words.slice(at+1,at+7).flatMap(w => verbStems(w)).filter(stem => allowed.has(stem));
+    }));
+    const asked = near(question, actions);
+    if (!asked.size) return null;
+    let found = null;
+    for (const m of active) {
+        if (m.kind !== 'event' || m.visibility !== 'public' || m.retired || m.misbelief || !m.summary?.includes(anchors[0])) continue;
+        if (named.size && ![...named].every(k => (m.entities || []).some(e => keyOf(e) === k))) continue;
+        if (!near(m.summary, asked).size) continue;
+        if (found) return null;
+        found = m;
+    }
+    return found;
+}
+
 function recallNamePart(w, names, titles = new Set()) {
     const st = looseStem(w);
     // '지도'의 '지'가 '지윤'에 들어간다고 지도까지 이름으로 빼지 않는다.
@@ -10199,6 +10237,8 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
     // 지금 장면이 살을 맞대는 장면인가(내 말 · 직전 답의 끝), 옛일을 짚거나 사실을 묻는 말인가 — 둘 다 아니면 그런 장면의 기억은 싣지 않는다
     const heatedNow = INTIMATE_RE.test(queryLower) || INTIMATE_RE.test(sceneTail(String(sceneText || ''), 600));
     const backAsk = pastQuery || SAID_BEFORE_RE.test(question) || looksBack(question) || /(?:^|[^가-힣])(?:왜|언제|어디|어딨|누가|누구|얼마|몇\s|어땠|무슨|무엇|뭐가|뭐를|뭘|뭐였|뭐라고|뭐지|뭐야)|어떻게\s*됐|\b(?:why|when|where|who|what happened|how did)\b|なぜ|いつ|どこで|誰が|为什么|什么时候|在哪|谁/i.test(question);
+    const timedAction = tune && pastQuery && !continuing && !isCasualChat && /[?？]["'”’」』\s]*$/u.test(question)
+        ? timedActionRecall(question, topicByWord, active, lexW, namedKeys, keyOfEntity) : null;
     const stillAsk = /아직도|여전히|이제는|이젠|still\b|anymore|any longer/.test(question);
     // 단서가 몇 개의 기억에 달려 있는지 — 여러 기억에 두루 달린 단서("음식 · 날씨 · 방법")는 하나 맞았다고 그 기억을 가리키는 것이 아니다
     const hintDf = new Map();
@@ -10394,7 +10434,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
         const hereHit = presenceHit && ((m.entities || []).some(e => presentEntities.has(keyOfEntity(e)) && !everywhere(e)) || saidSomething());
         const tLexHit = Boolean(tLex && lex >= 0.05 && lexContentHit(lexW, m.id, tLex, everywhereOn ? tailSkip : commonNames, everywhereOn ? 2 : 1));
         // "아직도 치마만 입어야 해?" — 지금도 그런지를 묻는 말은 그 낱말이 든 가장 최근 기록을 찾는 것이다. 낱말 하나만 맞아도 후보로 둔다 (최신 쪽이 앞선다)
-        const hasSignal = (lex >= 0.035 && (namedHere || ((wordHits >= 2 || (stillAsk && wordHits >= 1)) && lexContentHit(lexW, m.id, qLex, saidSkip)))) || tLexHit || whoHit || hintSure || rareSure || conceptSure;
+        const hasSignal = (m === timedAction && lex >= 0.06) || (lex >= 0.035 && (namedHere || ((wordHits >= 2 || (stillAsk && wordHits >= 1)) && lexContentHit(lexW, m.id, qLex, saidSkip)))) || tLexHit || whoHit || hintSure || rareSure || conceptSure;
         // 살을 맞대는 장면의 기억은 지금이 그런 장면이거나 옛일을 짚는 · 묻는 말일 때만 (알레르기 · 금기 · 사람 같은 그 밖의 기억은 낱말 하나로도 그대로 떠오른다)
         if (!heatedNow && !backAsk && !earlyQuery && !m.lasting && INTIMATE_RE.test(String(m.summary || ''))) continue;
         // 입력 없이 이어 받을 때는 장면 글이 물음 노릇을 한다 — 내 말이 아니니 드문 낱말 하나 · 단서 하나로는 싣지 않고, 서고에 흔하지 않은 낱말이 여럿 닿은 기억만
@@ -10481,6 +10521,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
         const ctxLoc = Number.isFinite(m.turnIndex) ? (turnLocationMap(store)?.get(m.turnIndex) || '') : '';
         const ctxLocHit = Boolean(ctxLoc && !String(m.summary || '').toLowerCase().includes(ctxLoc.toLowerCase()) && wordsOf(ctxLoc).some(w => w.length >= 2 && queryLower.includes(w)));
         const tags = [];
+        if (m === timedAction) tags.push('timed-action');
         if (ctxLocHit) tags.push('ctx');
         if (earlyQuery && temporalBias >= 0.05) tags.push('time-early');
         else if (latestQuery && temporalBias >= 0.05) tags.push('time-now');
@@ -10576,7 +10617,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
                 // 인접 직전/직후 기억 승격: 앵커 자체가 원인을 설명하지 않는 "왜" 질의나, 명시적 "직전/직후" 질의면 앵커 바로 앞/위로 올린다
                 // 앵커 위로 올리는 것은 둘까지 — 그 뒤는 앵커 바로 아래에 둔다
                 // "왜"만 물었을 때는 바로 앞 턴 하나만 올린다 — 두 턴 앞까지 둘을 올리면 정작 짚은 장면과 뒤에 온 해명이 넷째 아래로 밀렸다
-                const promoteAbove = ((beforeQuery && dt < 0) || (afterQuery && dt > 0) || (whyQuery && dt === -1 && !anchorSelfExplains)) && lifted < (whyQuery && !beforeQuery && !afterQuery ? 1 : 2);
+                const promoteAbove = anchor.m !== timedAction && ((beforeQuery && dt < 0) || (afterQuery && dt > 0) || (whyQuery && dt === -1 && !anchorSelfExplains)) && lifted < (whyQuery && !beforeQuery && !afterQuery ? 1 : 2);
                 if (promoteAbove) lifted++;
                 // 뒤 턴의 답("왜"에 대한 해명)은 앵커 바로 아래에 둔다 — 건너가서 닿은 기억보다 앞서게
                 const boostScore = promoteAbove ? anchor.score + 0.025 / Math.abs(dt) : whyAfter && !wantAfter ? anchor.score - 0.004 * after : Math.max(0.24, anchor.score * 0.94);
