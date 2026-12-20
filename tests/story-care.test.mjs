@@ -74,3 +74,11 @@ test('현상실은 공개 원문만 담고 수정·숨김·별표를 구분한�
     msg.mes+=' 바뀜';
     assert.equal(a.albumRows(s,{}).length,0);
 });
+
+test('시야에서 모르는 내용과 추측은 본문을 감춘다',async t=>{
+    const {a,s}=await run(t,['albumRows']);
+    s.memories=[memory('a',{summary:'비밀',owner:'린',unaware:['민'],guessers:['해']})];
+    const [owner,...others]=a.albumRows(s,{view:'eyes'});
+    assert.match(owner.line,/비밀/);
+    assert.ok(others.length===2 && others.every(r=>!r.line.includes('비밀')));
+});

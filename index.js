@@ -15770,7 +15770,7 @@ function renderBondMap() {
 }
 
 const albumState = new WeakMap();
-const albumViews = { photo: '장면 현상실' };
+const albumViews = { eyes: '인물의 시야', photo: '장면 현상실' };
 
 function albumSource(t) {
     const msg = chat[t?.mesId];
@@ -15790,6 +15790,24 @@ function albumPhotos(s) {
 function albumRows(s, state) {
     const turns = new Map(s.turns.filter(t => !t.failed).map(t => [t.turnIndex,t]));
     const rows = [];
+    if (state.view === 'eyes') {
+        const notes = s.memories.filter(m => !m.disabled && !m.retired && !m.misbelief && m.summary
+            && (m.owner || m.knowers?.length || m.unaware?.length || m.guessers?.length));
+        const names = [...new Set(notes.flatMap(m=>[m.owner,...(m.knowers||[]),...(m.unaware||[]),...(m.guessers||[])]).filter(Boolean))];
+        for (const name of names) {
+            const known = [], unclear = [];
+            let dark = 0;
+            for (const m of notes) {
+                if (m.unaware?.includes(name)) { dark++; continue; }
+                if (m.guessers?.includes(name)) unclear.push('짐작만 함');
+                else if (m.owner === name || m.knowers?.includes(name)) known.push(m.summary);
+                else unclear.push('미확인');
+            }
+            rows.push({head:name+'의 시야',line:'알고 있음 '+known.length+'　모름 '+dark+'　미확인·짐작 '+unclear.length
+                +'\n\n'+(known.slice(-4).reverse().join('\n\n') || '확인된 내용이 없어요.')});
+        }
+        return rows;
+    }
     const photos = albumPhotos(s).filter(m => !state.stars || m.albumStar);
     for (const m of photos) {
         const t = turns.get(m.turnIndex);
