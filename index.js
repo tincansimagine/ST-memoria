@@ -7268,7 +7268,25 @@ function queueCommit(mesId, opts) {
  * ============================================================ */
 
 /** 일관성 유지를 위해 참조할 이전 요약들 (설정: 0 = 안 함, -1 = 전체, N = 최근 N개) */
-function previousSummariesForContext(store, beforeTurn = Infinity) {
+// 요약을 쓸 때의 참고 사본만 줄인다. 원본·직전 장·다른 언어·회귀·이어받기는 보존한다.
+function chapterReference(text, current) {
+    if (!current || text.length < 500 || mainScript(current) !== mainScript(text)
+        || !/^PLOT:\s*$/m.test(text) || !/^(SHIFTS|OPEN):/m.test(text)
+        || /회귀|시간선|rewind|timeline|回帰|回溯/i.test(text + current)) return text;
+    const words = contentWords(current);
+    const lines = text.split('\n');
+    const rows = lines.map((l,i)=> /^-\s/.test(l) ? i : -1).filter(i=>i>=0);
+    if (rows.length < 4) return text;
+    let plot = false;
+    return lines.filter((line,i)=>{
+        if (/^[A-Z]+:/.test(line)) plot = line.startsWith('PLOT:');
+        if (!plot || !/^-\s/.test(line) || i===rows[0] || i===rows.at(-1)) return true;
+        if (/[★“「"0-9]|처음|약속|비밀|단서|발각|고백|거절|죽음|사망|오해|금지|지 않|못했|first|never|secret|promise|death|初め|秘密|约定/i.test(line)) return true;
+        return [...contentWords(line)].some(w => w.length>=2 && words.has(w));
+    }).join('\n');
+}
+
+function previousSummariesForContext(store, beforeTurn = Infinity, current = '') {
     const count = getSettings().summaryContextCount ?? 3;
     if (count === 0) return '';
     // beforeTurn: 가운데 구간을 다시 쓸 때는 그 구간보다 앞선 요약만 보여 준다 — 뒤의 일을 "앞선 요약"이라고 넘기면 앞뒤가 섞인다
@@ -7280,7 +7298,7 @@ function previousSummariesForContext(store, beforeTurn = Infinity) {
     if (beforeTurn !== Infinity) all.sort((a, b) => (a.carried ? 0 : 1) - (b.carried ? 0 : 1) || a.fromTurn - b.fromTurn);
     const picked = count < 0 ? all : all.slice(-count);
     if (!picked.length) return '';
-    return `Previous summaries (for continuity of names, time, place, relationships — do not restate their events):\n${picked.map(s => `[${s.tag}${!s.carried && s.toTurn < timelineStart(store, beforeTurn + 1) ? ' · prior timeline' : ''}] ${s.text}`).join('\n')}\n`;
+    return `Previous summaries (for continuity of names, time, place, relationships — do not restate their events):\n${picked.map((s,i) => `[${s.tag}${!s.carried && s.toTurn < timelineStart(store, beforeTurn + 1) ? ' · prior timeline' : ''}] ${count < 0 || i === picked.length-1 || s.carried || s.manual || s.edited ? s.text : chapterReference(s.text, current)}`).join('\n')}\n`;
 }
 
 /** 기록이 있는 턴 번호 — 요약 둘이 이어져 있는지 볼 때 쓴다 */
@@ -7391,7 +7409,8 @@ async function writeChapter(store, fromTurn, toTurn, parts, refBlock, pinned, ch
     const digests = parts.join('\n');
     const changes = chapterBonds(store.bonds, fromTurn, toTurn);
     const review = pinned.reviewPairs ? tieReview(store, fromTurn, toTurn) : null;
-    const userPrompt = [refBlock, previousSummariesForContext(store, fromTurn), checks.threadBlock, checks.staleBlock, review?.block,
+    const previous = previousSummariesForContext(store, fromTurn, digests);
+    const userPrompt = [refBlock, previous, checks.threadBlock, checks.staleBlock, review?.block,
         keyFactsBlock(store, fromTurn, toTurn, digests, changes), `Turn digests to weave:\n${digests}`].filter(Boolean).join('\n') + pinned.tail;
     const boundary = timelineStart(store, toTurn + 1);
     const resetNote = boundary && boundary >= fromTurn
@@ -7408,7 +7427,7 @@ async function writeChapter(store, fromTurn, toTurn, parts, refBlock, pinned, ch
     });
     const names = pinned.lang === 'auto' ? [] : cueNameList(null, store);
     const ask = async (note = '') => {
-        const parsed = readPairReview(await callAuxLLM(sysPrompt, userPrompt + note, { task: 'summary', maxTokens: auxTokens(4000) }), review);
+        const parsed = readPairReview(await callAuxLLM(sysPrompt, (note && previous ? userPrompt.replace(previous, () => previousSummariesForContext(store, fromTurn)) : userPrompt) + note, { task: 'summary', maxTokens: auxTokens(4000) }), review);
         const reply = { ...splitClosedLine(parsed.text), decisions: parsed.decisions };
         const text = fitSummary(sanitizeRecordOutput(reply.text), 2000);
         if (!text || refusedReply(text)) return null;

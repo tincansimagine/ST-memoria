@@ -21,3 +21,14 @@ test('회귀를 한 묶음에 넣지 않고 접을 때도 경계를 지킨다',a
     assert.equal(a.timelineRuns(s,s.chunkSummaries).length,2);
     assert.match(prompts.at(-1),/Time rewinds/);
 });
+
+test('참고 사본만 줄이고 직전 장·관련 단서·별표·미해결과 원본은 보존',async t=>{
+    const {a,s}=await run(t,['previousSummariesForContext']);
+    const text='WHEN: 밤\nPLOT:\n- 첫 장면\n- '+ '평범한 식사였다. '.repeat(70)+'\n- 나침반을 발견했다\n- ★ 사과했다\n- 마지막 장면\nSHIFTS: 변화\nOPEN: 행방';
+    s.chunkSummaries=[1,4].map(fromTurn=>({fromTurn,toTurn:fromTurn+2,text}));
+    const reduced=a.previousSummariesForContext(s,8,'나침반을 열었다.');
+    assert.equal(reduced.split('평범한').length,71);
+    for(const word of ['나침반','★','행방']) assert.equal(reduced.split(word).length,3);
+    assert.equal(s.chunkSummaries[0].text,text);
+    assert.equal(a.previousSummariesForContext(s,8,'회귀했다'),a.previousSummariesForContext(s,8));
+});
