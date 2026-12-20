@@ -7448,7 +7448,9 @@ async function writeChapter(store, fromTurn, toTurn, parts, refBlock, pinned, ch
     const resetNote = boundary && boundary >= fromTurn
         ? 'Time rewinds within the first turn. Distinguish what caused it from what is true after it. Older summaries are the former timeline. Mark who remembers what only where established; later bonds and outcomes do not carry over by default.'
         : boundary ? 'Treat any reference marked prior timeline as background only.' : '';
-    const sysPrompt = [plan.prompt, resetNote, review?.rule, checks.threadDirective, checks.staleDirective,
+    const checkSources = plan.key.length && pinned.chunk === DEFAULT_CHUNK_PROMPT;
+    const sysPrompt = [plan.prompt, resetNote,
+        checkSources ? 'For filing only, end each pivotal PLOT bullet with {src:N} using its input turn number. Give a separate bullet for each required turn: ' + plan.key.map(t => t.turnIndex).join(', ') + '. No numbers in the prose. Preserve changed address terms verbatim.' : '', review?.rule, checks.threadDirective, checks.staleDirective,
         'Keep actions and speech with their actual speakers, even when one message narrates both leads. A change on one side does not establish reciprocity. Keep dreams, reports and guesses distinct from present events. Use standing records only for the filing checks.',
         pinned.dir].filter(Boolean).join('\n\n');
     const pivotal = plan.key;
@@ -7461,7 +7463,14 @@ async function writeChapter(store, fromTurn, toTurn, parts, refBlock, pinned, ch
     const ask = async (note = '') => {
         const parsed = readPairReview(await callAuxLLM(sysPrompt, (note && previous ? userPrompt.replace(previous, () => previousSummariesForContext(store, fromTurn)) : userPrompt) + note, { task: 'summary', maxTokens: auxTokens(4000) }), review);
         const reply = { ...splitClosedLine(parsed.text), decisions: parsed.decisions };
-        const text = fitSummary(sanitizeRecordOutput(reply.text), plan.cap);
+        const sources = new Map();
+        const clean = reply.text.split('\n').map(line => {
+            const body = line.replace(/\s*\{src:\s*\d+\}/gi, '').trimEnd();
+            const tag = line.match(/\{src:\s*(\d+)\}\s*$/i);
+            if (tag && /^\s*[-•*]\s+.{5}/u.test(body)) sources.set(Number(tag[1]), body.trim());
+            return body;
+        }).join('\n');
+        const text = fitSummary(sanitizeRecordOutput(clean), plan.cap);
         if (!text || refusedReply(text)) return null;
         const record = parseRecord(text);
         const beats = record.beats.filter(b => /[\p{L}\p{N}]/u.test(b)).length;
@@ -7469,8 +7478,13 @@ async function writeChapter(store, fromTurn, toTurn, parts, refBlock, pinned, ch
         // 요약 언어가 바뀌었으면 턴 기록과 낱말로 견줄 수 없다.
         const comparable = textOverlap(digests, text) >= 0.3;
         const loose = ungroundedFigures(text, userPrompt);
-        const missed = comparable ? pivotal.filter(t => textOverlap(t.summary, text) < 0.2) : [];
-        const calls = comparable ? newCalls.filter(c => !text.toLowerCase().includes(c.term.toLowerCase())) : [];
+        const missed = pivotal.filter(t => {
+            if (comparable) return textOverlap(t.summary, text) < 0.2;
+            if (!checkSources) return false;
+            const line = sources.get(t.turnIndex);
+            return !line || !text.includes(line);
+        });
+        const calls = comparable || checkSources ? newCalls.filter(c => !text.toLowerCase().includes(c.term.toLowerCase())) : [];
         const wrong = recordLanguageMismatch(text, pinned.lang, names);
         const unverified = [...(wrong ? ['요약 언어'] : []), ...missed.map(t => `★t${t.turnIndex}`), ...calls.map(c => `호칭 · ${c.term}`), ...loose];
         return { ...reply, text, unverified, wrong, loose, missed, calls, beats, structured: record.structured };
@@ -7483,7 +7497,7 @@ async function writeChapter(store, fromTurn, toTurn, parts, refBlock, pinned, ch
     const notes = [
         wrong ? `The record used the wrong language. ${pinned.dir}` : '',
         loose.length ? `Remove unsupported figures (${loose.slice(0, 12).join(', ')}). Copy numbers exactly from the source.` : '',
-        missed.length ? `Give each missed pivotal turn its own bullet: ${missed.slice(0, 4).map(t => cleanStr(t.summary, 160)).join(' / ')}.` : '',
+        missed.length ? `Give each missed pivotal turn its own bullet: ${missed.slice(0, 4).map(t => '[t' + t.turnIndex + '] ' + cleanStr(t.summary, 160)).join(' / ')}.` : '',
         calls.length ? `Keep these forms of address in SHIFTS: ${calls.map(c => `${c.from} now calls ${c.to} "${c.term}"`).join(' / ')}.` : '',
     ].filter(Boolean).join(' ');
     let best = first;
@@ -7491,6 +7505,7 @@ async function writeChapter(store, fromTurn, toTurn, parts, refBlock, pinned, ch
         const next = await ask(`\n\n(Rewrite the record in the same structure. ${notes})`);
         // 재검수에서 새 숫자를 지어내거나 본문이 사라지면 첫 기록을 남긴다. 닫을 서약도 채택한 답을 따른다.
         if (next && !next.wrong && next.unverified.length < first.unverified.length
+            && next.missed.every(t => missed.includes(t)) && next.calls.every(c => calls.includes(c))
             && next.loose.every(n => loose.includes(n)) && (!first.structured || next.structured)
             && next.beats >= Math.ceil(first.beats * 0.7)) best = next;
     } catch (e) {

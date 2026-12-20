@@ -50,3 +50,14 @@ test('첫 대사의 원문 대조와 사건 밀도에 따른 분량, 사용자 �
     msg.mes+='수정';
     assert.equal(plan().proof,'');
 });
+
+test('번역한 요약에서 근거가 빠지면 다시 확인하고 번호는 장부에서 제거',async t=>{
+    const {a,s}=await run(t,['writeChapter','chapterInstructions']);
+    s.turns[0].importance=.9;
+    let count=0;
+    a.llm=()=> 'PLOT:\n- She left the station carrying the last letter.'+(++count===1?'':' {src:1}');
+    const result=await a.writeChapter(s,1,1,['[t1 ★] 서윤은 편지를 들고 역을 떠났다.'],'',a.chapterInstructions(a.getSettings()));
+    assert.equal(count,2);
+    assert.deepEqual(result.unverified,[]);
+    assert.doesNotMatch(result.text,/src/);
+});
