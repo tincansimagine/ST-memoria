@@ -17657,10 +17657,26 @@ function bindUI() {
     $('#memoria_settings').on('click', '.memoria-mem-edit', async function () {
         const m = findMemory($(this).closest('.memoria__mem-card').data('id'));
         if (!m) return;
-        const ctx = getContext();
-        const edited = await scrollingPopup(ctx, '기억 내용 수정', ctx.POPUP_TYPE.INPUT, m.summary, { rows: 4 });
-        if (!edited || typeof edited !== 'string') return;
-        m.summary = cleanStr(edited, MANUAL_TEXT_MAX);
+        // 기억 내용과 그 아래 회색 원문 인용을 같이 고친다. 인용을 비우면 인용 없이 둔다
+        const $dlg = $(`<div class="memoria-pop memoria-pop--form">
+            <h3>기억 고치기</h3>
+            <label>기억 내용 <textarea class="text_pole" name="summary" rows="4"></textarea></label>
+            <label>원문 인용 <small>기억 아래 회색 글씨 · 비우면 인용 없음</small><textarea class="text_pole" name="excerpt" rows="3"></textarea></label>
+            <label>말한 사람 <input type="text" class="text_pole" name="by" placeholder="비우면 적지 않아요"></label>
+        </div>`);
+        $dlg.find('[name="summary"]').val(m.summary || '');
+        $dlg.find('[name="excerpt"]').val(m.excerpt || '');
+        $dlg.find('[name="by"]').val(m.by || '');
+        const ok = await showPopup($dlg, { type: popupCtx().POPUP_TYPE.CONFIRM, okButton: '저장', cancelButton: '취소' });
+        if (!ok) return;
+        const summary = cleanStr(String($dlg.find('[name="summary"]').val() || ''), MANUAL_TEXT_MAX);
+        if (!summary) return toastr.warning('기억 내용은 비울 수 없어요.', 'Memoria');
+        const excerpt = cleanStr(String($dlg.find('[name="excerpt"]').val() || '').replace(/^["“”「」『』]+|["“”「」『』]+$/g, ''), 400);
+        const by = cleanStr(String($dlg.find('[name="by"]').val() || ''), 60);
+        if (summary === m.summary && excerpt === (m.excerpt || '') && by === (m.by || '')) return;
+        m.summary = summary;
+        m.excerpt = excerpt || null;
+        if (by) m.by = by; else { delete m.by; delete m.to; }
         m.manual = true; // 사용자가 다듬은 기억은 스와이프 롤백·상한 정리·서고 정리에서 보호 (인물 편집과 동일)
         m.vec = encodeVec(embedText(memoryIndexText(m)));
         m.avec = null;
