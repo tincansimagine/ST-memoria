@@ -186,3 +186,13 @@ test('시점과 행동이 맞아도 다른 인물·비공개·오해·지난 사
     assert.equal(match({})?.id,'x');
     for(const extra of [{entities:['민']},{visibility:'secret'},{misbelief:true},{retired:true}]) assert.equal(match(extra),null);
 });
+
+test('현상실의 별표 상태와 원문 바로가기는 키보드와 화면 낭독기로 구별한다',async t=>{
+    const {a}=await run(t,['albumButton','albumJump']);
+    const star=a.albumButton('star','별표 해제',true,true);
+    assert.match(star,/aria-pressed="true"/);
+    assert.match(star,/aria-label="별표 해제"/);
+    assert.match(a.albumJump(0),/data-mes="0"/);
+    assert.equal(a.albumJump(-1),'');
+    assert.equal(a.albumJump(null),'');
+});

@@ -15872,8 +15872,7 @@ function renderBondMap() {
 }
 
 const albumState = new WeakMap();
-const albumViews = { paths: '이야기 갈림길', things: '물건 진열장', calls: '부르는 말', eyes: '인물의 시야', photo: '장면 현상실' };
-
+const albumViews = { photo:'장면', eyes:'시야', calls:'호칭', things:'물건', paths:'갈림길' };
 const albumProse = new WeakMap();
 function albumSource(t) {
     const msg = chat[t?.mesId];
@@ -15907,11 +15906,88 @@ function todayPhoto(s, date = new Date()) {
     return null;
 }
 
+// 화면과 저장한 엽서에 같은 풍경을 그린다. 본문과 버튼은 별도로 구성한다.
+function albumSky(canvas, seed = 0) {
+    const g = canvas.getContext('2d');
+    const w = canvas.width, h = canvas.height;
+    let n = (seed + 1) * 793;
+    const random = () => ((n = (n * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const palette = [
+        ['#19223f','#434477','#bb7396','#ffc8a5'],
+        ['#11283e','#285674','#799ab1','#ffcfac'],
+        ['#242046','#55447f','#c083a4','#ffdaaf'],
+    ][seed % 3];
+    const horizon = h*.84;
+    const unit = Math.min(w,h);
+    const sky = g.createLinearGradient(0,0,0,horizon);
+    [0,.58,.88,1].forEach((y,i)=>sky.addColorStop(y,palette[i]));
+    g.fillStyle = sky;
+    g.fillRect(0,0,w,h);
+    const dot = (x,y,r,color) => {
+        g.fillStyle = color;
+        g.beginPath(); g.arc(x,y,r,0,Math.PI*2); g.fill();
+    };
+    for (let i=0;i<180;i++) {
+        const x=random()*w, y=random()*horizon, r=(.0005+random()*.002)*unit;
+        g.globalAlpha=.18+random()*.56;
+        dot(x,y,r,'#fff6d5');
+        if (i%16===0) {
+            g.fillRect(x-r/3,y-r*4,r*.67,r*8);
+            g.fillRect(x-r*3,y-r/3,r*6,r*.67);
+        }
+    }
+    g.globalAlpha=1;
+    const mx=w*(w<h*.9?.56:.73), my=h*.685, radius=unit*.056;
+    const glow=g.createRadialGradient(mx,my,0,mx,my,radius*3.4);
+    glow.addColorStop(0,'#ffe8b688'); glow.addColorStop(1,'#fff0b000');
+    dot(mx,my,radius*3.4,glow);
+    dot(mx,my,radius,'#ffeac0');
+    const water=g.createLinearGradient(0,horizon,0,h);
+    water.addColorStop(0,palette[2]); water.addColorStop(1,'#252848');
+    g.fillStyle=water; g.fillRect(0,horizon,w,h-horizon);
+    for(let i=0;i<210;i++){
+        const y=random(), x=random()-.5;
+        g.fillStyle=i%2?'#ffdeaf8a':'#fff5e51f';
+        g.fillRect(mx+w*x*(i%2?.07+.3*y:2),horizon+(h-horizon)*y,random()*w*.045,unit*.0024);
+    }
+    for(let layer=0;layer<4;layer++) {
+        g.fillStyle=['#795d82','#514673','#33345a','#161d37'][layer];
+        for (const side of [0,1]) {
+            const width=w*((side?.29:.72)-layer*(side?.055:.105));
+            const base=horizon+h*[0,.012,.044,.16][layer];
+            let ridge=0;
+            for(let i=0;i<=width;i+=2) {
+                const x=side?w-i-2:i, f=1-i/width;
+                ridge=ridge*.96+(random()-.5)*unit*.009;
+                const top=base-f*(unit*(.14+layer*.029)+ridge+Math.sin(i/w*24+layer)*unit*.03);
+                g.fillRect(x,top,3,base-top+1);
+                if(layer<2 || random()>.28) continue;
+                const size=f*unit*(.025+random()**3*(layer===3?.18:.04));
+                for(let k=0;k<5;k++) {
+                    const y=top-size*(1-k*.18), b=size*(.05+k*.024);
+                    g.beginPath(); g.moveTo(x,y); g.lineTo(x-b,y+size*.42); g.lineTo(x+b,y+size*.42); g.fill();
+                }
+            }
+        }
+    }
+}
+
+function albumJump(mes) {
+    return Number.isInteger(mes) && mes>=0
+        ? '<button type="button" class="mm-album-jump" data-mes="'+mes+'">원문 #'+mes+' ↗</button>' : '';
+}
+
 function refreshToday() {
     const box = $('#memoria_today');
     if (!box.length || !box.prop('open')) return;
-    const m = getCurrentChatId() && todayPhoto(getStore());
-    box.find('div').html(m ? escapeHtml(m.excerpt)+'　'+auditJump(m.mesId) : '원문이 확인된 공개 사건이 생기면 여기에 담겨요.');
+    const s = getCurrentChatId() && getStore();
+    const m = s && todayPhoto(s);
+    const t = m && s.turns.find(t=>t.turnIndex===m.turnIndex);
+    const body = box.find('.mm-post');
+    body.html(m ? '<canvas width="240" height="320" aria-hidden="true"></canvas><p>'+escapeHtml(m.excerpt)+'</p><footer><span>'
+        +escapeHtml([t.when,t.where].filter(Boolean).join(' · ') || '장면 '+m.turnIndex)+'</span>'+albumJump(m.mesId)+'</footer>'
+        : '<p>원문을 확인한 공개 사건이 생기면 여기에 한 장씩 담겨요.</p>');
+    if (m) albumSky(body.find('canvas')[0],m.turnIndex);
 }
 
 function albumRows(s, state) {
@@ -15985,18 +16061,11 @@ function albumPrint(row) {
     canvas.width = 960;
     canvas.height = 1200;
     const g = canvas.getContext('2d');
-    const wash = g.createLinearGradient(0,0,0,1200);
-    wash.addColorStop(0,'#242441');
-    wash.addColorStop(1,'#875875');
-    g.fillStyle = wash;
-    g.fillRect(0,0,960,1200);
+    albumSky(canvas,row.mes);
     g.fillStyle = '#ffe1bc';
-    g.beginPath();
-    g.arc(790,160,54,0,Math.PI*2);
-    g.fill();
     g.font = '28px sans-serif';
-    g.fillText('MEMORIA    /    #' + row.mes,80,168);
-    g.fillText(row.head,80,1080,800);
+    g.fillText('MEMORIA    /    #' + row.mes,80,108);
+    g.fillText(row.head,80,176,800);
     g.fillStyle = '#fffaf0';
     for (let size = 52; size >= 16; size -= 2) {
         g.font = size + 'px serif';
@@ -16005,8 +16074,8 @@ function albumPrint(row) {
             if (c === '\n' || g.measureText(lines.at(-1)+c).width > 800) lines.push('');
             if (c !== '\n') lines[lines.length-1] += c;
         }
-        if (lines.length*size*1.6 > 720) continue;
-        lines.forEach((l,i)=>g.fillText(l,80,620+(i-(lines.length-1)/2)*size*1.6));
+        if (lines.length*size*1.6 > 480) continue;
+        lines.forEach((l,i)=>g.fillText(l,80,490+(i-(lines.length-1)/2)*size*1.6));
         const link = document.createElement('a');
         link.href = canvas.toDataURL();
         link.download = 'Memoria-' + row.mes + '.png';
@@ -16016,14 +16085,31 @@ function albumPrint(row) {
     toastr.warning('한 장에 담기엔 원문이 길어요.', 'Memoria');
 }
 
+const albumIcons = {
+    photo:'M3 5h18v14H3z M3 16l6-6 5 5 3-3 4 4 M16 9h.1',
+    eyes:'M2 12Q12 -3 22 12Q12 27 2 12Z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+    calls:'M3 4h18v13H9l-5 4v-4H3z M8 10h8 M8 13h5',
+    things:'M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4 M12 11v10 M8 5l9 4',
+    paths:'M8 21V4m-4 4 4-4 4 4 M8 18q0-6 8-6h4m-4-4 4 4-4 4',
+    prev:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',
+    star:'M12 3l3 6 6.5 1-4.8 4.6 1.2 6.4-5.9-3.1L6.1 21l1.2-6.4L2.5 10 9 9z',
+    flip:'M4 11a8 8 0 0 1 14-4l2 3m0-6v6h-6 M20 13a8 8 0 0 1-14 4l-2-3m0 6v-6h6',
+    print:'M12 3v12m-5-5 5 5 5-5 M4 15v5h16v-5',
+};
+function albumButton(key,label,active=null,iconOnly=false) {
+    const icon = albumIcons[key];
+    return '<button type="button" data-album="'+key+'" title="'+label+'" aria-label="'+label+'"'
+        +(active===null?'':' aria-pressed="'+active+'"')+'>'
+        +(icon?'<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+icon+'"/></svg>':'')
+        +(iconOnly?'':label)+'</button>';
+}
+
 function showAlbum(action = '') {
     const s = getStore();
     const state = albumState.get(s) || { view: 'photo', n: 0 };
     albumState.set(s,state);
     if (Object.hasOwn(albumViews,action)) Object.assign(state,{view:action,n:0,back:false});
     if (action === 'stars') Object.assign(state,{stars:!state.stars,n:0,back:false});
-    const button = (key,label,on=false) => '<button type="button" data-album="'+key+'" class="'+(on?'is-lit':'')+'">'+label+'</button>';
-    let html = '<div class="mm-film-row">'+Object.entries(albumViews).map(([key,name])=>button(key,name,key===state.view)).join('')+'</div>';
     const rows = albumRows(s,state);
     if (action === 'prev' || action === 'next') {
         state.n += action === 'next' ? 1 : -1;
@@ -16032,26 +16118,51 @@ function showAlbum(action = '') {
     if (action === 'flip') state.back = !state.back;
     state.n = (state.n + rows.length) % (rows.length || 1);
     const r = rows[state.n];
-    if (state.view === 'photo') html += button('stars','★ 모아 보기',state.stars);
+    if (r?.photo && action === 'print') return albumPrint(r);
+    if (r?.photo && action === 'star') {
+        r.photo.albumStar = !r.photo.albumStar;
+        persistStore();
+        if (state.stars) { state.back=false; return showAlbum(); }
+    }
+    const b = albumButton;
+    let html = '<div class="mm-categories">'+Object.entries(albumViews).map(([k,v])=>b(k,v,state.view===k)).join('')+'</div>';
+    const photo = state.view==='photo';
+    const count = rows.length;
+    html += '<div class="mm-index"><span>'+(count ? (state.n+1)+' / '+count : '0개')+'</span>'
+        +(photo?b('stars','별표만 보기',!!state.stars):'')+'</div>';
     if (r) {
-        if (action === 'print' && r.photo) albumPrint(r);
-        if (action === 'star' && r.photo) {
-            r.photo.albumStar = !r.photo.albumStar;
-            persistStore();
-            if (state.stars) return showAlbum();
-        }
-        html += '<div class="mm-frame"><small>✧　'+escapeHtml(r.head)+'</small><p>'+escapeHtml(state.back && r.back ? r.back : r.line)+'</p>'+auditJump(r.mes)+'</div>';
-        html += '<div class="mm-film-row">'+(rows.length>1 ? button('prev','‹ 이전')+(state.n+1)+' / '+rows.length+button('next','다음 ›') : '')
-            +(r.back ? button('flip',state.back?'앞면':'뒤집기'):'')
-            +(r.photo ? button('star',r.photo.albumStar?'★ 해제':'☆ 담기')+button('print','PNG'):'')+'</div>';
-    } else html += '<p>표시할 기록이 없어요. 사진은 원문을 확인한 공개 사건만 담아요.</p>';
-    $('#memoria_album_body').html(html);
+        const back = state.back && r.back;
+        html += '<div class="mm-frame"><canvas width="900" height="850" aria-hidden="true"></canvas>'
+            +'<div class="mm-caption"><span>'+escapeHtml(r.head)+'</span>'
+            +(r.photo ? b('star',r.photo.albumStar?'별표 해제':'별표 담기',!!r.photo.albumStar,true):'')+'</div>'
+            +'<p aria-live="polite">'+escapeHtml(back || r.line)+'</p>'
+            +'<div class="mm-paging">'+(count>1?b('prev','이전',null,true):'')
+            +albumJump(r.mes)+(count>1?b('next','다음',null,true):'')+'</div></div>';
+        html += '<div class="mm-actions">'+(r.back ? b('flip',back?'앞면 보기':({photo:'요약 보기',calls:'근거 보기',paths:'회귀 전 보기',things:'이력 보기'})[state.view]):'')
+            +(r.photo ? b('print','원문 이미지 저장'):'')+'</div>';
+    } else {
+        const empty = { photo:state.stars?'장면 오른쪽 별을 눌러 담아 보세요.':'원문이 남아 있는 공개 사건이 아직 없어요.',
+            eyes:'누가 어떤 일을 아는지 기록되면 여기에 보여요.',paths:'아직 회귀한 장면이 없어요.',
+            things:'아직 기록된 물건이 없어요.',calls:'관계선에 호칭이 기록되면 여기에 보여요.' };
+        html += '<p class="mm-empty">'+empty[state.view]+'</p>';
+    }
+    const body = $('#memoria_album_body');
+    body.html(html);
+    if (r) albumSky(body.find('canvas')[0],r.mes ?? state.n);
+    if (action) body.find('[data-album="'+action+'"]')[0]?.focus({preventScroll:true});
 }
 
+
 function bindAlbum(root) {
+    root.on("click",".mm-album-jump",function(){ jumpToMessage(Number(this.dataset.mes)); });
     root.find('#memoria_today').on('toggle',refreshToday);
     root.find('#memoria_album').on('toggle',function(){ if (this.open) showAlbum(); });
     root.on('click','[data-album]',function(){ showAlbum(this.dataset.album); });
+    root.on('keydown','#memoria_album_body',e=>{
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        showAlbum(e.key==='ArrowLeft'?'prev':'next');
+    });
     let start;
     root.on('touchstart','#memoria_album .mm-frame',e=>{ start = e.originalEvent.touches[0]; });
     root.on('touchend','#memoria_album .mm-frame',e=>{
