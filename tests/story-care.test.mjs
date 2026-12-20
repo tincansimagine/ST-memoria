@@ -32,3 +32,21 @@ test('참고 사본만 줄이고 직전 장·관련 단서·별표·미해결과
     assert.equal(s.chunkSummaries[0].text,text);
     assert.equal(a.previousSummariesForContext(s,8,'회귀했다'),a.previousSummariesForContext(s,8));
 });
+
+test('첫 대사의 원문 대조와 사건 밀도에 따른 분량, 사용자 지시 보존',async t=>{
+    const {a,s}=await run(t,['chapterPlan','mesHashOf']);
+    const excerpt='그 문은 네가 직접 열어 줘.';
+    const msg={mes:excerpt};
+    a.context.chat.splice(0,Infinity,msg);
+    s.turns[0].mesHash=a.mesHashOf(msg);
+    s.memories=[memory('a',{mesId:0,excerpt,importance:.4})];
+    const plan=()=>a.chapterPlan(s,1,8,'',a.getSettings().prompts.chunk);
+    assert.ok(plan().proof.includes(excerpt));
+    const small=plan();
+    for(const x of s.turns)x.importance=.9;
+    assert.ok(plan().cap>small.cap);
+    assert.match(plan().prompt,/Up to 8 bullets/);
+    assert.equal(a.chapterPlan(s,1,8,'','custom').prompt,'custom');
+    msg.mes+='수정';
+    assert.equal(plan().proof,'');
+});
