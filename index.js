@@ -10630,6 +10630,31 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
         }
     }
 
+    // 첫 만남을 짚은 경우에만 초반의 공개 사건을 먼저 둔다. 회귀가 기록된 직후에는
+    // 다음 입력이 짧아도 전환 턴의 요지를 쓴다. 이전 시간선의 후속 사건은 재연하지 않는다.
+    const opening = /첫\s*(?:만남|대면|방문|장면)|처음\s*(?:만났|만나던|만나기|마주친|마주쳤)|\b(?:first (?:met|meeting|visit|scene)|when we met)\b|初対面|初めて会|初次见面|初次見面/i;
+    const reset = store.turns.find(t => t.rewind && !t.failed && currentTurn - t.turnIndex >= 0 && currentTurn - t.turnIndex <= 1 && opening.test(t.summary));
+    const arrival = /(?:회귀|되감|돌아갔|돌아가|돌아왔|시간을 거슬러)/.test(queryText)
+        && /(?:들이닥치|들어오|찾아오|방문하)기\s*(?:바로\s*)?(?:직전|전으로)/.test(queryText);
+    const request = opening.test(queryText) || arrival ? queryText : reset?.summary?.split(opening)[0];
+    if (request && settings.topK > 0 && settings.recallTune !== false) {
+        const names = new Set((store.characters || []).filter(c => !c.disabled && cardNamedIn(request.toLowerCase(), c)).map(c => keyOfEntity(c.name)));
+        const pair = names.size === 2 ? names : names.size < 2 ? new Set([...names, ...onStageKeys]) : names;
+        const events = eligible.filter(m => m.turnIndex >= 1 && m.turnIndex <= 3 && m.kind === 'event' && m.visibility === 'public'
+            && !m.retired && !m.misbelief && !m.trigger && !m.pinned && !stillSeen(m) && !INTIMATE_RE.test(m.summary)
+            && !(m.tags || []).includes('episode_raw') && pair.size === 2 && [...pair].every(k => (m.entities || []).some(e => keyOfEntity(e) === k)))
+            .sort((a, b) => a.turnIndex - b.turnIndex);
+        const place = arrival && String(queryText).match(/([가-힣]{2,})(?:에|으로|의 문을)\s*(?:문을? 밀고\s*)?(?:들이닥치|들어오|찾아오)/)?.[1];
+        if (events[0]?.turnIndex === 1 && (!arrival || (place && events[0].summary.includes(place)))) {
+            const focus = [events[0]];
+            const next = !reset && !arrival && !/회귀|직전|되감|돌아가|돌아왔|rewind/i.test(request) && events.find(m => m.turnIndex > 1);
+            if (next && settings.topK > 1) focus.push(next);
+            const rest = selected.filter(c => !focus.includes(c.m) && !(focus.some(m => m.turnIndex === c.m.turnIndex) && (c.m.tags || []).includes('episode_raw')));
+            let slots = settings.topK - focus.length;
+            selected.splice(0, selected.length, ...focus.map(m => ({ m })), ...rest.filter(c => stillSeen(c.m) || slots-- > 0));
+            for (const m of focus) trace.set(m.id, { reason: '첫 만남 · 도입부 사건', mode: 'opening' });
+        }
+    }
     return { selected: selected.map(s => s.m), hiddenProtected, pinned, triggered, trace, intent, shortQ, centered: !!center };
 }
 
@@ -11660,7 +11685,7 @@ async function buildPacketSections(query, supervisorPlan) {
     const chapterCovers = (m) => summaries.some(c => c.level === 'chunk' && !c.carried
         && m.turnIndex >= c.fromTurn && m.turnIndex <= c.toTurn && textOverlap(m.summary, c.text) >= 0.8);
     const publicRecallDeduped = publicRecall.filter(m =>
-        m.pinned || (m.excerpt && m.excerpt.length <= 160 && !(m.tags || []).includes('episode_raw'))
+        m.pinned || trace.get(m.id)?.mode === 'opening' || (m.excerpt && m.excerpt.length <= 160 && !(m.tags || []).includes('episode_raw'))
         || !(milestoneTexts.some(t => textOverlap(m.summary, t) >= 0.6) || chapterCovers(m)));
 
     // 기록이 몇 답변 늦었는지 — 장면·상태는 그 시점 값이다 (묶어 기록·기록 지연 때문에 최근 답변은 아직 안 적혔다)
@@ -12225,6 +12250,9 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
             : '## Recalled Moments (background relevant to now — use one only where the scene calls for it, and once is enough: do not keep citing it as the reason for a worry or advice, and if asked about it again, answer just that without retelling the story behind it)');
         // 가운데 놓인 글은 모델이 잘 놓친다 — 가장 맞는 기억을 맨 앞과 맨 끝에, 나머지를 가운데에 둔다.
         // 인용(excerptLimit)은 원래 관련도 순위 기준으로 상위 기억에 우선 배정한다.
+        if (recall.some(m => parts.trace?.get(m.id)?.mode === 'opening')) {
+            lines.push('Opening scene reference only: do not infer earlier visits, introductions or familiarity from later bonds or a mutual acquaintance. At a reset, later events are not shared history. Follow the current scene, including any explicitly retained memories. Do not replay the original outcome.');
+        }
         const orderedRecall = bookendOrder(recall.map((m, origIdx) => ({ m, origIdx })));
         orderedRecall.forEach(({ m, origIdx }) => lines.push(formatMemoryLine(m, quotesOn && origIdx < excerptLimit, parts.storyAges, parts.turnNow, banned)));
         if (recall.some(m => absentNotes.has(m.id))) lines.push('("not witnessed by X": X is in this scene but was elsewhere when that happened — X knows of it only if the story has shown X being told.)');
