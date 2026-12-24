@@ -10002,7 +10002,7 @@ function recallNamePart(w, names, titles = new Set()) {
     return titles.has(w) || titles.has(st) || names.some(n => n.includes(w) || (single ? n === st : n.includes(st)));
 }
 
-async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { continuing = false, narratorMode = false } = {}) {
+async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { continuing = false, narratorMode = false, branchStart = 0 } = {}) {
     // 아직 원문으로 보이는 기억인가 — 장부에는 싣지 않는다 (buildPacketSections 와 같은 잣대)
     const seenFrom = visibleFrom();
     const stillSeen = (m) => !m.pinned && ((getStore().turnCounter - (m.turnIndex || 0)) <= 1 || (Number.isInteger(Number(m.mesId)) && Number(m.mesId) >= seenFrom && chat[Number(m.mesId)] && !chat[Number(m.mesId)].is_system));
@@ -10330,6 +10330,7 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
     }
     const tLex = tailTokens && !pointed ? { stems: stemSet(tail), grams: tailGrams, raw: tailTokens } : null;
 
+    const ending = continuing && narratorMode && sceneText.length >= 1000 ? { stems: stemSet(sceneText.slice(-300)) } : null;
     const hasSemantic = Boolean(apiQueryVec || apiSceneVec || localRanks);
     // 임베딩 모델마다 닮음 값의 폭이 다르다 (어떤 모델은 상관없는 글끼리도 0.8이 나온다) — 고정된 바닥값만으로는 걸러지지 않는다.
     // 질의 축과 장면 축 각각에 대해 서고 전체의 닮음 분포에서 얼마나 튀는지(표준편차 몇 배)를 따로 잰다: 평균 근처면 안 닮은 것이다
@@ -10362,7 +10363,8 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
             hiddenProtected++;
             continue;
         }
-        eligible.push(m);
+        const outside = continuing && branchStart && m.turnIndex > 0 && m.turnIndex < branchStart && !m.manual;
+        if (!outside || m.pinned) eligible.push(m);
         if (m.pinned) { pinned.push(m); trace.set(m.id, { reason: '고정 기억', mode: 'pinned' }); continue; }
         if (m.trigger) {
             try {
@@ -10370,6 +10372,8 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
             } catch { /* 잘못된 정규식은 무시 */ }
         }
 
+        // 고정·트리거는 사용자가 지정한 예외. 연관 검색으로도 다른 갈래가 되살아나지 않도록 후보 단계에서 분리한다.
+        if (outside) continue;
         const vec = decodeVec(m.vec);
         let cos = cosine(queryVec, vec), gate = 1;
         for (const av of auxVecs) cos = Math.max(cos, cosine(av, vec) * 0.92);
@@ -10505,6 +10509,9 @@ async function retrieveMemories(queryText, recentUserTexts, sceneText = '', { co
         if (!heatedNow && !backAsk && !earlyQuery && !m.lasting && INTIMATE_RE.test(String(m.summary || ''))) continue;
         // 입력 없이 이어 받을 때는 장면 글이 물음 노릇을 한다 — 내 말이 아니니 드문 낱말 하나 · 단서 하나로는 싣지 않고, 서고에 흔하지 않은 낱말이 여럿 닿은 기억만
         if (continuing && !narratorMode && !lexContentHit(lexW, m.id, qLex, tailSkip, everywhereOn ? 3 : 2)) continue;
+        // 긴 풀사칭 답 하나에 여러 장면이 들어가기도 한다. 끝 장면과 닿지 않은 도입부의 일은 되살리지 않는다.
+        if (ending && !m.manual && !(m.lasting && saidSomething()) && !(apiTopic >= 0.4 && standsOut(m.id) >= 2)
+            && !lexContentHit(lexW, m.id, ending, tailSkip, 2)) continue;
         if (!hasSignal && !(hereHit && cos >= settings.minCosine * 0.5)) {
             if (!hasSemantic) continue;
             if (cos < settings.minCosine) continue;
@@ -11729,14 +11736,32 @@ function trackerLine0(store, present = []) {
     return trackerLineOf(store.trackers, storyToday(store), new Set(present.map(n => entityKey(canonEntityName(store, n)))), n => entityKey(canonEntityName(store, n)));
 }
 
+// 마지막 묶음의 명시적인 시간 표지만 본다. 대사 속 가정문, 건너뛴 구간, 인계한 요약은 경계가 아니다.
+function storyBranchStart(store) {
+    const chapters = store.chunkSummaries.filter(s => !s.carried && s.toTurn <= store.turnCounter)
+        .sort((a, b) => b.toTurn - a.toTurn);
+    const last = chapters[0];
+    if (!last || store.turnCounter - last.toTurn > (Number(getSettings().chunkTurns) || 8)) return 0;
+    let start = 0;
+    for (const c of chapters) {
+        if (start && c.toTurn !== start - 1) break;
+        if (!/^WHEN:[ \t]*(?:(?:과거|미래|가상)[ \t]*)?(?:IF[ \t]*(?:시점|외전|세계선|분기)|alternate timeline\b|what-if timeline\b)/im.test(c.text)) break;
+        start = c.fromTurn;
+    }
+    if (!start || timelineStart(store) > start || store.turns.some(t => t.turnIndex >= start &&
+        /(?:본편|본래 시간선)(?:으로|에)?\s*복귀|back to the main timeline/i.test(t.nowNote || ''))) return 0;
+    return start;
+}
+
 async function buildPacketSections(query, supervisorPlan) {
     const store = getStore();
     const settings = getSettings();
     const narratorMode = effectivePerspective(store) === NARRATOR_PERSPECTIVE;
 
     const chatEnd = activeChatEnd();
+    const branchStart = storyBranchStart(store);
     const { scene: lastAssistantText, earlier: recallContext, user: askedByUser, directed } = recallWindow(chatEnd, narratorMode);
-    const { selected, hiddenProtected, pinned, triggered, trace = new Map(), intent: recallIntent = "", shortQ: recallShort = false, centered: recallCentered = false } = await retrieveMemories(query, recallContext, lastAssistantText, { continuing: !askedByUser && !directed, narratorMode });
+    const { selected, hiddenProtected, pinned, triggered, trace = new Map(), intent: recallIntent = "", shortQ: recallShort = false, centered: recallCentered = false } = await retrieveMemories(query, recallContext, lastAssistantText, { continuing: !askedByUser && !directed, narratorMode, branchStart });
     const recallCandidates = [...pinned, ...triggered, ...selected];
 
     const publicRecall = [];
@@ -11966,7 +11991,7 @@ async function buildPacketSections(query, supervisorPlan) {
     const byTurn = (a, b) => (a.turnIndex || 0) - (b.turnIndex || 0);
     // 가려 둔 일(비공개 · 비밀 기억)을 적은 전환점은 그 일을 아는 시점에만 싣는다 — 전환점 줄은 모두에게 보이는 글이라, 그대로 두면 숨긴 일이 그리로 샌다
     const mileAuth = authorizedEntities();
-    const openMiles = store.milestones.map((e) => {
+    const openMiles = store.milestones.filter(e => !branchStart || e.manual || e.pinned || !(e.turnIndex < branchStart)).map((e) => {
         const veil = veilOf(store, e.turnIndex, `${e.title || ''} ${e.summary || ''}`, mileAuth, e.participants);
         return !veil ? e : veil.hide ? null : { ...e, veil: veil.knowers };
     }).filter(Boolean);
@@ -11975,6 +12000,7 @@ async function buildPacketSections(query, supervisorPlan) {
     // 물건도 늘 싣지 않는다: 최근에 움직였거나, 지금 장면 인물이 들고 있거나, 최근 본문에 나온 것만
     const itemEnded = (it) => /lost|broken|destroyed|gone|discarded|consumed|잃|부서|파괴|버림|버려|소모|사라/i.test(String(it.status || ''));
     const items = store.items.filter(i => !i.disabled).filter((it) => {
+        if (branchStart && !it.manual && !it.pinned && (it.updatedTurn || it.firstTurn) < branchStart) return false;
         const age = store.turnCounter - (it.updatedTurn || it.firstTurn || 0);
         // 요약 때 "더는 의미 없다"고 본 물건은 본문에 다시 나올 때만
         if (it.dormant != null) return sceneHay.includes(String(it.name).toLowerCase());
@@ -12220,7 +12246,7 @@ async function buildPacketSections(query, supervisorPlan) {
     // 최근에 어긴 약속 · 새어 나간 비밀 — 그 일을 당한 사람은 잊지 않는다 (120턴 안, 셋까지)
     const broken = store.locks.filter(l => l.status === 'resolved' && l.outcome === 'broken' && store.turnCounter - (l.resolvedTurn ?? -999) <= 120)
         .sort((a, b) => (b.resolvedTurn ?? 0) - (a.resolvedTurn ?? 0)).slice(0, 3);
-    return trimLedgerShelves({ stateAge, recallIntent, recallShort, recallCentered, broken, feelings, tieNotes, driftNotes, recordLag, preservedFromTurn, returning, bonds, plans, nowIds, address, deadlines, cards, minds, misbeliefs, transcript, trackerLine, voice: String(settings.recallVoice || 'natural'), pace: String(settings.storyPace || 'normal'), voices, banned, styleGuard: settings.styleGuard !== false, recallQuotes: settings.recallQuotes !== false, banTell: settings.banTell === true,
+    return trimLedgerShelves({ branchStart, stateAge, recallIntent, recallShort, recallCentered, broken, feelings, tieNotes, driftNotes, recordLag, preservedFromTurn, returning, bonds, plans, nowIds, address, deadlines, cards, minds, misbeliefs, transcript, trackerLine, voice: String(settings.recallVoice || 'natural'), pace: String(settings.storyPace || 'normal'), voices, banned, styleGuard: settings.styleGuard !== false, recallQuotes: settings.recallQuotes !== false, banTell: settings.banTell === true,
         publicRecall: publicRecallDeduped, protectedRecall, hiddenProtected, locks, rules, scene, placeLook: settings.placeNotes !== false ? placeLookFor(store, scene.status?.place || scene.location) : null, states, characters, milestones, items, summaries, supervisorPlan, narratorMode, turnNow: store.turnCounter, storyAges, storyTotalDays, nowNote, sources: await pickDossierExcerpts(query, recallContext), recallCandidates, trace }, settings);
 }
 
@@ -12548,7 +12574,9 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
             const body = keepOpen ? base : { ...base, text: stripOpenLines(base.text) }; // 떠올린 옛 챕터나 끝이 이미 원문으로 보이는 요약의 "안 풀린 것"은 싣지 않는다
             // 그 대목이 이야기 며칠째의 일인지 — 절대값이라 턴이 지나도 바뀌지 않는다 (고정 장부의 캐시를 깨지 않는다)
             const dA = s.carried ? null : parts.storyAges?.dayOf?.get(s.fromTurn), dB = s.carried ? null : parts.storyAges?.dayOf?.get(s.toTurn);
-            const span = !s.carried && parts.storyAges?.prior?.has(s.toTurn) ? ' · earlier timeline'
+            const span = !s.carried && s.toTurn < parts.branchStart ? ' · separate storyline, not shared history'
+                : !s.carried && s.fromTurn < parts.branchStart ? ' · spans separate storylines'
+                : !s.carried && parts.storyAges?.prior?.has(s.toTurn) ? ' · earlier timeline'
                 : !s.carried && parts.storyAges?.prior?.has(s.fromTurn) ? ` · crosses the time rewind${dB ? ` (to story day ${dB})` : ''}`
                 : (parts.storyTotalDays || 0) >= 1 && dA && dB ? ` · story day${dA === dB ? ` ${dA}` : `s ${dA}–${dB}`}` : '';
             // 앞 요약의 범위 안에 든 구간 (풀지 못한 겹침) — 차례로 읽으면 뒤의 일처럼 보이니 그 안쪽 일임을 밝힌다
@@ -12801,6 +12829,7 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
         const tension = p.tension || p.pressure;
         if (tension) lines.push(`- Tension: ${tension}`);
     }
+    if (parts.branchStart) lines.push('Alternate storyline: do not import events, relationships or knowledge from the other storyline unless established here.');
     const volatile = lines.map(clean);
     // 삼갈 표현 목록을 직접 알려주는 줄은 걷어내기 대상이 아니다 (모델에 따라 역효과라 기본은 꺼 둔다)
     if (parts.banTell && banned.length) {
@@ -13094,7 +13123,7 @@ async function composeSplitPacket(parts, opts, level) {
     // 머리말 문구가 달라지는 조건이 바뀌면 얼려 둔 장부도 낡은 것이다
     // 꺼 둔 갈래 · 카드에 있는 인물 빼기 · 예산 · 날이 바뀌었는지 · 아는 사람이 갈리는지도 — 바꾼 설정이 얼린 장부에 스물네 턴 묻히지 않게
     const key = [effectivePerspective(), settings.styleGuard !== false, settings.authorizeCharPrivate, getStringHash(String(settings.bannedPhrases || '')), settings.recallVoice || '', settings.storyPace || '',
-        getStringHash(JSON.stringify(settings.ledgerOff || null)), !!settings.skipCardPeople, settings.addressTerms !== false, settings.tokenBudget || 0, settings.storyClock !== false, (parts.storyTotalDays || 0) >= 1, timelineStart(getStore()), storeHasAsymmetry(getStore())].join('|') + (parts.base ? '|base' + getStringHash(parts.base.text) : '');
+        getStringHash(JSON.stringify(settings.ledgerOff || null)), !!settings.skipCardPeople, settings.addressTerms !== false, settings.tokenBudget || 0, settings.storyClock !== false, (parts.storyTotalDays || 0) >= 1, timelineStart(getStore()), parts.branchStart || 0, storeHasAsymmetry(getStore())].join('|') + (parts.base ? '|base' + getStringHash(parts.base.text) : '');
     if (!stableFreeze && freezeRestorable) {
         const kept = getStore().frozenLedger;
         if (kept?.text && kept.key === key && Array.isArray(kept.entries)) stableFreeze = { chatId, key: kept.key, level: kept.level || 0, opts: kept.opts || {}, turn: kept.turn || 0, entries: kept.entries, text: kept.text, tokens: await getTokenCountAsync(kept.text) };

@@ -7,7 +7,7 @@ import { chapterBonds, parseRecord } from '../scene-engine.mjs';
 import { chapterQuote, readingHtml } from '../story-view.mjs';
 
 async function setup(t) {
-    const a = await runtime({ extra: ['commitTurns', 'recallWindow', 'currentRecallQuery', 'recallHistoryEnd', 'setChatGenerating', 'weaveSpan', 'keyFactsBlock'] });
+    const a = await runtime({ extra: ['storyBranchStart', 'commitTurns', 'recallWindow', 'currentRecallQuery', 'recallHistoryEnd', 'setChatGenerating', 'weaveSpan', 'keyFactsBlock'] });
     t.after(() => rmSync(a.dir, { recursive: true, force: true }));
     a.context.chat.length = 0;
     a.llm = () => { throw new Error('unexpected request'); };
@@ -351,4 +351,46 @@ test('화면 잠금은 끝나면 해제하고 보이지 않을 때만 알린다'
     a.watchWork(env)('완료');
     await Promise.resolve();
     assert.deepEqual([asks, releases, notices], [1, 3, 1]);
+});
+
+test('IF의 연속된 WHEN만 경계로 삼고 본편 복귀·시간 회귀·빈 구간을 넘지 않는다', async t => {
+    const a = await setup(t), s = a.getStore();
+    s.turnCounter = 25;
+    s.chunkSummaries = [{fromTurn:1,toTurn:8,text:'WHEN: Tuesday\nPLOT:\n- What if this changes?'},
+        {fromTurn:9,toTurn:16,text:'WHEN: 과거 IF 시점(봄)'}, {fromTurn:17,toTurn:24,text:'WHEN: 과거 IF 시점(여름)'}];
+    assert.equal(a.storyBranchStart(s),9);
+    s.turns = [{turnIndex:25,nowNote:'본편으로 복귀'}];
+    assert.equal(a.storyBranchStart(s),0);
+    s.turns = [{turnIndex:21,rewind:true}];
+    assert.equal(a.storyBranchStart(s),0);
+    s.turns = [];
+    s.chunkSummaries[1].toTurn = 15;
+    assert.equal(a.storyBranchStart(s),17);
+    s.chunkSummaries[2].text = 'WHEN: night\nPLOT:\n- 과거 IF 시점을 논의했다.';
+    assert.equal(a.storyBranchStart(s),0);
+});
+
+test('빈 전송에서 다른 갈래의 중요 사건은 빼고 고정·현재 사건과 직접 질문은 살린다', async t => {
+    const a = await setup(t), s = a.getStore();
+    const q = '수정구슬 암호와 황금나침반의 위치를 확인했다.';
+    s.turnCounter = 30;
+    s.memories = [memory('past',{turnIndex:4,lasting:true,summary:q}),memory('pin',{turnIndex:3,pinned:true,summary:'고정'}),
+        memory('here',{turnIndex:19,summary:q})];
+    const opts = {continuing:true,narratorMode:true,branchStart:12};
+    const got = await a.retrieveMemories(q,[],q,opts);
+    assert.deepEqual(got.selected.map(m=>m.id),['here']);
+    assert.deepEqual(got.pinned.map(m=>m.id),['pin']);
+    s.memories = s.memories.slice(0,2);
+    assert.ok((await a.retrieveMemories(q,[],q,{...opts,continuing:false})).selected.some(m=>m.id==='past'));
+});
+
+test('장문 풀사칭은 앞 장면의 단서 대신 끝 장면과 맞는 사건을 불러온다', async t => {
+    const a = await setup(t), s = a.getStore();
+    const before = '도자기 공방에서 도자기와 물레를 정리했다.';
+    const after = '등대에서 황금나침반과 수정구슬을 발견했다.';
+    const text = '한참 길을 걸었다. '.repeat(110)+before+'\n'+'오솔길을 지났다. '.repeat(38)+after;
+    s.turnCounter = 40;
+    s.memories = [memory('before',{summary:before}),memory('after',{summary:after})];
+    const got = await a.retrieveMemories(text.slice(-600),[],text,{continuing:true,narratorMode:true});
+    assert.deepEqual(got.selected.map(m=>m.id),['after']);
 });
