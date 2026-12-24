@@ -7,7 +7,7 @@ import { chapterBonds, parseRecord } from '../scene-engine.mjs';
 import { chapterQuote, readingHtml } from '../story-view.mjs';
 
 async function setup(t) {
-    const a = await runtime({ extra: ['storyBranchStart', 'commitTurns', 'recallWindow', 'currentRecallQuery', 'recallHistoryEnd', 'setChatGenerating', 'weaveSpan', 'keyFactsBlock'] });
+    const a = await runtime({ extra: ['mesHashOf', 'buildPacketWithinBudget', 'storyBranchStart', 'commitTurns', 'recallWindow', 'currentRecallQuery', 'recallHistoryEnd', 'setChatGenerating', 'weaveSpan', 'keyFactsBlock'] });
     t.after(() => rmSync(a.dir, { recursive: true, force: true }));
     a.context.chat.length = 0;
     a.llm = () => { throw new Error('unexpected request'); };
@@ -393,4 +393,29 @@ test('장문 풀사칭은 앞 장면의 단서 대신 끝 장면과 맞는 사�
     s.memories = [memory('before',{summary:before}),memory('after',{summary:after})];
     const got = await a.retrieveMemories(text.slice(-600),[],text,{continuing:true,narratorMode:true});
     assert.deepEqual(got.selected.map(m=>m.id),['after']);
+});
+
+test('장문 끝 장소와 시간 경과가 일반·고정 장부의 리롤까지 남고 수정된 원문에는 옛 장소를 확정하지 않는다', async t => {
+    const a = await setup(t), s = a.getStore(), chat = a.context.chat;
+    Object.assign(a.getSettings(),{statusMode:'custom',statusPattern:'^BAR (.+)$',tokenBudget:8000});
+    chat.push({mes:'BAR Day 1 | 10:00 | 시장'}, {mes:'시장을 떠났다. '.repeat(140)+'한 달 뒤 항구에서 배에 탔다.'});
+    s.turnCounter = 2;
+    s.turns = [{turnIndex:2,mesId:1,mesHash:a.mesHashOf(chat[1]),where:'항구 갑판',present:['서윤'],elapsedDays:30}];
+    s.chunkSummaries = [{fromTurn:1,toTurn:1,text:'WHEN: 한 달 전\nPLOT:\n- 배를 예약했다.'}];
+    chat.push({mes:'BAR Day 1 | 10:00 | 버릴 장소'});
+    for (const type of ['swipe','regenerate']) {
+        a.setChatGenerating(true,type);
+        for (const splitInjection of [false,true]) {
+            a.getSettings().splitInjection = splitInjection;
+            const p = await a.buildPacketWithinBudget(a.currentRecallQuery(),null);
+            assert.match(p.nowText || p.text,/Resume .*항구 갑판.*Time passed/);
+            assert.doesNotMatch(p.text,/버릴 장소|latest status bar:.*시장/);
+        }
+    }
+    chat[1].mes += '배에서 내려 기차역에 도착했다.';
+    assert.equal((await a.buildPacketSections(a.currentRecallQuery(),null)).handoff.place,'');
+    chat.pop();
+    a.setChatGenerating(true,'normal');
+    chat.push(user('다음 날 산장으로 이동해.'));
+    assert.equal((await a.buildPacketSections(a.currentRecallQuery(),null)).handoff,null);
 });

@@ -11753,6 +11753,17 @@ function storyBranchStart(store) {
     return start;
 }
 
+// 기록 지연·수정·스와이프 중에도 마지막으로 읽을 수 있는 답과 일치하는 장면만 확정한다.
+function lastSceneTurn(store, end) {
+    for (let i = end - 1; i >= 0; i--) {
+        const msg = chat[i];
+        if (!msg || msg.is_user || msg.is_system || isSideMessage(msg) || !visibleProse(msg.mes || '').trim()) continue;
+        const t = store.turns.find(x => x.mesId === i && !x.failed);
+        return t && t.mesHash === mesHashOf(msg) ? t : null;
+    }
+    return null;
+}
+
 async function buildPacketSections(query, supervisorPlan) {
     const store = getStore();
     const settings = getSettings();
@@ -11817,11 +11828,24 @@ async function buildPacketSections(query, supervisorPlan) {
         return live.filter(r => keep.has(r));
     })();
     const scene = getSceneSnapshot(store);
+    const endingTurn = lastSceneTurn(store, chatEnd);
+    const handoff = lastAssistantText.length >= 1000 && !askedByUser
+        ? { place: cleanStr(endingTurn?.where || '', 100), elapsed: Number(endingTurn?.elapsedDays) >= 1 } : null;
     // 가장 최근 상태창 — 옛 답변이 숨겨지거나 막간이 끼어도 시간·날짜·장소가 이어지게.
     // 다시 생성하는 중이면 지금 다시 쓰는 답변의 상태창은 빼고 그 앞의 것을 알려준다.
     if (settings.statusInject !== false) {
         scene.status = lastStatusBar(chatEnd);
+        if (handoff && !endingTurn && scene.status && scene.status.mesId < chatEnd - 1) scene.status = null;
+        if (scene.status && endingTurn) {
+            if (scene.status.mesId < endingTurn.mesId && (endingTurn.where || endingTurn.when)) scene.status = null;
+            else if (handoff && scene.status.place) handoff.place = cleanStr(scene.status.place, 100);
+        }
         if (scene.status) scene.any = true;
+    }
+    if (handoff && endingTurn) {
+        if (handoff.place) scene.location = handoff.place;
+        if (endingTurn.present?.length && Array.isArray(endingTurn.present)) scene.present = endingTurn.present.join(', ');
+        scene.any ||= Boolean(scene.location || scene.present);
     }
     // 장면 한 줄에 이미 담긴 scene 슬롯은 상태 보드 목록에서 제외 (중복 방지)
     const sceneSlots = [...SCENE_LOC_SLOTS, ...SCENE_DATE_SLOTS, ...SCENE_TIME_SLOTS, 'present', 'mood'];
@@ -12042,13 +12066,14 @@ async function buildPacketSections(query, supervisorPlan) {
     // 챕터 회상: 주입 창(최근 3개)에서 밀려난 옛 챕터도 지금 질의와 강하게 맞으면 한 자리 소환 —
     // 기억 조각은 파편이지만 챕터 레코드는 그 시절의 연결된 맥락을 준다
     const recalledChapter = settings.chapterRecall === true ? await pickRecalledChapter(store, query, lastAssistantText, new Set(localSummaries.map(x => x.id)), askedByUser) : null;
-    if (recalledChapter) summaries.unshift({ ...recalledChapter, text: unveiledSummaryText(store, recalledChapter, sumAuth), level: 'chunk', recalled: true });
+    if (recalledChapter && (!branchStart || askedByUser || directed || recalledChapter.fromTurn >= branchStart)) summaries.unshift({ ...recalledChapter, text: unveiledSummaryText(store, recalledChapter, sumAuth), level: 'chunk', recalled: true });
 
     // 서사 시계 지도 (기억 줄의 "얼마나 옛일" 표기용)
     const storyAges = settings.storyClock ? buildStoryAgeMap(store) : null;
     const storyTotalDays = storyAges ? storyAges.total : 0;
     // 사서가 직접 쓴 "지금이 언제인지" 한 줄 — 가장 최근 기록의 것을 그대로 싣는다
-    const nowNote = settings.storyClock ? alignNowDay([...store.turns].sort((a, b) => b.turnIndex - a.turnIndex).find(t => t.nowNote)?.nowNote || '', Math.floor(storyTotalDays + 1e-6) + 1) : '';
+    const currentNote = handoff ? endingTurn?.nowNote : [...store.turns].sort((a, b) => b.turnIndex - a.turnIndex).find(t => t.nowNote)?.nowNote;
+    const nowNote = settings.storyClock ? alignNowDay(currentNote || '', Math.floor(storyTotalDays + 1e-6) + 1) : '';
 
     // 전환점 중복 제거: 이미 Turning Points에 실린 사건과 사실상 같은 회상은 뺀다 —
     // 같은 사건이 두 섹션에 두 번 실려 토큰을 낭비하고, 한쪽만 갱신될 때 모순이 생기는 것 방지.
@@ -12066,6 +12091,7 @@ async function buildPacketSections(query, supervisorPlan) {
     const lastRecorded = store.turns.reduce((mx, t) => (t.failed ? mx : Math.max(mx, t.mesId ?? -1)), -1);
     let recordLag = 0;
     for (let i = lastRecorded + 1; i < chatEnd; i++) if (chat[i] && !chat[i].is_user && !chat[i].is_system) recordLag++;
+    if (handoff && !endingTurn && !recordLag) recordLag = 1;
     // 상태마다 "몇 답 전에 적힌 것인가" — 기록은 몇 답씩 묶여 늦게 적히고 칸마다 적힌 때가 다르다. 한 줄에 나란히 실리면 모두 지금 것으로 읽힌다.
     // 턴 번호 차이가 아니라 그 상태가 적힌 메시지 뒤로 실제 AI 답이 몇 개인지를 센다 (숨긴 답도 답이다). 메시지를 못 찾으면(인계 · 삭제) 턴 차이에 밀린 기록 수를 더한다
     const mesOfTurn = new Map(store.turns.map(t => [t.turnIndex, Number(t.mesId)]));
@@ -12246,7 +12272,7 @@ async function buildPacketSections(query, supervisorPlan) {
     // 최근에 어긴 약속 · 새어 나간 비밀 — 그 일을 당한 사람은 잊지 않는다 (120턴 안, 셋까지)
     const broken = store.locks.filter(l => l.status === 'resolved' && l.outcome === 'broken' && store.turnCounter - (l.resolvedTurn ?? -999) <= 120)
         .sort((a, b) => (b.resolvedTurn ?? 0) - (a.resolvedTurn ?? 0)).slice(0, 3);
-    return trimLedgerShelves({ branchStart, stateAge, recallIntent, recallShort, recallCentered, broken, feelings, tieNotes, driftNotes, recordLag, preservedFromTurn, returning, bonds, plans, nowIds, address, deadlines, cards, minds, misbeliefs, transcript, trackerLine, voice: String(settings.recallVoice || 'natural'), pace: String(settings.storyPace || 'normal'), voices, banned, styleGuard: settings.styleGuard !== false, recallQuotes: settings.recallQuotes !== false, banTell: settings.banTell === true,
+    return trimLedgerShelves({ handoff, branchStart, stateAge, recallIntent, recallShort, recallCentered, broken, feelings, tieNotes, driftNotes, recordLag, preservedFromTurn, returning, bonds, plans, nowIds, address, deadlines, cards, minds, misbeliefs, transcript, trackerLine, voice: String(settings.recallVoice || 'natural'), pace: String(settings.storyPace || 'normal'), voices, banned, styleGuard: settings.styleGuard !== false, recallQuotes: settings.recallQuotes !== false, banTell: settings.banTell === true,
         publicRecall: publicRecallDeduped, protectedRecall, hiddenProtected, locks, rules, scene, placeLook: settings.placeNotes !== false ? placeLookFor(store, scene.status?.place || scene.location) : null, states, characters, milestones, items, summaries, supervisorPlan, narratorMode, turnNow: store.turnCounter, storyAges, storyTotalDays, nowNote, sources: await pickDossierExcerpts(query, recallContext), recallCandidates, trace }, settings);
 }
 
@@ -12678,7 +12704,7 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
         if (bar) bits.push(`latest status bar: ${statusInline(bar)} (carry the in-story time, date and place on from here; move them forward only as the story does)`);
         if (parts.scene.location && !bar?.place && !lagged) bits.push(`place: ${parts.scene.location}`);
         // 「day N」꼴의 날짜는 시계와 맞춘다 — 과거로 되돌아간 뒤에도 옛 시간선의 「day 2011」이 남아 있던 것
-        if (parts.scene.date && !bar?.when) bits.push(`date: ${parts.storyAges?.today ? alignNowDay(parts.scene.date, parts.storyAges.today) : parts.scene.date}`);
+        if (parts.scene.date && !bar?.when && !lagged) bits.push(`date: ${parts.storyAges?.today ? alignNowDay(parts.scene.date, parts.storyAges.today) : parts.scene.date}`);
         if (parts.scene.time && !bar?.when && !lagged) bits.push(`time: ${parts.scene.time}`);
         if (parts.scene.present && !lagged) bits.push(`present: ${parts.scene.present}`);
         if (parts.scene.mood && !lagged) bits.push(`mood: ${parts.scene.mood}`);
@@ -12830,6 +12856,13 @@ function renderPacket(parts, { withExcerpts = true, excerptLimit = Infinity, rec
         if (tension) lines.push(`- Tension: ${tension}`);
     }
     if (parts.branchStart) lines.push('Alternate storyline: do not import events, relationships or knowledge from the other storyline unless established here.');
+    if (parts.handoff) {
+        const { place, elapsed } = parts.handoff;
+        lines.push('## Resume after the final action or line of the last visible reply'
+            + (place ? ' — last location: ' + JSON.stringify(place) : '')
+            + '. Follow any newer user direction. Keep departures, clothing and possession changes intact. Do not restart a finished exchange or invent how an item was acquired.'
+            + (elapsed ? ' Time passed within that reply. Earlier scenes and errands did not just happen.' : ''));
+    }
     const volatile = lines.map(clean);
     // 삼갈 표현 목록을 직접 알려주는 줄은 걷어내기 대상이 아니다 (모델에 따라 역효과라 기본은 꺼 둔다)
     if (parts.banTell && banned.length) {
@@ -13332,7 +13365,7 @@ async function updateInjection({ runSupervisorPass = false, quiet = false } = {}
     // 전송(MESSAGE_SENT)과 생성 시작(GENERATION_STARTED)이 같은 상태로 연달아 부르는 경우,
     // 두 번째 호출은 장부를 다시 짓지 않는다 (연출 패스는 매번 새로 지어야 하므로 제외).
     // 창은 짧게(5초) — 그 사이 설정을 바꿔도 다음 턴이면 자연히 반영된다.
-    const buildKey = `${chatId}|${chat.length}|${activeChatEnd()}|${getStringHash(query)}|${settings.tokenBudget}|${effectivePerspective()}|${settings.associativeRecall}|${settings.authorizeCharPrivate}|${settings.splitInjection}|${(settings.ledgerOff || []).join('+')}|${settings.skipCardPeople}|${settings.storyPace}|${settings.misbeliefTracking}|${settings.recallVoice}|${quiet}`;
+    const buildKey = `${chatId}|${chat.length}|${activeChatEnd()}|${getStore().turnCounter}|${getStore().turns.at(-1)?.mesHash}|${mesHashOf(chat[activeChatEnd()-1])}|${getStringHash(query)}|${settings.tokenBudget}|${effectivePerspective()}|${settings.associativeRecall}|${settings.authorizeCharPrivate}|${settings.splitInjection}|${(settings.ledgerOff || []).join('+')}|${settings.skipCardPeople}|${settings.storyPace}|${settings.misbeliefTracking}|${settings.recallVoice}|${quiet}`;
     if (!runSupervisorPass && buildKey === lastBuildKey && Date.now() - lastBuildAt < 5000 && lastPacketText !== '') {
         applyLedger(lastInjected.main, lastInjected.stable);
         return;
