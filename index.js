@@ -1620,6 +1620,12 @@ function auditIssueText(i) {
         default: return i.type;
     }
 }
+function rewindNotice(list) {
+    const mixed = list.filter(i => i.type === 'rewind');
+    if (!mixed.length) return '';
+    const n = mixed.filter(i => i.fix === 'resplit').length;
+    return `회귀 전후가 섞인 요약 ${mixed.length}개 · ${n ? n + '개는 아래에서 골라 다시 만들 수 있어요.' : '이야기 탭에서 확인해 주세요.'}`;
+}
 const AUDIT_FIX_LABEL = { sort: '순서대로 놓기', clamp: '범위 맞추기', trim: '겹친 범위 정리', resplit: '회귀에서 나눠 다시 만들기' };
 const AUDIT_FIX_TITLE = { resplit: '이 요약을 걷어 내고 회귀 앞뒤로 나눠 턴 기록에서 다시 만들어요 (호출 1~2회)', sort: '요약을 범위 순서대로 다시 놓아요', clamp: '요약의 끝 번호를 마지막 기록에 맞춰요', trim: '뒤 요약의 시작을 앞 요약 끝 다음으로 옮겨요 (요약 글은 그대로)' };
 const AUDIT_ISSUE_HINT = { rewind: '이야기 탭 「전체 다시 만들기」로 나눌 수 있어요', date: '채점으로 확인해 보세요', name: '세계 탭 인물 도감에서 확인해 보세요', empty: '‘고쳐 달라고 보내기’에 함께 실려요', short: '‘고쳐 달라고 보내기’에 함께 실려요', cut: '‘고쳐 달라고 보내기’에 함께 실려요' };
@@ -1669,6 +1675,8 @@ function renderAuditPanel() {
     // 01 범위 · 날짜 · 이름 점검
     let sh = `<div class="memoria-au-box">${auditBoxHead('01', found ? `확인해 주세요 · ${found}개` : '범위 · 구조 자동 점검', found ? `확인 필요 ${found}건` : '이상 없음', found ? 'warn' : 'ok')}`;
     if (found) {
+        const notice = rewindNotice(list);
+        if (notice) sh += `<p class="memoria-au-foot">${notice}</p>`;
         sh += '<div class="memoria-au-cards">';
         sh += gaps.map(g => `<div class="memoria-au-item mmv-gap" data-from="${g.fromTurn}" data-to="${g.toTurn}">
                 <p class="memoria-au-item-body">t${g.fromTurn}–t${g.toTurn} — ${g.manual ? '직접 지운 요약 자리예요' : '어느 요약에도 들어 있지 않아요'}</p>

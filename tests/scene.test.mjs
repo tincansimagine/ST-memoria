@@ -65,7 +65,7 @@ test('기록 실패로 빠진 턴이 다시 기록되면 그 구간만 다시 �
 });
 
 test('회귀 앞뒤가 섞인 옛 요약을 찾아 경계대로 다시 만들고, 실패하면 원래 요약을 둔다', async t => {
-    const a = await runtime({ extra: ['rewindMixed', 'resplitAtRewind', 'summaryIssues'] });
+    const a = await runtime({ extra: ['rewindNotice', 'rewindMixed', 'resplitAtRewind', 'summaryIssues'] });
     t.after(() => rmSync(a.dir, { recursive: true, force: true }));
     const store = a.getStore(), chat = a.context.chat;
     Object.assign(a.getSettings(), { chunkTurns: 8, summaryLanguage: 'auto' });
@@ -77,6 +77,9 @@ test('회귀 앞뒤가 섞인 옛 요약을 찾아 경계대로 다시 만들고
     store.chunkSummaries.push(old);
     store.summaryCursor = 10;
     const found = a.rewindMixed(store);
+    assert.equal(a.rewindNotice([]),'');
+    assert.match(a.rewindNotice([...found,{type:'rewind',arc:true},{type:'date'}]),/섞인 요약 2개 · 1개는/);
+    assert.doesNotMatch(a.rewindNotice([{type:'rewind',arc:true}]),/다시 만들/);
     assert.deepEqual(found.map(x => [x.sum, x.turn, x.fix]), [['old', 6, 'resplit']]);
     assert.ok(a.summaryIssues(store).list.some(i => i.type === 'rewind'));
     // 모델이 답하지 않으면 원래 요약을 되돌린다
