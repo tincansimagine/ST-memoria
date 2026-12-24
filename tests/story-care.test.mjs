@@ -153,6 +153,10 @@ test('서로 다른 요약 셋에서도 참고량이 실제로 줄고 약속·�
     assert.match(reduced,/열쇠를 숨기기로 약속/);
     for(const n of [1,2,3]) assert.match(reduced,new RegExp(n+'일째 변화'));
     assert.equal(reduced.split('3번 버스').length,2);
+    assert.match(reduced,/1번째 골목/);
+    assert.doesNotMatch(reduced,/1번 버스/);
+    s.chunkSummaries[0].edited=true;
+    assert.match(a.previousSummariesForContext(s,10,'밤에 돌아와 차를 끓였다.'),/1번 버스/);
 });
 
 test('시점 뒤에 드문 행동이 이어진 기억은 주변 장면보다 먼저 장부에 실린다',async t=>{
@@ -225,5 +229,6 @@ test('결혼·이사·부상 같은 무게 있는 사건은 이번 구간과 겹
     s.chunkSummaries=[1,4].map(fromTurn=>({fromTurn,toTurn:fromTurn+2,text}));
     const reduced=a.previousSummariesForContext(s,8,'라디오를 켜고 차를 마셨다.');
     for(const word of ['결혼','이사','다쳤다']) assert.equal(reduced.split(word).length,3,word);
-    for(const word of ['사과를','강변을','국수를']) assert.equal(reduced.split(word).length,2,word);
+    assert.equal(reduced.split('사과를').length,3);
+    for(const word of ['강변을','국수를']) assert.equal(reduced.split(word).length,2,word);
 });

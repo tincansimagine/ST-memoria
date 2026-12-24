@@ -7320,10 +7320,11 @@ function chapterReference(text, current) {
     const words = contentWords(current);
     const lines = text.split('\n');
     if (lines.filter(l => /^-\s/.test(l)).length < 4) return text;
-    let plot = false, dropped = 0;
+    let plot = false, first = true, dropped = 0;
     const kept = lines.filter(line => {
         if (/^[A-Z]+:/.test(line)) plot = line.startsWith('PLOT:');
         if (!plot || !/^-\s/.test(line)) return true;
+        if (first) { first = false; return true; }
         if (WEIGHTY_LINE.test(line) || [...contentWords(line)].filter(w => w.length >= 2 && words.has(w)).length >= 2) return true;
         dropped++;
         return false;
@@ -18184,6 +18185,7 @@ function bindUI() {
         const edited = await scrollingPopup(ctx, '요약 수정', ctx.POPUP_TYPE.INPUT, s.text, { rows: 8 });
         if (!edited || typeof edited !== 'string') return;
         s.text = cleanMultiline(edited, 4000);
+        s.edited = true;
         s.avec = null; // 본문이 바뀌었으니 챕터 API 임베딩은 다음 회상 때 재계산
         delete s.unverified; // 사람이 직접 고쳤다
         persistStore(); renderSummariesPanel(); updateInjection({ quiet: true });
@@ -18206,6 +18208,7 @@ function bindUI() {
             if (getStore() !== store) { work.done(); return; }
             acceptPairReview(store, made.decisions);
             s.text = made.text;
+            delete s.edited;
             s.avec = null;
             if (made.unverified.length) s.unverified = made.unverified; else delete s.unverified;
             persistStore(); renderSummariesPanel(); updateInjection({ quiet: true });
