@@ -7,7 +7,7 @@ import { chapterBonds, parseRecord } from '../scene-engine.mjs';
 import { chapterQuote, readingHtml } from '../story-view.mjs';
 
 async function setup(t) {
-    const a = await runtime({ extra: ['mesHashOf', 'buildPacketWithinBudget', 'storyBranchStart', 'commitTurns', 'recallWindow', 'currentRecallQuery', 'recallHistoryEnd', 'setChatGenerating', 'weaveSpan', 'keyFactsBlock'] });
+    const a = await runtime({ extra: ['supervisorRecent', 'mesHashOf', 'buildPacketWithinBudget', 'storyBranchStart', 'commitTurns', 'recallWindow', 'currentRecallQuery', 'recallHistoryEnd', 'setChatGenerating', 'weaveSpan', 'keyFactsBlock'] });
     t.after(() => rmSync(a.dir, { recursive: true, force: true }));
     a.context.chat.length = 0;
     a.llm = () => { throw new Error('unexpected request'); };
@@ -418,4 +418,13 @@ test('장문 끝 장소와 시간 경과가 일반·고정 장부의 리롤까�
     a.setChatGenerating(true,'normal');
     chat.push(user('다음 날 산장으로 이동해.'));
     assert.equal((await a.buildPacketSections(a.currentRecallQuery(),null)).handoff,null);
+});
+
+test('연출 보조도 긴 답 앞부분과 버린 답 대신 마지막 행동을 본다', async t => {
+    const a = await setup(t);
+    a.context.chat.push(user('표를 건넨다.'),{name:'주인공',mes:'매표소를 나섰다. '+'걸었다. '.repeat(130)+'배에 올라 닻을 올렸다.'},{mes:'버린 답'});
+    const text = a.supervisorRecent(2);
+    assert.match(text,/표를 건넨다/);
+    assert.match(text,/닻을 올렸다/);
+    assert.doesNotMatch(text,/매표소|버린 답/);
 });

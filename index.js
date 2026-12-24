@@ -13238,6 +13238,16 @@ async function composeSplitPacket(parts, opts, level) {
 // 연출은 좋으면 덤이고 없어도 이야기는 굴러간다 — 보조 호출 하나가 본 응답을 인질로 잡으면 안 된다.
 const SUPERVISOR_DEADLINE_MS = 20000;
 
+// 연출이 이미 떠난 곳에서 다시 시작하지 않도록, 긴 답은 끝 장면을 보여 준다.
+function supervisorRecent(end) {
+    return chat.slice(Math.max(0, end - 8), end)
+        .filter(m => m && !m.is_system && !isSideMessage(m))
+        .map(m => {
+            const text = visibleProse(m.mes);
+            return m.is_user ? 'USER: ' + cleanStr(text, 400) : m.name + ': ' + cleanStr(sceneTail(text, 400), 400);
+        }).join('\n');
+}
+
 async function runSupervisor(query) {
     const settings = getSettings();
     if (!settings.supervisorEnabled) return null;
@@ -13247,7 +13257,7 @@ async function runSupervisor(query) {
         const store = getStore();
         const end = activeChatEnd();
         const askedByUser = recallWindow(end).user;
-        const recent = chat.slice(Math.max(0, end - 8), end).filter(m => m && !m.is_system && !isSideMessage(m)).map(m => `${m.is_user ? 'USER' : m.name}: ${cleanStr(visibleProse(m.mes), 400)}`).join('\n');
+        const recent = supervisorRecent(end);
         const parts = await buildPacketSections(query, null);
         supervisorParts = { query, parts, store: getStore(), at: Date.now() };   // 바로 뒤에 같은 물음으로 장부를 또 짓는다 — 그때 이것을 그대로 쓴다
         const contextBlock = renderPacket(parts, { withExcerpts: false, recallLimit: 6, protectedLimit: 3, summaryLimit: 2 });
