@@ -83,7 +83,7 @@ test('시야에서 모르는 내용과 추측은 본문을 감춘다',async t=>{
     s.memories=[memory('a',{summary:'비밀',owner:'린',unaware:['민'],guessers:['해']})];
     const [owner,...others]=a.albumRows(s,{view:'eyes'});
     assert.match(owner.line,/비밀/);
-    assert.ok(others.length===2 && others.every(r=>!r.line.includes('비밀')));
+    assert.ok(others.length===1 && others.every(r=>!r.line.includes('비밀')));
 });
 
 test('부르는 말은 방향별로 같은 호칭을 한 번만 표시',async t=>{
@@ -217,8 +217,8 @@ test('시야는 그 사람을 직접 짚은 기록만 세고 상관없는 비밀
     const rows=a.albumRows(s,{view:'eyes'});
     const of=n=>rows.find(r=>r.head===n+'의 시야');
     assert.match(of('준').line,/^알고 있음 1　모름 1\n/);
-    assert.match(of('준').back,/미나가 반지를 숨겼다/);
-    assert.match(of('미나').line,/^알고 있음 1　모름 0　짐작 1\n/);
+    assert.equal(of('준').back,undefined);
+    assert.match(of('미나').line,/^알고 있음 1　모름 0\n/);
     assert.doesNotMatch(rows.map(r=>r.line).join(''),/미확인/);
 });
 
@@ -231,4 +231,16 @@ test('결혼·이사·부상 같은 무게 있는 사건은 이번 구간과 겹
     for(const word of ['결혼','이사','다쳤다']) assert.equal(reduced.split(word).length,3,word);
     assert.equal(reduced.split('사과를').length,3);
     for(const word of ['강변을','국수를']) assert.equal(reduced.split(word).length,2,word);
+});
+
+test('시야에서 무관한 비밀은 세지 않고 모르는 상대에게 내용을 노출하지 않는다',async t=>{
+    const {a,s}=await run(t,['albumRows']);
+    s.memories=[memory('a',{owner:'린',knowers:['린','윤'],summary:'기차표'}),
+        memory('b',{owner:'민',unaware:['윤'],summary:'편지'}),
+        memory('c',{owner:'민',guessers:['윤'],summary:'반지'})];
+    const rows=a.albumRows(s,{view:'eyes'});
+    assert.match(rows[0].line,/알고 있음 1　모름 0/);
+    const yun=rows.find(r=>r.head==='윤의 시야');
+    assert.match(yun.line,/알고 있음 1　모름 1/);
+    assert.doesNotMatch(yun.line,/편지|반지|미확인|짐작/);
 });

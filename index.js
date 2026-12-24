@@ -16123,21 +16123,21 @@ function albumRows(s, state) {
     const turns = new Map(s.turns.filter(t => !t.failed).map(t => [t.turnIndex,t]));
     const rows = [];
     if (state.view === 'eyes') {
-        const notes = s.memories.filter(m => !m.disabled && !m.retired && !m.misbelief && m.summary
-            && (m.owner || m.knowers?.length || m.unaware?.length || m.guessers?.length));
-        const names = [...new Set(notes.flatMap(m=>[m.owner,...(m.knowers||[]),...(m.unaware||[]),...(m.guessers||[])]).filter(Boolean))];
-        for (const name of names) {
-            // 기록이 그 사람을 직접 짚은 것만 센다 — 그 사람과 상관없는 비밀은 "모름"도 "미확인"도 아니다
-            const known = [], dark = [], guess = [];
-            for (const m of notes) {
-                if (m.unaware?.includes(name)) dark.push(m.summary);
-                else if (m.guessers?.includes(name)) guess.push(m.summary);
-                else if (m.owner === name || m.knowers?.includes(name)) known.push(m.summary);
+        const people = new Map();
+        for (const m of s.memories) {
+            if (m.disabled || m.retired || m.misbelief || !m.summary) continue;
+            const unaware = new Set(m.unaware || []);
+            for (const name of new Set([m.owner, ...(m.knowers || []), ...unaware])) {
+                if (!name || (!unaware.has(name) && m.guessers?.includes(name))) continue;
+                if (!people.has(name)) people.set(name, { known: [], dark: 0 });
+                const view = people.get(name);
+                if (unaware.has(name)) view.dark++;
+                else view.known.push(m.summary);
             }
-            const part = (label, list) => list.length ? label + '\n' + list.slice(-3).reverse().join('\n') : '';
-            rows.push({ head: name + '의 시야', line: ['알고 있음 ' + known.length, '모름 ' + dark.length, guess.length ? '짐작 ' + guess.length : ''].filter(Boolean).join('　')
-                + '\n\n' + (known.slice(-4).reverse().join('\n\n') || '확인된 내용이 없어요.'),
-                back: [part('모르는 일', dark), part('짐작만 하는 일', guess)].filter(Boolean).join('\n\n') });
+        }
+        for (const [name,{known,dark}] of people) {
+            rows.push({head:name+'의 시야',line:'알고 있음 '+known.length+'　모름 '+dark
+                +'\n\n'+(known.slice(-4).reverse().join('\n\n') || '알고 있다고 확인된 내용이 없어요.')});
         }
         return rows;
     }
@@ -16268,7 +16268,7 @@ function showAlbum(action = '') {
             +'<p aria-live="polite">'+escapeHtml(back || r.line)+'</p>'
             +'<div class="mm-paging">'+(count>1?b('prev','이전',null,true):'')
             +albumJump(r.mes)+(count>1?b('next','다음',null,true):'')+'</div></div>';
-        html += '<div class="mm-actions">'+(r.back ? b('flip',back?'앞면 보기':({photo:'요약 보기',eyes:'모르는 일 보기',calls:'근거 보기',paths:'회귀 전 보기',things:'이력 보기'})[state.view]):'')
+        html += '<div class="mm-actions">'+(r.back ? b('flip',back?'앞면 보기':({photo:'요약 보기',calls:'근거 보기',paths:'회귀 전 보기',things:'이력 보기'})[state.view]):'')
             +(r.photo ? b('print','원문 이미지 저장'):'')+'</div>';
     } else {
         const empty = { photo:state.stars?'장면 오른쪽 별을 눌러 담아 보세요.':'원문이 남아 있는 공개 사건이 아직 없어요.',
